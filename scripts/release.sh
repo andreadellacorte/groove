@@ -2,9 +2,9 @@
 # groove release — one command to bump, changelog, commit, tag, and publish.
 #
 # Keeps the three version surfaces in lockstep so they can never drift:
-#   - skills/groove/SKILL.md   (metadata.version)
+#   - .claude-plugin/plugin.json  (version; may already be bumped in the PR)
 #   - git tag                  (vX.Y.Z)
-#   - GitHub Release           (releases/latest — source of truth for groove check/update)
+#   - GitHub Release           (release notes from CHANGELOG.md)
 #
 # Usage:
 #   scripts/release.sh <patch|minor|major|X.Y.Z> [--dry-run] [--allow-branch]
@@ -18,7 +18,7 @@ set -euo pipefail
 REPO="andreadellacorte/groove"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-SKILL="${ROOT}/skills/groove/SKILL.md"
+MANIFEST="${ROOT}/.claude-plugin/plugin.json"
 CHANGELOG="${ROOT}/CHANGELOG.md"
 
 die() { echo "release: $*" >&2; exit 1; }
@@ -48,7 +48,7 @@ run() {
 }
 
 # ---- shared preconditions ---------------------------------------------------
-[ -f "$SKILL" ] || die "cannot find skills/groove/SKILL.md — run from the groove repo root"
+[ -f "$MANIFEST" ] || die "cannot find .claude-plugin/plugin.json — run from the groove repo root"
 [ -d "${ROOT}/.git" ] || die "not a git repo — run from the groove repo root"
 [ -f "$CHANGELOG" ] || die "cannot find CHANGELOG.md"
 command -v git >/dev/null     || die "git not available"
@@ -58,8 +58,8 @@ gh auth status >/dev/null 2>&1 || die "gh is not authenticated — run: gh auth 
 
 cd "$ROOT"
 
-current=$(sed -n "s/^[[:space:]]*version:[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" "$SKILL" | head -1)
-[ -n "$current" ] || die "could not read metadata.version from skills/groove/SKILL.md"
+current=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$MANIFEST" 2>/dev/null || true)
+[ -n "$current" ] || die "could not read version from .claude-plugin/plugin.json"
 
 # ---- helpers (python3 for semver + changelog surgery) -----------------------
 semver_next() { # <current> <patch|minor|major>  ->  next version
@@ -166,14 +166,19 @@ fi
 
 # ---- determine target version ----------------------------------------------
 if [ "$MODE" = "release-only" ]; then
-  target="$current"   # publish the release for the current SKILL.md version's tag
+  target="$current"   # publish the release for the current plugin.json version's tag
 else
   if [ "$MODE" = "bump" ]; then
     target=$(semver_next "$current" "$ARG")
   else
     target="$ARG"
   fi
-  semver_gt "$target" "$current" || die "target v$target is not greater than current v$current"
+  PREBUMPED=0
+  if [ "$target" = "$current" ] && ! git rev-parse "v$target" >/dev/null 2>&1; then
+    PREBUMPED=1   # plugin.json was already bumped in the PR: release it as it is
+  else
+    semver_gt "$target" "$current" || die "target v$target is not greater than current v$current"
+  fi
 fi
 tag="v${target}"
 reldate=$(date +%F)
@@ -215,18 +220,18 @@ fi
 
 info "releasing v$current -> v$target  (tag $tag, $reldate)"
 
-# ---- step 1: bump SKILL.md --------------------------------------------------
-if [ "$DRY_RUN" -eq 1 ]; then
-  echo "  [dry-run] bump skills/groove/SKILL.md:  version: \"$current\"  ->  \"$target\""
+# ---- step 1: bump .claude-plugin/plugin.json -------------------------------
+if [ "${PREBUMPED:-0}" -eq 1 ]; then
+  info "plugin.json is already at $target"
+elif [ "$DRY_RUN" -eq 1 ]; then
+  echo "  [dry-run] bump .claude-plugin/plugin.json:  \"$current\"  ->  \"$target\""
 else
-  python3 - "$SKILL" "$current" "$target" <<'PY'
-import re, sys
-path, old, new = sys.argv[1], sys.argv[2], sys.argv[3]
-text = open(path, encoding="utf-8").read()
-new_text, n = re.subn(rf'(version:\s*["\']){re.escape(old)}(["\'])', rf'\g<1>{new}\g<2>', text, count=1)
-if n != 1:
-    sys.exit(f"release: expected exactly one version: \"{old}\" line in SKILL.md, found {n}")
-open(path, "w", encoding="utf-8").write(new_text)
+  python3 - "$MANIFEST" "$target" <<'PY'
+import json, sys
+path, new = sys.argv[1], sys.argv[2]
+data = json.load(open(path, encoding="utf-8"))
+data["version"] = new
+open(path, "w", encoding="utf-8").write(json.dumps(data, indent=2) + "\n")
 PY
 fi
 
@@ -256,7 +261,7 @@ fi
 echo "----- release notes -----"; echo "${notes:-(none)}"; echo "-------------------------"
 
 # ---- steps 3-5: commit, tag, push, release ----------------------------------
-run git add "$SKILL" "$CHANGELOG"
+run git add "$MANIFEST" "$CHANGELOG"
 run git commit -m "chore(release): $tag"
 run git push origin "$branch"
 run git tag "$tag"
