@@ -6,6 +6,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-04
+
 ### 🐞 Fixes
 
 - **The 0.x → 1.0 migration now removes the old hook entries when the plugin is already on.** If `.claude/settings.json` already had groove's `enabledPlugins` and marketplace entries (which `claude plugin install --scope project` can write), the script reported "removed N groove 0.x hook entries" but never saved the file, and it had deleted the hook scripts, so those entries pointed at missing files. `/groove:admin-update` now runs the script again whenever 0.x leftovers remain, even in a repo already at 1.0, so `/groove:admin-doctor`'s advice to run it cleans them up.
