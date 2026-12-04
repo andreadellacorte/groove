@@ -39,6 +39,7 @@ Otherwise, walk the user through each config key in order. For each key: show th
 | `git.memory` | `ignore-all` | `ignore-all \| hybrid \| commit-all` | "Git strategy for memory logs? ignore-all keeps them local, hybrid commits logs but ignores sessions, commit-all commits everything." |
 | `git.tasks` | `ignore-all` | `ignore-all \| commit-all` | "Git strategy for task files (.groove/tasks/)? ignore-all keeps them local, commit-all tracks them in git." |
 | `git.hooks` | `commit-all` | `ignore-all \| commit-all` | "Git strategy for hooks (.groove/hooks/)? commit-all shares hooks with the team, ignore-all keeps them local." |
+| `graph.path` | _(blank: off)_ | a folder path, or blank | "Keep a relationship graph of people, teams, products and resources? Give a folder (suggested: `.groove/memory/graph`) or leave blank to keep it off. You can turn it on later with /groove-utilities-graph-install." |
 | `groovebook` | `andreadellacorte/groovebook` | `<owner>/<repo>` or blank | "Groovebook repo for sharing learnings? Default: andreadellacorte/groovebook. Leave blank to disable." |
 
 After all keys are confirmed:
@@ -55,6 +56,7 @@ After all keys are confirmed:
 - If `--defaults` is passed, apply all defaults without any prompting — used by `groove-admin-install` for zero-friction first-time setup
 - If other arguments are provided (e.g. `tasks=linear git.memory=hybrid`), apply them without prompting and use defaults for any unspecified keys
 - Always write `groove-version:` matching the installed version from `skills/groove/SKILL.md`
+- Write `graph.path` only when it has a value, and keep an existing value when the user doesn't change it. If a path is newly set, run `/groove-utilities-graph-install <path>` afterwards to create the folders
 
 ### Git strategy → `.groove/.gitignore`
 

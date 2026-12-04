@@ -229,6 +229,8 @@ def git_key(k, default):
     v = re.search(rf"^[ \t]+{k}:[ \t]*([\w-]+)", m.group(1), re.M) if m else None
     return v.group(1) if v else default
 mem, tasks = git_key("memory", "ignore-all"), git_key("tasks", "ignore-all")
+g = re.search(r"^graph:\s*\n[ \t]+path:[ \t]*(\S+)", cfg, re.M)
+graph = g.group(1).strip("/") if g else ""
 reasons = []
 status = subprocess.run(["git", "-C", root, "status", "--porcelain", "-uall"], capture_output=True, text=True).stdout.splitlines()  # -uall: list files inside untracked folders
 paths = [l[3:] for l in status if not l.endswith(".DS_Store")]
@@ -238,6 +240,7 @@ if not strict:
         if p.startswith(".groove/memory/") and mem == "commit-all": keep.append(p)
         elif p.startswith(".groove/memory/") and mem == "hybrid" and not p.startswith(".groove/memory/sessions/"): keep.append(p)
         elif p.startswith(".groove/tasks/") and tasks == "commit-all": keep.append(p)
+        elif graph and not graph.startswith(".groove/") and p.startswith(graph + "/") and mem != "ignore-all": keep.append(p)
     paths = keep
 if paths:
     reasons.append(f"{len(paths)} uncommitted path(s): " + " ".join(paths[:8]))
@@ -260,7 +263,7 @@ if tp and os.path.exists(tp):
 if not reasons: sys.exit(0)
 commit = mem != "ignore-all" or tasks == "commit-all" or strict
 steps = [f"(1) add or update this thread'"'"'s entry under ## Work log in .groove/memory/daily/{today}.md (create the file and section if missing): what was done and for whom, artefacts (paths, links), decisions, and what is still open. One entry per thread of work; update it when the thread continues",
-         "(2) update or create the matching task"]
+         "(2) update or create the matching task" + (f", and add or update a node in {graph}/ for any new person, team, product or resource (/groove-utilities-graph-node)" if graph else "")]
 if commit: steps.append("(3) commit locally in logical chunks; never push")
 print(json.dumps({"decision": "block", "reason":
     f"groove worklog-gate: work is not tracked yet ({'"'"'; '"'"'.join(reasons)}). Close out: " + "; ".join(steps) +

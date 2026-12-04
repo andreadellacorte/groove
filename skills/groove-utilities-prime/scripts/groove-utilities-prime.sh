@@ -126,6 +126,10 @@ The worklog gate is on: a turn that ends with work untracked is sent back once. 
 - Commit locally in logical chunks if groove's git strategy commits memory or tasks. Never push without being asked.
 Skip this only for a quick question that produced nothing worth keeping.
 EOF
+  graph_path=$(awk '/^graph:/{f=1;next} f&&/^[^ \t]/{f=0} f&&/path:/{print $2; exit}' "$INDEX")
+  if [ -n "$graph_path" ]; then
+    echo "- When a new person, team, product or resource comes up, add or update its node in ${graph_path} with /groove-utilities-graph-node."
+  fi
 fi
 
 # Groovebook section
