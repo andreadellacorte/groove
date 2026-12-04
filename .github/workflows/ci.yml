@@ -28,7 +28,7 @@ jobs:
 
   python39:
     name: tests (python 3.9)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04   # 3.9 is end of life; 22.04 still has it
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

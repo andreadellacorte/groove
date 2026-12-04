@@ -8,6 +8,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 groove 1.0 is a Claude Code plugin.
 
+**Upgrading from 0.x: don't run the old update skill.** Install the plugin in the repo (`claude plugin marketplace add andreadellacorte/groove`, then `claude plugin install groove@groove --scope project`), restart Claude Code, and run `/groove:admin-update`. Restart once more after it finishes.
+
 ### ⚠️ Breaking Changes
 
 - **Installed as a plugin, not copied into the repo.** `claude plugin marketplace add andreadellacorte/groove`, then `claude plugin install groove@groove --scope project` in each repo, then `/groove:admin-install`. Skills and hooks come from the plugin and update through Claude Code (the marketplace entry turns on auto-update). Nothing goes into `.agents/skills/`, `.claude/skills/` or `.groove/hooks/claude/` any more.
