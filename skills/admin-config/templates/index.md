@@ -4,7 +4,7 @@ Scaffold this file at `.groove/index.md` (relative to git root) on first run of 
 
 ```markdown
 ---
-groove-version: 1.0.0
+groove-version: <installed plugin version>
 groovebook: andreadellacorte/groovebook
 tasks:
   storage: beans
