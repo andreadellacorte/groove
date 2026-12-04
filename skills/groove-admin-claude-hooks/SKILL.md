@@ -1,6 +1,6 @@
 ---
 name: groove-admin-claude-hooks
-description: "Install groove's Claude Code native shell hooks into .claude/settings.json. Enables deterministic session-end reminders, git activity capture, automatic session-capture drafts, and managed-path protection."
+description: "Install groove's Claude Code native shell hooks into .claude/settings.json. Enables deterministic session-end reminders, git activity capture, automatic session-capture drafts, managed-path protection, and an opt-in worklog gate."
 license: MIT
 allowed-tools: Read Write Edit Glob Bash(git:*) Bash(mkdir:*) Bash(chmod:*) AskUserQuestion
 metadata:
@@ -29,6 +29,7 @@ Selected hooks are registered in `.claude/settings.json` and shell scripts are w
 | `context-reprime` | `SessionStart` | `startup\|compact` | Runs the prime script directly — ensures full workflow context is loaded after every session start and compaction |
 | `version-check` | `PostToolUse` | — | Checks for a new groove version once per hour; calls `groove-utilities-check` |
 | `session-capture` | `Stop` | — | If there is git activity this session (commits since midnight, working changes, or buffered commits), stages a capture draft to `.groove/.cache/pending-capture.md` for next-session review. Silent. |
+| `worklog-gate` (opt-in) | `Stop` | — | Sends the turn back once when work isn't tracked: a session of 5+ tool calls that hasn't touched today's Work log, or uncommitted `.groove/` files that groove's `git.*` strategy commits. Tells Claude to log the thread, update the task and commit. With `STRICT=1` at the top of the script, any uncommitted file triggers it. Doesn't check tasks. Prime adds the "keep track as you go" rule when it is installed. |
 
 ## Steps
 
@@ -42,10 +43,10 @@ Remove the named hook's entry from `.claude/settings.json` (leave the script in 
 
 ### Default (install)
 
-1. Ask which hooks to enable (default: all six):
+1. Ask which hooks to enable (default: all six standard hooks; `worklog-gate` is opt-in and only installed when named):
    ```
    Which hooks to install? (all / comma-separated: daily-end-reminder, git-activity-buffer, block-managed-paths, context-reprime, version-check, session-capture)
-   Press enter for all.
+   Press enter for all. Add worklog-gate to also install the opt-in worklog gate (e.g. "all, worklog-gate").
    ```
 
 2. Read `.claude/settings.json` if it exists; parse as JSON (default `{}`). Never discard existing non-groove entries.
@@ -64,6 +65,7 @@ Remove the named hook's entry from `.claude/settings.json` (leave the script in 
    ✓ context-reprime     — SessionStart hook → groove-utilities-prime.sh
    ✓ version-check       — PostToolUse hook → .groove/hooks/claude/version-check.sh
    ✓ session-capture     — Stop hook → .groove/hooks/claude/session-capture.sh
+   ✓ worklog-gate        — Stop hook → .groove/hooks/claude/worklog-gate.sh (only if selected)
    ✓ .claude/settings.json updated
    ```
 
@@ -200,6 +202,72 @@ mkdir -p "$CACHE"
 } > "$PENDING"
 ```
 
+### `worklog-gate.sh` (opt-in)
+
+```bash
+#!/usr/bin/env bash
+# groove: Stop hook (opt-in) — keep track of work as it happens
+# Sends the turn back once when work isn't tracked, and tells Claude how to close out:
+# log it in today's Work log, update the task, commit if groove's git strategy says so.
+# It checks the daily log and uncommitted groove files; it does not check tasks.
+# Settings: this script is yours once installed, so edit these two lines to taste.
+MIN_TOOL_CALLS=5   # sessions with fewer tool calls never trigger the daily-log check
+STRICT=0           # 1 = any uncommitted file in the repo triggers the gate (notes repos); 0 = only .groove/ files
+ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
+[ -f "$ROOT/.groove/index.md" ] || exit 0
+git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || exit 0
+cat | python3 -c '
+import json, os, re, subprocess, sys
+from datetime import date, datetime
+root, min_calls, strict = sys.argv[1], int(sys.argv[2]), sys.argv[3] == "1"
+try: d = json.load(sys.stdin)
+except Exception: d = {}
+if d.get("stop_hook_active"): sys.exit(0)   # loop guard: already sent back once this turn
+cfg = open(os.path.join(root, ".groove/index.md")).read()
+def git_key(k, default):
+    m = re.search(r"^git:\s*\n((?:[ \t]+.*\n?)*)", cfg, re.M)
+    v = re.search(rf"^[ \t]+{k}:[ \t]*([\w-]+)", m.group(1), re.M) if m else None
+    return v.group(1) if v else default
+mem, tasks = git_key("memory", "ignore-all"), git_key("tasks", "ignore-all")
+reasons = []
+status = subprocess.run(["git", "-C", root, "status", "--porcelain"], capture_output=True, text=True).stdout.splitlines()
+paths = [l[3:] for l in status if not l.endswith(".DS_Store")]
+if not strict:
+    keep = []
+    for p in paths:
+        if p.startswith(".groove/memory/") and mem == "commit-all": keep.append(p)
+        elif p.startswith(".groove/memory/") and mem == "hybrid" and not p.startswith(".groove/memory/sessions/"): keep.append(p)
+        elif p.startswith(".groove/tasks/") and tasks == "commit-all": keep.append(p)
+    paths = keep
+if paths:
+    reasons.append(f"{len(paths)} uncommitted path(s): " + " ".join(paths[:8]))
+today = date.today().isoformat()
+log = os.path.join(root, ".groove/memory/daily", today + ".md")
+tp = d.get("transcript_path") or ""
+if tp and os.path.exists(tp):
+    calls, started = 0, None
+    with open(tp) as f:
+        for line in f:
+            calls += line.count("\"type\":\"tool_use\"")
+            if started is None and "\"timestamp\"" in line:
+                try: started = datetime.fromisoformat(json.loads(line)["timestamp"].replace("Z", "+00:00")).timestamp()
+                except Exception: pass
+    if calls >= min_calls:
+        if not os.path.exists(log):
+            reasons.append(f"no daily log for {today} yet")
+        elif started and os.path.getmtime(log) < started:
+            reasons.append("today'"'"'s Work log has no entry from this session")
+if not reasons: sys.exit(0)
+commit = mem != "ignore-all" or tasks == "commit-all" or strict
+steps = [f"(1) add or update this thread'"'"'s entry under ## Work log in .groove/memory/daily/{today}.md (create the file and section if missing): what was done and for whom, artefacts (paths, links), decisions, and what is still open. One entry per thread of work; update it when the thread continues",
+         "(2) update or create the matching task"]
+if commit: steps.append("(3) commit locally in logical chunks; never push")
+print(json.dumps({"decision": "block", "reason":
+    f"groove worklog-gate: work is not tracked yet ({'"'"'; '"'"'.join(reasons)}). Close out: " + "; ".join(steps) +
+    ". This gate does not check tasks. If the session did nothing worth recording, say so in one line and stop."}))
+' "$ROOT" "$MIN_TOOL_CALLS" "$STRICT"
+```
+
 ## `.claude/settings.json` entries
 
 Merge these into the `hooks` key. Preserve all other keys.
@@ -254,7 +322,7 @@ Merge these into the `hooks` key. Preserve all other keys.
     ],
     "SessionStart": [
       {
-        "matcher": "startup|compact",
+        "matcher": "startup|clear|compact",
         "hooks": [
           {
             "type": "command",
@@ -264,6 +332,16 @@ Merge these into the `hooks` key. Preserve all other keys.
       }
     ]
   }
+}
+```
+
+For the opt-in `worklog-gate`, append one more `Stop` entry:
+
+```json
+{
+  "hooks": [
+    { "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/.groove/hooks/claude/worklog-gate.sh" }
+  ]
 }
 ```
 

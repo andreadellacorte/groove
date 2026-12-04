@@ -19,6 +19,16 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 - **Re-running `/groove-admin-claude-hooks` now updates existing entries.** It skipped any groove command already registered under an event, so a new matcher for an existing command (the Bash entry for `block-managed-paths`) or a changed matcher never reached existing installs. It now matches entries on event + matcher + command, adds missing pairs and updates stale matchers, and still never touches non-groove entries.
 - **`/groove-admin-doctor` checks that `AGENTS.md` actually loads.** Claude Code reads `AGENTS.md` by itself only when there is no `CLAUDE.md`. If a `CLAUDE.md` exists without an `@AGENTS.md` line, groove's AGENTS.md sections and graduated lessons never reach the model. Doctor now reports it; groove still never edits `CLAUDE.md`.
 
+### ✨ New
+
+- **Opt-in `worklog-gate` Stop hook** (`/groove-admin-claude-hooks all, worklog-gate`). Keeps the record as work happens: when a session of five or more tool calls ends without touching today's Work log, or leaves `.groove/memory` or `.groove/tasks` files uncommitted that your `git.*` strategy commits, it sends the turn back once with close-out steps (log the thread, update the task, commit if your strategy commits, never push). The commit step only appears when your strategy commits something. `STRICT=1` at the top of the script makes any uncommitted file in the repo count, which suits notes repos and is noisy in code repos. It reads the session start from the transcript, so it works on macOS and Linux. It does not check tasks. Not in the default "all".
+- **`## Work log` in the daily file.** `/groove-daily-start` adds the section, and Claude adds one entry per thread of work during the day. `/groove-utilities-memory-log-daily` now summarises the Work log for "Done today" instead of rebuilding the day from git, and never rewrites the entries.
+- **Prime adds a "Keep track as you go" rule** when the worklog gate is installed, so the rule reaches Claude whatever your CLAUDE.md says.
+
+### 🔧 Changes
+
+- The `context-reprime` SessionStart hook now also fires on `/clear` (`startup|clear|compact`), so context survives a clear. Re-run `/groove-admin-claude-hooks` to pick it up; no migration.
+
 ## [0.21.3] - 2026-11-18
 
 ### 🐞 Fixes

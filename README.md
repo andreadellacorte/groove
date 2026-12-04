@@ -200,6 +200,7 @@ Shell hooks wired into Claude Code's `.claude/settings.json` — run outside the
 | `context-reprime` | `SessionStart` | Outputs re-prime instruction after startup/compaction — ensures `/groove-utilities-prime` runs reliably |
 | `daily-end-reminder` | `Stop` | Reminds about `/groove-daily-end` during work hours (16–21h) |
 | `git-activity-buffer` | `PostToolUse/Bash` | Buffers git commit messages for automatic memory logging |
+| `worklog-gate` (opt-in) | `Stop` | Sends the turn back once when work isn't tracked (no Work log entry from this session, or uncommitted `.groove/` files that your git strategy commits) and tells Claude to log, update the task and commit. `STRICT=1` in the script makes any uncommitted file count. Install with `/groove-admin-claude-hooks all, worklog-gate` |
 | `block-managed-paths` | `PreToolUse/Write+Edit+Bash` | Blocks writes to `.agents/skills/groove*` and `.claude/skills/groove*`; for Bash, a string match on redirects and `sed -i`/`perl -i` (`cp`, `mv` and Python writes still get through) |
 | `version-check` | `PostToolUse` | Checks for a newer groove version at most once per hour |
 | `session-capture` | `Stop` | Stages a capture draft from git activity (commits, diff, buffered commits) to `.groove/.cache/pending-capture.md` for next-session review; surfaced by prime and consumed by `/groove-work-compound` and `/groove-utilities-memory-log-daily` |
