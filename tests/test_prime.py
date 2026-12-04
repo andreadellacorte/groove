@@ -1,44 +1,90 @@
-"""Run the prime script in fixture repos."""
+"""The SessionStart hook (also /groove:prime --text) in fixture repos."""
 import json
-import subprocess
-import tempfile
+import os
+import re
 import unittest
-from pathlib import Path
 
-from helpers import INDEX_COMMIT_ALL, PRIME, make_repo
+from helpers import INDEX, SESSION_START, make_repo, run_hook, with_section
 
-
-def prime(repo, *args):
-    r = subprocess.run(["bash", str(PRIME), *args], cwd=str(repo), capture_output=True, text=True)
-    return r.returncode, r.stdout
+BUDGET = 3000  # groove's own text: rules plus status lines, identity excluded
 
 
-class Prime(unittest.TestCase):
-    def test_plain_output(self):
-        rc, out = prime(make_repo(INDEX_COMMIT_ALL))
-        self.assertEqual(rc, 0)
-        self.assertIn("# Groove Workflow Context", out)
-        self.assertNotIn("## Keep track as you go", out)
+def context(repo, env=None):
+    r = run_hook(SESSION_START, {}, repo, env)
+    if not r.stdout.strip():
+        return ""
+    return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
 
-    def test_json_mode(self):
-        rc, out = prime(make_repo(INDEX_COMMIT_ALL), "--json")
-        self.assertEqual(rc, 0)
-        self.assertIn("Groove Workflow Context", json.loads(out)["additional_context"])
 
-    def test_keep_track_rule_when_the_gate_is_installed(self):
-        repo = make_repo(INDEX_COMMIT_ALL.replace("---\n", "---\ngraph:\n  path: graph/\n", 1))
-        hooks = repo / ".groove" / "hooks" / "claude"
-        hooks.mkdir(parents=True)
-        (hooks / "worklog-gate.sh").write_text("#!/usr/bin/env bash\n")
-        _, out = prime(repo)
-        block = out.split("## Keep track as you go", 1)[1].split("\n## ", 1)[0]
-        self.assertIn("graph/", block)
-        self.assertLess(block.index("graph/"), block.index("Skip this only"), "the graph line belongs with the steps")
+class SessionStart(unittest.TestCase):
+    def test_json_output(self):
+        r = run_hook(SESSION_START, {}, make_repo())
+        data = json.loads(r.stdout)
+        self.assertEqual(data["hookSpecificOutput"]["hookEventName"], "SessionStart")
+        self.assertIn("# groove", data["hookSpecificOutput"]["additionalContext"])
 
-    def test_without_index(self):
-        rc, out = prime(Path(tempfile.mkdtemp()))
-        self.assertEqual(rc, 0)
-        self.assertIn("not found", out)
+    def test_text_mode(self):
+        r = run_hook(SESSION_START, {}, make_repo(), args=["--text"])
+        self.assertIn("# groove", r.stdout)
+
+    def test_silent_outside_groove_repos(self):
+        self.assertEqual(run_hook(SESSION_START, {}, make_repo(index_md=None)).stdout.strip(), "")
+
+    def test_survives_any_missing_config_key(self):
+        lines = INDEX.strip().splitlines()
+        for i, line in enumerate(lines):
+            if line == "---":
+                continue
+            with self.subTest(removed=line):
+                repo = make_repo("\n".join(lines[:i] + lines[i + 1:]) + "\n")
+                self.assertIn("# groove", context(repo))
+
+    def test_keep_track_rule_only_when_the_gate_is_on(self):
+        self.assertNotIn("Keep track as you go", context(make_repo()))
+        for mode, phrase in [("on", "only uncommitted groove files"), ("strict", "any uncommitted file")]:
+            with self.subTest(mode=mode):
+                text = context(make_repo(with_section(INDEX, "worklog:\n  gate: " + mode)))
+                self.assertIn("Keep track as you go", text)
+                self.assertIn(phrase, text)
+
+    def test_graph_line_sits_with_the_steps(self):
+        index = with_section(with_section(INDEX, "worklog:\n  gate: on"), "graph:\n  path: graph/")
+        text = context(make_repo(index))
+        block = text.split("## Keep track as you go", 1)[1]
+        self.assertLess(block.index("graph/"), block.index("Skip this only"))
+
+    def test_identity_loads_once(self):
+        repo = make_repo()
+        (repo / ".groove" / "IDENTITY.md").write_text("# Identity\nI run the platform team.\n")
+        self.assertIn("I run the platform team.", context(repo))
+        (repo / "CLAUDE.md").write_text("# Rules\n\n@.groove/IDENTITY.md\n")
+        self.assertNotIn("I run the platform team.", context(repo), "CLAUDE.md already imports it")
+
+    def test_legacy_setup_is_flagged(self):
+        repo = make_repo(INDEX.replace("groove-version: 1.0.0", "groove-version: 0.23.1"))
+        self.assertIn("/groove:admin-update", context(repo))
+        repo = make_repo()
+        (repo / ".agents" / "skills" / "groove-daily-start").mkdir(parents=True)
+        self.assertIn("/groove:admin-update", context(repo))
+
+    def test_beans_missing_from_path_is_said(self):
+        repo = make_repo(INDEX.replace("storage: none", "storage: beans"))
+        text = context(repo, {"PATH": "/usr/bin:/bin"})
+        self.assertIn("beans isn't on PATH", text)
+
+    def test_groove_text_stays_within_budget(self):
+        index = with_section(with_section(INDEX, "worklog:\n  gate: strict"), "graph:\n  path: graph/")
+        repo = make_repo(index)
+        (repo / ".groove" / ".cache").mkdir()
+        (repo / ".groove" / ".cache" / "pending-capture.md").write_text("# Pending capture — 2026-12-04 10:00\n")
+        text = context(repo)
+        self.assertLess(len(text), BUDGET, "groove's session text is {} characters".format(len(text)))
+
+    def test_no_network_calls(self):
+        source = SESSION_START.read_text()
+        for word in ("urllib", "http", "socket", "curl", "requests"):
+            with self.subTest(word=word):
+                self.assertIsNone(re.search(r"\b" + word + r"\b", source))
 
 
 if __name__ == "__main__":

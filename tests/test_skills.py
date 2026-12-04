@@ -1,20 +1,35 @@
-"""Static checks on skills, command tables, migrations and the changelog."""
+"""Static checks: manifests, skills, command references, migrations and the changelog."""
 import json
 import re
 import unittest
 
-from helpers import ROOT, SKILLS, frontmatter
+from helpers import MIGRATIONS, ROOT, SKILLS, frontmatter, plugin_version, skill_dirs
 
 MODELS = {"haiku", "sonnet", "opus", "fable", "inherit"}
-TABLE_ROW = re.compile(r"^\| `(/groove-[a-z-]+)", re.M)
-
-
-def skill_dirs():
-    return sorted(p for p in SKILLS.iterdir() if (p / "SKILL.md").exists())
+TABLE_ROW = re.compile(r"^\| `/groove:([a-z-]+)", re.M)
+COMMAND = re.compile(r"/groove:([a-z][a-z-]*)(\*?)")
 
 
 def version_key(v):
     return tuple(int(x) for x in v.split("."))
+
+
+def docs():
+    """Every text file that ships or documents groove, except the changelog's history."""
+    paths = list(SKILLS.rglob("*.md")) + list((ROOT / "hooks").glob("*")) + list((ROOT / "instructions").glob("*.md"))
+    paths += list(MIGRATIONS.rglob("*")) + [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "AGENTS.md"]
+    return [p for p in paths if p.is_file()]
+
+
+class Manifests(unittest.TestCase):
+    def test_plugin_and_marketplace_agree(self):
+        plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
+        market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
+        self.assertEqual(plugin["name"], "groove")
+        self.assertRegex(plugin["version"], r"^\d+\.\d+\.\d+$")
+        entry = [p for p in market["plugins"] if p["name"] == plugin["name"]]
+        self.assertEqual(len(entry), 1, "the marketplace lists the plugin once, by the same name")
+        self.assertEqual(entry[0]["source"], "./")
 
 
 class SkillFrontmatter(unittest.TestCase):
@@ -24,6 +39,7 @@ class SkillFrontmatter(unittest.TestCase):
                 fm = frontmatter(d / "SKILL.md")
                 self.assertIsNotNone(fm, "missing frontmatter")
                 self.assertEqual(fm.get("name"), d.name, "name must match the folder")
+                self.assertFalse(d.name.startswith("groove-"), "the plugin already adds the groove: prefix")
                 self.assertTrue(fm.get("description", "").strip('" '), "description is empty")
                 self.assertIn(fm.get("context", "inline"), {"inline", "fork"})
 
@@ -35,58 +51,75 @@ class SkillFrontmatter(unittest.TestCase):
                 fm = frontmatter(d / "SKILL.md")
                 self.assertTrue(fm.get("agent"), "fork needs agent:")
                 model = fm.get("model", "")
-                self.assertTrue(model in MODELS or model.startswith("claude-"), f"bad model {model!r}")
+                self.assertTrue(model in MODELS or model.startswith("claude-"), "bad model {!r}".format(model))
                 self.assertEqual(fm.get("background"), "false", "callers need the result back")
                 self.assertNotIn("AskUserQuestion", fm.get("allowed-tools", ""), "a fork can't ask the user")
 
-    def test_no_cursor_references_in_skills(self):
-        for p in SKILLS.rglob("*"):
-            if p.is_file() and "migrations" not in p.parts and p.suffix in {".md", ".sh"}:
-                with self.subTest(file=str(p.relative_to(ROOT))):
-                    self.assertNotIn("cursor", p.read_text().lower())
+    def test_bundled_files_are_referenced_through_plugin_variables(self):
+        for p in SKILLS.rglob("SKILL.md"):
+            text = p.read_text()
+            with self.subTest(skill=p.parent.name):
+                self.assertIsNone(re.search(r"\.agents/skills/[a-z-]+/(scripts|templates)/", text))
+                self.assertIsNone(re.search(r"`skills/[a-z-]+/(scripts|templates)/", text),
+                                  "use ${CLAUDE_SKILL_DIR} or ${CLAUDE_PLUGIN_ROOT}")
 
 
-class CommandTables(unittest.TestCase):
+class CommandReferences(unittest.TestCase):
+    def test_no_old_style_commands(self):
+        for p in docs():
+            if "migrations" in p.parts:
+                continue  # migrations name the 0.x commands they replace
+            with self.subTest(file=str(p.relative_to(ROOT))):
+                self.assertIsNone(re.search(r"/groove-[a-z]", p.read_text()), "use /groove:<name>")
+
+    def test_every_command_resolves_to_a_skill(self):
+        names = {d.name for d in skill_dirs()}
+        for p in docs():
+            for name, wildcard in COMMAND.findall(p.read_text()):
+                if wildcard:
+                    continue  # a family like /groove:task-*
+                with self.subTest(file=str(p.relative_to(ROOT)), command=name):
+                    self.assertIn(name, names)
+
     def test_tables_list_every_skill(self):
-        dirs = {"/" + d.name for d in skill_dirs() if d.name != "groove"}
-        for rel in ["README.md", "skills/groove/SKILL.md", "skills/admin-help/SKILL.md"]:
+        names = {d.name for d in skill_dirs()}
+        for rel in ["README.md", "skills/admin-help/SKILL.md"]:
             with self.subTest(table=rel):
                 rows = set(TABLE_ROW.findall((ROOT / rel).read_text()))
-                self.assertEqual(rows, dirs, f"missing: {sorted(dirs - rows)}, extra: {sorted(rows - dirs)}")
+                self.assertEqual(rows, names, "missing: {}, extra: {}".format(sorted(names - rows), sorted(rows - names)))
+
+    def test_no_cursor_references(self):
+        for p in docs():
+            if "migrations" in p.parts:
+                continue
+            with self.subTest(file=str(p.relative_to(ROOT))):
+                self.assertNotIn("cursor", p.read_text().lower())
 
 
 class Migrations(unittest.TestCase):
     def setUp(self):
-        self.mdir = SKILLS / "groove" / "migrations"
-        text = (self.mdir / "index.md").read_text()
+        text = (MIGRATIONS / "index.md").read_text()
         self.rows = re.findall(r"^\| ([\d.]+) \| ([\d.]+) \| ([\w.-]+\.md) \|", text, re.M)
 
     def test_index_and_files_match(self):
-        files = {p.name for p in self.mdir.glob("*.md")} - {"index.md"}
-        listed = {f for _, _, f in self.rows}
-        self.assertEqual(listed, files)
+        files = {p.name for p in MIGRATIONS.glob("*.md")} - {"index.md"}
+        self.assertEqual({f for _, _, f in self.rows}, files)
         for frm, to, f in self.rows:
-            self.assertEqual(f, f"{frm}-to-{to}.md")
+            self.assertEqual(f, "{}-to-{}.md".format(frm, to))
 
-    def test_index_is_ordered_and_not_ahead_of_the_skill_version(self):
+    def test_index_is_ordered_and_not_ahead_of_the_plugin(self):
         tos = [to for _, to, _ in self.rows]
         self.assertEqual(tos, sorted(tos, key=version_key))
-        version = frontmatter(SKILLS / "groove" / "SKILL.md")
-        meta = re.search(r'version:\s*"([\d.]+)"', (SKILLS / "groove" / "SKILL.md").read_text()).group(1)
-        self.assertLessEqual(version_key(tos[-1]), version_key(meta))
+        self.assertLessEqual(version_key(tos[-1]), version_key(plugin_version()))
 
 
 class Changelog(unittest.TestCase):
-    def test_unreleased_and_current_version_headings(self):
+    def test_current_version_is_released_or_pending(self):
         text = (ROOT / "CHANGELOG.md").read_text()
         self.assertIn("## [Unreleased]", text)
-        meta = re.search(r'version:\s*"([\d.]+)"', (SKILLS / "groove" / "SKILL.md").read_text()).group(1)
-        self.assertIn(f"## [{meta}]", text, "the released version needs a changelog section")
-
-
-class LockFile(unittest.TestCase):
-    def test_skills_lock_parses(self):
-        json.loads((ROOT / "skills-lock.json").read_text())
+        if "## [{}]".format(plugin_version()) not in text:
+            unreleased = text.split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
+            self.assertTrue(unreleased.strip(), "plugin.json was bumped, so Unreleased needs the notes for it")
 
 
 if __name__ == "__main__":
