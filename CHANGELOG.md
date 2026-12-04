@@ -6,6 +6,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-04
+
 ### 🐞 Fixes
 
 - **`block-managed-paths` no longer blocks heredoc text.** It string-matched the whole Bash command, so writing a file whose heredoc body merely mentioned a managed path (a test case, a commit message) was blocked. Heredoc bodies are now dropped before matching; the command lines around them are still checked.
