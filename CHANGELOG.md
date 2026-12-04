@@ -6,6 +6,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-04
+
 ### ⚠️ Breaking Changes
 
 - **Cursor support removed; groove is Claude Code only.** `/groove-admin-cursor-hooks` is gone. `/groove-admin-install` and `/groove-admin-update` link skills into `.claude/skills/` only, and `/groove-admin-doctor` no longer checks `.cursor/`. The layout stays tool-neutral where it costs nothing: skills still live in `.agents/skills/`, groove's sections and graduated lessons stay in `AGENTS.md`, and groove never writes `CLAUDE.md`.
