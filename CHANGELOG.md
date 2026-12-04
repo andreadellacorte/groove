@@ -6,6 +6,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-04
+
 groove 1.0 is a Claude Code plugin.
 
 **Upgrading from 0.x: don't run the old update skill.** Install the plugin in the repo (`claude plugin marketplace add andreadellacorte/groove`, then `claude plugin install groove@groove --scope project`), restart Claude Code, and run `/groove:admin-update`. Restart once more after it finishes.
