@@ -10,6 +10,7 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 - **`block-managed-paths` no longer blocks heredoc text.** It string-matched the whole Bash command, so writing a file whose heredoc body merely mentioned a managed path (a test case, a commit message) was blocked. Heredoc bodies are now dropped before matching; the command lines around them are still checked.
 - **Prime's keep-track rule lists the graph step with the other steps**, before "Skip this only…", instead of after it.
+- **`/groove-utilities-graph-install` writes the README with Read and Write** instead of telling Claude to `cp` the template, which the skill isn't allowed to run.
 
 ### 🔧 Changes
 
