@@ -73,7 +73,7 @@ The three shell scripts live in `scripts/` per the [Agent Skills specification](
 | `scripts/cron-state.sh` | `~/.claude/hooks/cron-state.sh` | Tracks `/loop` cron jobs in `/tmp/claude/loops.json` |
 | `scripts/cron-state-clear.sh` | `~/.claude/hooks/cron-state-clear.sh` | Clears loop state on session end |
 
-Copy each script from `scripts/` to `~/.claude/hooks/`. Never overwrite an existing script without showing a diff and confirming.
+Copy each script from `${CLAUDE_SKILL_DIR}/scripts/` to `~/.claude/hooks/`. Never overwrite an existing script without showing a diff and confirming.
 
 ## `~/.claude/settings.json` entries
 

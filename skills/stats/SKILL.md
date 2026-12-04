@@ -2,13 +2,11 @@
 name: stats
 description: "Quantified compound-loop dashboard: lessons captured vs graduated, adherence streaks, and task velocity. Use to see whether the workflow is actually compounding."
 license: MIT
-allowed-tools: Read Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(jq:*) Bash(python3:*) Bash(chmod:*) AskUserQuestion
+allowed-tools: Read Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(jq:*) Bash(python3:*) Bash(chmod:*) Bash("${CLAUDE_SKILL_DIR}/scripts/stats.sh" *) AskUserQuestion
 metadata:
   author: andreadellacorte
   bash: true
 ---
-
-<!-- groove:managed — do not edit; changes will be overwritten by groove update -->
 
 # stats
 
@@ -19,7 +17,7 @@ Use $ARGUMENTS to specify the period: `week` (default), `month`, or `all`.
 This skill has a bash script at `scripts/stats.sh`. Run it directly for faster, model-free execution:
 
 ```bash
-bash .agents/skills/stats/scripts/stats.sh week
+"${CLAUDE_SKILL_DIR}/scripts/stats.sh" week
 ```
 
 (Pass `week`, `month`, or `all` to match $ARGUMENTS.) If the script exits 0, report its stdout and stop — do not continue with the steps below. If it exits non-zero, continue with the markdown steps (exit 3 means it printed the local metrics but the `linear`/`github` task counts still need to be computed below; exit 1 means no `.groove/`).

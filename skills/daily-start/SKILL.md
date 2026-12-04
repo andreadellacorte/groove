@@ -34,7 +34,7 @@ The workday is prepared: recent days are reviewed, today's daily memory file is 
     - Show a one-line context from the file if present (e.g. first bullet from "Done today" or plan intent)
   - Show git activity: run `git log --oneline --after="YYYY-MM-DD 00:00" --before="YYYY-MM-DD 23:59:59"` — display commit count and first few titles; skip silently if not in a git repo or no commits
   - Do NOT block start if files are missing or incomplete — just report
-- **Create new day memory:** Create today's file at `.groove/memory/daily/YYYY-MM-DD.md` using the template at `skills/daily-start/templates/daily-start.md`. If the file already exists, skip (idempotent). Create `.groove/memory/daily/` if missing.
+- **Create new day memory:** Create today's file at `.groove/memory/daily/YYYY-MM-DD.md` using the template at `${CLAUDE_SKILL_DIR}/templates/daily-start.md`. If the file already exists, skip (idempotent). Create `.groove/memory/daily/` if missing.
 - After the recent-days review, check for open promises via `/groove:memory-promises --list`:
   - If open promises: show inline note: `→ N open promise(s) — run /groove:memory-promises --list to review`
   - If none: skip silently

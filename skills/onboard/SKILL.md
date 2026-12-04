@@ -46,14 +46,13 @@ This project uses [groove](https://github.com/andreadellacorte/groove) — an AI
 ## Quick start
 
 ```bash
-npx skills add andreadellacorte/groove
+claude plugin marketplace add andreadellacorte/groove
+claude plugin install groove@groove --scope project
+# restart Claude Code, then:
 /groove:admin-install
 ```
 
-Then start every session with:
-```
-/groove:prime
-```
+groove adds its context at the start of every session by itself; `/groove:prime` shows it again.
 
 ## Daily workflow
 

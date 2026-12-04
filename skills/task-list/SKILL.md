@@ -2,7 +2,7 @@
 name: task-list
 description: "List active tasks in the configured backend. Use to see current task status."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(npx:*) AskUserQuestion
+allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash("${CLAUDE_SKILL_DIR}/scripts/list-tasks-by-priority.sh" *) AskUserQuestion
 metadata:
   author: andreadellacorte
 ---
@@ -25,7 +25,7 @@ A consolidated view of active, ready tasks from the configured backend is displa
 - Read `.groove/index.md` frontmatter to determine `tasks.storage` (legacy key: `tasks.backend`) and `tasks.list_limit` (default 15)
 - If `tasks.storage: none`, print a friendly no-op message and exit
 - Backend mappings:
-  - `beans`: run `skills/task-list/scripts/list-tasks-by-priority.sh [LIMIT]` with LIMIT from `tasks.list_limit` (or 15), then parse and format output (group by status: in-progress, todo, blocked)
+  - `beans`: run `"${CLAUDE_SKILL_DIR}/scripts/list-tasks-by-priority.sh" [LIMIT]` with LIMIT from `tasks.list_limit` (or 15), then parse and format output (group by status: in-progress, todo, blocked)
   - `linear`: use linear CLI or MCP to fetch assigned, active issues
   - `github`: run `gh issue list --assignee @me --state open`
 - If backend CLI is not installed or unreachable, error clearly with install hint (see `/groove:task-install`)

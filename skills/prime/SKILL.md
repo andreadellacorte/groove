@@ -1,20 +1,18 @@
 ---
 name: prime
-description: "Load groove workflow context into the conversation. Run at the start of every session."
+description: "Show groove's session context again: its rules, the repo's status lines (version, today's log, pending capture, tasks, graph) and the identity file. The SessionStart hook adds the same context automatically; use this to refresh it mid-session."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(npx:*) Bash(mkdir:*) AskUserQuestion
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.py" *)
 metadata:
   author: andreadellacorte
 ---
 
-<!-- groove:managed — do not edit; changes will be overwritten by groove update -->
-
 # prime
 
-Run the prime shell script and output its result to the conversation:
+Run groove's session-start script in text mode and show its output verbatim:
 
 ```bash
-bash .agents/skills/prime/scripts/prime.sh
+python3 "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.py" --text
 ```
 
-Do not write to any file (the script handles its own cache updates). Output the script's stdout verbatim.
+Don't write any files. If it prints that there is no `.groove/index.md`, suggest `/groove:admin-install`.

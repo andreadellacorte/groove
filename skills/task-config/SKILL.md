@@ -24,5 +24,5 @@ The current task backend configuration is shown to the user, or updated based on
 - Read and write `.groove/index.md` frontmatter `tasks.storage` key only. If only the pre-0.18.3 key `tasks.backend` exists, read it and rename it to `tasks.storage` when writing
 - Valid values: `beans`, `linear`, `github`, `none`
 - Reject unknown backend values with a helpful error listing valid options
-- If `.groove/index.md` does not exist, create from `skills/groove/templates/index.md` with defaults
+- If `.groove/index.md` does not exist, create from `${CLAUDE_PLUGIN_ROOT}/skills/admin-config/templates/index.md` with defaults
 - Do not modify any other keys in `.groove/index.md`

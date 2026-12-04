@@ -31,5 +31,5 @@ metadata:
 - Only run on the last weekday of the month, or when user explicitly requests
 - Roll up from that month's daily files in `.groove/memory/daily/`
 - If no daily files exist for the month, note that and exit gracefully
-- Use template at `skills/memory-log-monthly/templates/monthly.md` for file structure
+- Use template at `${CLAUDE_SKILL_DIR}/templates/monthly.md` for file structure
 - If file already exists, update rather than overwrite

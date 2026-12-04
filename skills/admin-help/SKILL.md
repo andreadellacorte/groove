@@ -7,8 +7,6 @@ metadata:
   author: andreadellacorte
 ---
 
-<!-- groove:managed — do not edit; changes will be overwritten by groove update -->
-
 # admin-help
 
 Display a structured overview of all groove skills and their commands.
@@ -22,7 +20,7 @@ Print the following, substituting live config values from `.groove/index.md` whe
 **groove** — compound engineering workflow
 
 ```
-/groove   /groove:admin-help   /groove:prime   /groove:admin-install   /groove:admin-config   /groove:admin-update   /groove:check   /groove:stats   /groove:admin-doctor
+/groove:admin-help   /groove:prime   /groove:admin-install   /groove:admin-config   /groove:admin-update   /groove:stats   /groove:admin-doctor
 ```
 
 **Daily**
@@ -86,7 +84,6 @@ Print the following, substituting live config values from `.groove/index.md` whe
 | Skill | Purpose |
 |---|---|
 | `/groove:prime` | Load workflow context into conversation |
-| `/groove:check` | Check if a newer version is available |
 | `/groove:stats` | Compound-loop metrics dashboard |
 | `/groove:onboard` | Generate GROOVE.md onboarding guide for contributors |
 
@@ -94,12 +91,11 @@ Print the following, substituting live config values from `.groove/index.md` whe
 
 | Skill | Purpose |
 |---|---|
-| `/groove:admin-install` | Install backends and bootstrap AGENTS.md |
+| `/groove:admin-install` | Set this repo up for groove: config, task backend, memory folders, project settings |
 | `/groove:admin-config` | Create or update `.groove/index.md` |
-| `/groove:admin-update` | Pull latest and apply migrations |
+| `/groove:admin-update` | Apply migrations after the plugin updates (including the move from 0.x) |
 | `/groove:admin-help` | Show this help |
 | `/groove:admin-doctor` | Run all health checks |
-| `/groove:admin-claude-hooks` | Install Claude Code native shell hooks into `.claude/settings.json` |
 | `/groove:admin-statusline` | Install a Claude Code statusline into `~/.claude/` (model, git, tokens, usage limits) |
 
 **Groovebook** *(only shown if `groovebook:` is set in `.groove/index.md`)*
@@ -121,6 +117,8 @@ specs path:          .groove/memory/specs/ (hardcoded)
 git.memory:          <value>   — memory commit strategy (ignore-all | hybrid | commit-all)
 git.tasks:           <value>   — tasks commit strategy (ignore-all | commit-all)
 git.hooks:           <value>   — hooks commit strategy (ignore-all | commit-all)
+worklog.gate:        <value>   — worklog gate (off | on | strict; default off)
+graph.path:          <value>   — relationship graph folder (blank = off)
 groovebook:          <value>   — shared learning commons repo (optional)
 ```
 

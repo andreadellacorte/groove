@@ -24,7 +24,7 @@ Scope is clarified through dialogue. Key decisions and open questions are surfac
 ## Constraints
 
 - Read `tasks.storage` (legacy key: `tasks.backend`) from `.groove/index.md` to determine backend
-- Use template at `skills/work-brainstorm/templates/brainstorm-doc.md` for doc output
+- Use template at `${CLAUDE_SKILL_DIR}/templates/brainstorm-doc.md` for doc output
 - Enforce YAGNI — scope is deliberately constrained at this stage; push back on scope creep
 - Do not start planning implementation here — that belongs in `/groove:work-plan`
 - Ask clarifying questions before finalising scope; do not assume

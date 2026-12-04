@@ -7,8 +7,6 @@ metadata:
   author: andreadellacorte
 ---
 
-<!-- groove:managed — do not edit; changes will be overwritten by groove update -->
-
 # graph-install
 
 ## Outcome
@@ -27,7 +25,7 @@ The relationship graph is on: `graph.path` is set in `.groove/index.md`, and tha
 1. Read `.groove/index.md`. If `graph.path` is already set and the folder exists, report `✓ graph already on at <path>` and exit.
 2. Path: use the argument if one was given (e.g. `/groove:graph-install graph/`). Otherwise ask, with `.groove/memory/graph` as the default.
 3. Create the folders: `mkdir -p <path>/people <path>/teams <path>/products <path>/resources`
-4. If `<path>/README.md` does not exist, Read `templates/README.md` from this skill's folder (`.agents/skills/graph-install/templates/README.md` in an installed repo) and Write its content to `<path>/README.md`. Don't shell out to `cp`: this skill isn't allowed to run it.
+4. If `<path>/README.md` does not exist, Read `${CLAUDE_SKILL_DIR}/templates/README.md` and Write its content to `<path>/README.md`. Don't shell out to `cp`: this skill isn't allowed to run it.
 5. Add to the frontmatter of `.groove/index.md`, editing in place (never regenerate the file):
    ```yaml
    graph:

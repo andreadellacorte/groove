@@ -32,6 +32,6 @@ metadata:
 - **Work log**: entries under `## Work log` are written as work happens (one `### <thread>` entry per thread of work: what was done and for whom, artefacts, decisions, what is open). Never rewrite or delete them; append the closeout sections after them
 - **Pending capture**: if `.groove/.cache/pending-capture.md` exists (staged by the `session-capture` Stop hook), use it to pre-fill the "Done today" and "Git" sections — its commits/working-changes are the raw material, so the user reviews and edits a draft rather than starting blank. After the daily log is written successfully, delete `.groove/.cache/pending-capture.md`.
 - If a completed task has no resolution in its body, ask user for a summary before writing the bullet
-- Use template at `skills/memory-log-daily/templates/daily.md` for file structure
+- Use template at `${CLAUDE_SKILL_DIR}/templates/daily.md` for file structure
 - If the directory `.groove/memory/daily/` does not exist, create it before writing
 - Vague entries ("worked on stuff") should trigger a clarification ask before writing

@@ -7,8 +7,6 @@ metadata:
   author: andreadellacorte
 ---
 
-<!-- groove:managed — do not edit; changes will be overwritten by groove update -->
-
 # graph-render
 
 ## Outcome

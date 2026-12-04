@@ -7,8 +7,6 @@ metadata:
   author: andreadellacorte
 ---
 
-<!-- groove:managed — do not edit; changes will be overwritten by groove update -->
-
 # work-doc
 
 Use $ARGUMENTS as the doc topic if provided.
@@ -28,7 +26,7 @@ Doc file contains:
 ## Constraints
 
 - Sanitize topic for use as filename — strip path separators, special characters, and traversal patterns (`../`)
-- Docs directory is always `.groove/memory/docs/`
+- Where the doc goes: if the repo keeps its own docs (a `docs/` folder or docs next to the code), write it there, following the repo's conventions, so the team sees it and it changes with the code. Otherwise use `.groove/memory/docs/`, which is only committed when `git.memory` commits memory. Tell the user which one you chose
 - Ensure the docs directory exists (create if missing)
 - Research the codebase thoroughly before writing (use Explore agent) — docs should reference actual file paths, not generic descriptions
 - Interview user if scope is ambiguous: "What's the audience — a new contributor, a future agent, or both?"
