@@ -6,7 +6,7 @@
 - **This repo does not check in a dogfooded `.agents/skills/groove*` snapshot.** Skills still reference `.agents/skills/` paths because that is where agents load scripts in *consumer* projects after `npx skills add andreadellacorte/groove` — but in this repo you change behaviour by editing `skills/` and shipping a release. There is no checked-in install snapshot to refresh or hand-edit here.
 - **Companion skills** (`find-skills`, `agent-browser`, `pdf-to-markdown`) are the only entries under `.agents/skills/` in this repo; they are embedded companions, not part of the groove install snapshot.
 
-See `skills/groove-admin-update/SKILL.md` for how groove updates itself in a consumer project.
+See `skills/admin-update/SKILL.md` for how groove updates itself in a consumer project.
 
 ## Bash fast-path skills
 
@@ -17,7 +17,7 @@ Some groove skills are purely mechanical — they read a config key, call an API
 Per the [Agent Skills specification](https://agentskills.io/specification), scripts go in a `scripts/` subdirectory alongside `SKILL.md`:
 
 ```
-groove-utilities-check/
+check/
 ├── SKILL.md          # Source of truth — always present, always the fallback
 └── scripts/
     └── check.sh      # Bash fast-path — identical outcome, no model round-trip
@@ -52,7 +52,7 @@ metadata:
 
 ### Reference implementation
 
-`groove-utilities-check/scripts/check.sh` — version check against GitHub releases API.
+`check/scripts/check.sh` — version check against GitHub releases API.
 
 ---
 
@@ -60,8 +60,8 @@ metadata:
 
 Run `tests/run.sh` before opening a PR. It needs only bash, git and python3 (standard library), and CI runs the same script on Ubuntu and macOS for every pull request and every push to `main` (`.github/workflows/ci.yml`).
 
-- **Static checks** (`tests/test_skills.py`): every skill's frontmatter (name matches its folder, a description, valid `context`), forked skills (an `agent`, a known `model`, `background: false`, no AskUserQuestion), the three command tables (README, `skills/groove/SKILL.md`, `groove-admin-help`) list exactly the skills that exist, the migrations index matches the migration files and is in order, and the CHANGELOG has a section for the current version.
-- **Hook templates** (`tests/test_hooks.py`): each script is cut out of `skills/groove-admin-claude-hooks/SKILL.md` exactly as the installer writes it, then run against fixture repos and fake transcripts. When you change a hook, add the case that broke to its test class.
+- **Static checks** (`tests/test_skills.py`): every skill's frontmatter (name matches its folder, a description, valid `context`), forked skills (an `agent`, a known `model`, `background: false`, no AskUserQuestion), the three command tables (README, `skills/groove/SKILL.md`, `admin-help`) list exactly the skills that exist, the migrations index matches the migration files and is in order, and the CHANGELOG has a section for the current version.
+- **Hook templates** (`tests/test_hooks.py`): each script is cut out of `skills/admin-claude-hooks/SKILL.md` exactly as the installer writes it, then run against fixture repos and fake transcripts. When you change a hook, add the case that broke to its test class.
 - **Prime** (`tests/test_prime.py`): runs the prime script in fixture repos, in plain and `--json` mode.
 - **Shell**: `bash -n` on every script, plus `shellcheck -S error` when shellcheck is installed.
 

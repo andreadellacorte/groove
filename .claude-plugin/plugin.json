@@ -1,0 +1,13 @@
+{
+  "name": "groove",
+  "version": "1.0.0",
+  "description": "A daily work loop for Claude Code: daily logs, tasks, memory, an optional relationship graph, and hooks that keep the record as you work.",
+  "author": {
+    "name": "Andrea Della Corte",
+    "url": "https://github.com/andreadellacorte"
+  },
+  "homepage": "https://github.com/andreadellacorte/groove",
+  "repository": "https://github.com/andreadellacorte/groove",
+  "license": "MIT",
+  "keywords": ["workflow", "memory", "tasks", "daily-log", "beans"]
+}

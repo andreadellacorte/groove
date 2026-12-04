@@ -8,8 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ROOT / "skills"
-HOOKS_SKILL = SKILLS / "groove-admin-claude-hooks" / "SKILL.md"
-PRIME = SKILLS / "groove-utilities-prime" / "scripts" / "groove-utilities-prime.sh"
+HOOKS_SKILL = SKILLS / "admin-claude-hooks" / "SKILL.md"
+PRIME = SKILLS / "prime" / "scripts" / "prime.sh"
 
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "groove-tests", "GIT_AUTHOR_EMAIL": "tests@example.com",

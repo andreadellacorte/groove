@@ -1,4 +1,4 @@
-"""Run the hook script templates from groove-admin-claude-hooks against fixtures."""
+"""Run the hook script templates from admin-claude-hooks against fixtures."""
 import json
 import os
 import shutil
@@ -74,9 +74,9 @@ class BlockManagedPaths(unittest.TestCase):
                 self.assertEqual(self.run_case({"command": cmd}).returncode, 0)
 
     def test_write_and_edit_paths(self):
-        for p, rc in [("/repo/.agents/skills/groove-daily-end/SKILL.md", 2),
-                      ("/repo/.claude/skills/groove-daily-end/SKILL.md", 2),
-                      ("/repo/skills/groove-daily-end/SKILL.md", 0),
+        for p, rc in [("/repo/.agents/skills/daily-end/SKILL.md", 2),
+                      ("/repo/.claude/skills/daily-end/SKILL.md", 2),
+                      ("/repo/skills/daily-end/SKILL.md", 0),
                       ("/repo/.groove/memory/daily/x.md", 0)]:
             with self.subTest(path=p):
                 self.assertEqual(self.run_case({"file_path": p}).returncode, rc)

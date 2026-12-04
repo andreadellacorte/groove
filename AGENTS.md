@@ -1,4 +1,4 @@
-Do not edit `.agents/skills/groove-*` — managed by groove update; to modify, propose PRs to andreadellacorte/groove; to update, run `/groove-admin-update`.
+Do not edit `.agents/skills/groove-*` — managed by groove update; to modify, propose PRs to andreadellacorte/groove; to update, run `/groove:admin-update`.
 
 Do not edit `skills-lock.json` — it is managed exclusively by `npx skills add` and `groove update`.
 

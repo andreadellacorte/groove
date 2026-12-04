@@ -49,7 +49,7 @@ class SkillFrontmatter(unittest.TestCase):
 class CommandTables(unittest.TestCase):
     def test_tables_list_every_skill(self):
         dirs = {"/" + d.name for d in skill_dirs() if d.name != "groove"}
-        for rel in ["README.md", "skills/groove/SKILL.md", "skills/groove-admin-help/SKILL.md"]:
+        for rel in ["README.md", "skills/groove/SKILL.md", "skills/admin-help/SKILL.md"]:
             with self.subTest(table=rel):
                 rows = set(TABLE_ROW.findall((ROOT / rel).read_text()))
                 self.assertEqual(rows, dirs, f"missing: {sorted(dirs - rows)}, extra: {sorted(rows - dirs)}")

@@ -24,10 +24,10 @@ git:
 | Key | Default | Values | Purpose |
 |---|---|---|---|
 | `groove-version` | `0.1.0` | semver string | Tracks which groove version this config was last migrated to |
-| `groovebook` | `andreadellacorte/groovebook` | `<owner>/<repo>` or blank | Shared learning commons repo; enables `groove-groovebook-publish` and `groove-groovebook-review`. Blank = disabled. |
+| `groovebook` | `andreadellacorte/groovebook` | `<owner>/<repo>` or blank | Shared learning commons repo; enables `groovebook-publish` and `groovebook-review`. Blank = disabled. |
 | `tasks.storage` | `beans` | `beans \| linear \| github \| none` | Task tracking backend |
-| `tasks.list_limit` | `15` | positive integer | Maximum tasks shown by `/groove-utilities-task-list` |
-| `tasks.analyse_limit` | `30` | positive integer | Maximum tasks shown by `/groove-utilities-task-analyse` |
+| `tasks.list_limit` | `15` | positive integer | Maximum tasks shown by `/groove:task-list` |
+| `tasks.analyse_limit` | `30` | positive integer | Maximum tasks shown by `/groove:task-analyse` |
 | `memory.review_days` | `5` | positive integer | Number of recent business days (Mon–Fri) reviewed at startup, including memory file status and git activity |
 | `git.memory` | `ignore-all` | `ignore-all \| hybrid \| commit-all` | Git strategy for memory logs |
 | `git.tasks` | `ignore-all` | `ignore-all \| commit-all` | Git strategy for task files in `.groove/tasks/` |
