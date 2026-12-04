@@ -87,5 +87,42 @@ class Migration(unittest.TestCase):
         self.assertEqual(migrate(self.repo).strip(), "✓ nothing to migrate")
 
 
+PLUGIN_ON = {"enabledPlugins": {"groove@groove": True},
+             "extraKnownMarketplaces": {"groove": {"source": {"source": "github", "repo": "andreadellacorte/groove"},
+                                                   "autoUpdate": True}}}
+
+
+class ProjectSettings(unittest.TestCase):
+    def settings_path(self, repo):
+        return repo / ".claude" / "settings.json"
+
+    def test_hook_entries_go_when_the_plugin_is_already_on(self):
+        # `claude plugin install --scope project` can write both plugin keys before the migration runs.
+        repo = legacy_repo()
+        settings = json.loads(self.settings_path(repo).read_text())
+        settings.update(PLUGIN_ON)
+        self.settings_path(repo).write_text(json.dumps(settings))
+        self.assertIn("removed 2 groove 0.x hook entries", migrate(repo))
+        saved = json.loads(self.settings_path(repo).read_text())
+        self.assertEqual(saved["hooks"], {"Stop": [{"hooks": [USER_HOOK]}]})
+        self.assertEqual(saved["enabledPlugins"], PLUGIN_ON["enabledPlugins"])
+        self.assertEqual(migrate(repo).strip(), "✓ nothing to migrate")
+
+    def test_settings_that_are_not_json_are_left_alone(self):
+        repo = legacy_repo()
+        broken = '{"model": "opus", "hooks": {},}\n'
+        self.settings_path(repo).write_text(broken)
+        report = migrate(repo)
+        self.assertIn("⚠ left .claude/settings.json alone", report)
+        self.assertEqual(self.settings_path(repo).read_text(), broken)
+
+    def test_settings_without_groove_entries_are_not_rewritten(self):
+        repo = legacy_repo()
+        mine = json.dumps(dict(PLUGIN_ON, hooks={}), indent=4)
+        self.settings_path(repo).write_text(mine)
+        self.assertNotIn("settings", migrate(repo))
+        self.assertEqual(self.settings_path(repo).read_text(), mine)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,7 @@ if "--repo" in sys.argv:
     repo = sys.argv[sys.argv.index("--repo") + 1]
 remove_cursor_hooks = "--remove-cursor-hooks" in sys.argv
 changes = []
+warnings = []
 
 
 def p(*parts):
@@ -92,6 +93,8 @@ gate = None
 gate_script = p(".groove", "hooks", "claude", "worklog-gate.sh")
 settings_path = p(".claude", "settings.json")
 settings = load_json(settings_path)
+settings_unreadable = os.path.exists(settings_path) and not isinstance(settings, dict)
+settings_as_read = json.dumps(settings, sort_keys=True) if isinstance(settings, dict) else None
 if os.path.exists(gate_script):
     gate = "strict" if re.search(r"^STRICT=1", open(gate_script).read(), re.M) else "on"
 elif settings and "worklog-gate" in json.dumps(settings):
@@ -110,7 +113,7 @@ if isinstance(settings, dict) and isinstance(settings.get("hooks"), dict):
             hooks[event] = kept
         else:
             del hooks[event]
-    if not hooks:
+    if removed and not hooks:
         del settings["hooks"]
     if removed:
         changes.append("removed {} groove 0.x hook entries from .claude/settings.json".format(removed))
@@ -172,15 +175,23 @@ for d in MEMORY_DIRS:
         os.makedirs(path)
         changes.append("created .groove/memory/" + d + "/")
 
-# 5. Project settings: turn the plugin on for this repo, keeping everything else.
-settings = settings if isinstance(settings, dict) else (load_json(settings_path) or {})
-before = json.dumps(settings, sort_keys=True)
-settings.setdefault("extraKnownMarketplaces", {}).setdefault(
-    "groove", {"source": {"source": "github", "repo": GROOVE_SOURCE}, "autoUpdate": True})
-settings.setdefault("enabledPlugins", {}).setdefault("groove@groove", True)
-if json.dumps(settings, sort_keys=True) != before:
-    os.makedirs(p(".claude"), exist_ok=True)
-    save_json(settings_path, settings)
-    changes.append("project settings: groove plugin on (.claude/settings.json)")
+# 5. Project settings: turn the plugin on for this repo, keeping everything else. Save when anything
+#    differs from the file as read, so hook entries removed in step 2 are written even when the plugin
+#    was already on. A file that isn't a JSON object is left alone rather than replaced.
+if settings_unreadable:
+    warnings.append("left .claude/settings.json alone: it isn't valid JSON. Fix it and run this again "
+                    "to remove groove's 0.x hook entries and turn the plugin on")
+else:
+    settings = settings if isinstance(settings, dict) else {}
+    before = json.dumps(settings, sort_keys=True)
+    settings.setdefault("extraKnownMarketplaces", {}).setdefault(
+        "groove", {"source": {"source": "github", "repo": GROOVE_SOURCE}, "autoUpdate": True})
+    settings.setdefault("enabledPlugins", {}).setdefault("groove@groove", True)
+    if json.dumps(settings, sort_keys=True) != before:
+        changes.append("project settings: groove plugin on (.claude/settings.json)")
+    if json.dumps(settings, sort_keys=True) != settings_as_read:
+        os.makedirs(p(".claude"), exist_ok=True)
+        save_json(settings_path, settings)
 
-print("\n".join("✓ " + c for c in changes) if changes else "✓ nothing to migrate")
+lines = ["✓ " + c for c in changes] + ["⚠ " + w for w in warnings]
+print("\n".join(lines) if lines else "✓ nothing to migrate")
