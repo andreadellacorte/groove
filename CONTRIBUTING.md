@@ -56,6 +56,17 @@ metadata:
 
 ---
 
+## Tests
+
+Run `tests/run.sh` before opening a PR. It needs only bash, git and python3 (standard library), and CI runs the same script on Ubuntu and macOS for every pull request and every push to `main` (`.github/workflows/ci.yml`).
+
+- **Static checks** (`tests/test_skills.py`): every skill's frontmatter (name matches its folder, a description, valid `context`), forked skills (an `agent`, a known `model`, `background: false`, no AskUserQuestion), the three command tables (README, `skills/groove/SKILL.md`, `groove-admin-help`) list exactly the skills that exist, the migrations index matches the migration files and is in order, and the CHANGELOG has a section for the current version.
+- **Hook templates** (`tests/test_hooks.py`): each script is cut out of `skills/groove-admin-claude-hooks/SKILL.md` exactly as the installer writes it, then run against fixture repos and fake transcripts. When you change a hook, add the case that broke to its test class.
+- **Prime** (`tests/test_prime.py`): runs the prime script in fixture repos, in plain and `--json` mode.
+- **Shell**: `bash -n` on every script, plus `shellcheck -S error` when shellcheck is installed.
+
+The skill instructions themselves can only be checked by running them in Claude Code; do that by hand for any skill you change.
+
 ## Versioning
 
 groove uses [semantic versioning](https://semver.org). The version lives in two places:
@@ -68,7 +79,7 @@ groove uses [semantic versioning](https://semver.org). The version lives in two 
 | Change type | Version bump | Migration required |
 |---|---|---|
 | New skill command or behaviour | `minor` (0.1.0 → 0.2.0) | Only if `.groove/index.md` changes |
-| Config key added to `.groove/index.md` | `minor` | Yes |
+| Config key added to `.groove/index.md` | `minor` | Yes, unless a missing key keeps today's behaviour (an opt-in feature that is off by default, like `graph.path`); then say so in the CHANGELOG |
 | Config key renamed or removed | `minor` | Yes |
 | Memory directory structure changed | `minor` | Yes |
 | Bug fix, wording, constraint tweak | `patch` (0.1.0 → 0.1.1) | No |

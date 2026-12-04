@@ -6,6 +6,15 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### 🐞 Fixes
+
+- **`block-managed-paths` no longer blocks heredoc text.** It string-matched the whole Bash command, so writing a file whose heredoc body merely mentioned a managed path (a test case, a commit message) was blocked. Heredoc bodies are now dropped before matching; the command lines around them are still checked.
+- **Prime's keep-track rule lists the graph step with the other steps**, before "Skip this only…", instead of after it.
+
+### 🔧 Changes
+
+- **Tests and CI.** `tests/run.sh` checks skill frontmatter, the command tables, the migrations index and the changelog, runs every hook template against fixture repos, and runs prime in fixtures. GitHub Actions runs it on Ubuntu and macOS for pull requests and pushes to `main`. CONTRIBUTING explains how to run it and when a new config key needs a migration.
+
 ## [0.23.0] - 2026-12-04
 
 ### ⚠️ Breaking Changes

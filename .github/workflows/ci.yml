@@ -1,0 +1,26 @@
+name: CI
+
+# Runs groove's tests on every pull request and on pushes to main.
+# The suite needs only bash, git and python3, so it runs on stock runners.
+# macOS is in the matrix because the hook scripts must work with BSD tools.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run tests
+        run: tests/run.sh

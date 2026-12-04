@@ -127,6 +127,17 @@ if path:
         print(rel)
     sys.exit(0)
 cmd = ti.get("command") or ""
+# Heredoc bodies are data, not commands: drop them so text that merely mentions a managed path passes.
+lines, kept, i = cmd.split("\n"), [], 0
+while i < len(lines):
+    kept.append(lines[i])
+    delims = re.findall(r"(?<!<)<<-?(?!<)\s*[\"\x27]?(\w+)", lines[i])
+    i += 1
+    for delim in delims:
+        while i < len(lines) and lines[i].strip() != delim:
+            i += 1
+        i += 1
+cmd = "\n".join(kept)
 prefix = r"[\"\x27]?(\$CLAUDE_PROJECT_DIR/|\$\{CLAUDE_PROJECT_DIR\}/|\./|" + re.escape(root) + r")?"
 patterns = (
     r"(>>?|\btee(\s+-a)?)\s*" + prefix + managed,
