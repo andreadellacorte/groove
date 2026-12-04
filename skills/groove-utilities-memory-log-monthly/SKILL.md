@@ -2,7 +2,11 @@
 name: groove-utilities-memory-log-monthly
 description: "Roll up the monthly memory log from weekly entries."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) AskUserQuestion
+allowed-tools: Read Write Edit Glob Grep Bash(git:*)
+context: fork
+agent: general-purpose
+model: sonnet
+background: false
 metadata:
   author: andreadellacorte
 ---

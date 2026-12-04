@@ -2,7 +2,11 @@
 name: groove-utilities-task-analyse
 description: "Analyse task status and distribution across the configured backend."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(npx:*) AskUserQuestion
+allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(npx:*)
+context: fork
+agent: general-purpose
+model: haiku
+background: false
 metadata:
   author: andreadellacorte
 ---

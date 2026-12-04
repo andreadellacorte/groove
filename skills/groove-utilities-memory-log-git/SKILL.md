@@ -2,7 +2,11 @@
 name: groove-utilities-memory-log-git
 description: "Record git activity summary in memory log."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) AskUserQuestion
+allowed-tools: Read Write Edit Glob Grep Bash(git:*)
+context: fork
+agent: general-purpose
+model: haiku
+background: false
 metadata:
   author: andreadellacorte
 ---

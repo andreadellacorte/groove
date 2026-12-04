@@ -32,7 +32,7 @@ Doc file contains:
 - Ensure the docs directory exists (create if missing)
 - Research the codebase thoroughly before writing (use Explore agent) — docs should reference actual file paths, not generic descriptions
 - Interview user if scope is ambiguous: "What's the audience — a new contributor, a future agent, or both?"
-- Write doc in isolated context (use general-purpose agent)
+- Write doc in isolated context: a general-purpose agent with `model: sonnet`, given the topic, audience and the Explore findings
 - Verify all four required sections exist before completing
 - Keep each section concise — this is a reference doc, not a tutorial
 
