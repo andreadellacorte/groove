@@ -95,6 +95,7 @@ Then bootstrap your backends:
 | `/groove-admin-help` | Show all commands with live config |
 | `/groove-admin-doctor` | Run all health checks |
 | `/groove-admin-claude-hooks` | Install Claude Code native shell hooks into `.claude/settings.json` |
+| `/groove-admin-claude-statusline` | Install a Claude Code statusline into `~/.claude/` (model, git, tokens, usage limits) |
 
 **Groovebook** *(opt-in — requires `groovebook:` in config)*
 
