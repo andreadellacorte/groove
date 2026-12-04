@@ -6,6 +6,12 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### ⚠️ Breaking Changes
+
+- **Cursor support removed; groove is Claude Code only.** `/groove-admin-cursor-hooks` is gone. `/groove-admin-install` and `/groove-admin-update` link skills into `.claude/skills/` only, and `/groove-admin-doctor` no longer checks `.cursor/`. The layout stays tool-neutral where it costs nothing: skills still live in `.agents/skills/`, groove's sections and graduated lessons stay in `AGENTS.md`, and groove never writes `CLAUDE.md`.
+- **Migration `0.21.3 → 0.22.0`** removes the Cursor state groove created in existing installs: the `groove-admin-cursor-hooks` skill folder (`npx skills add` doesn't delete skills dropped upstream), groove's symlinks in `.cursor/skills/`, groove's entries in `.cursor/hooks.json` (other entries are kept), and `.groove/hooks/cursor/` after asking. Empty `.cursor/` folders are removed; nothing else under `.cursor/` is touched.
+- Older migrations (`0.14.0 → 0.15.0`, `0.17.0 → 0.18.0`, `0.18.3 → 0.18.4`) now skip their Cursor steps, so upgrading from an old version doesn't call a skill that no longer exists.
+
 ## [0.21.3] - 2026-11-18
 
 ### 🐞 Fixes

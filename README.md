@@ -95,7 +95,6 @@ Then bootstrap your backends:
 | `/groove-admin-help` | Show all commands with live config |
 | `/groove-admin-doctor` | Run all health checks |
 | `/groove-admin-claude-hooks` | Install Claude Code native shell hooks into `.claude/settings.json` |
-| `/groove-admin-cursor-hooks` | Install Cursor native hooks into `.cursor/hooks.json` |
 
 **Groovebook** *(opt-in — requires `groovebook:` in config)*
 
@@ -206,12 +205,11 @@ Shell hooks wired into Claude Code's `.claude/settings.json` — run outside the
 
 ## Platform compatibility
 
-groove targets **Claude Code** and **Cursor**. Session bootstrap and deterministic behaviour rely on native platform hooks (SessionStart, PreToolUse, etc.) which these platforms support.
+groove targets **Claude Code** only. Session bootstrap and deterministic behaviour rely on Claude Code's native hooks (SessionStart, PreToolUse, Stop and so on).
 
-| Platform | Status | Notes |
-|---|---|---|
-| Claude Code | Supported | Primary target; fully tested with native hooks |
-| Cursor | Supported | Native hooks via `.cursor/hooks.json` |
+The layout stays tool-neutral where that costs nothing: skills install to `.agents/skills/` and are symlinked into `.claude/skills/`, and groove's sections and graduated lessons go in `AGENTS.md`. groove never writes `CLAUDE.md`, which stays yours.
+
+Cursor support was removed in 0.22.0. The 0.22.0 migration removes groove's Cursor symlinks, hook entries and hook scripts from existing installs.
 
 ## Requirements
 
