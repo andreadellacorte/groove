@@ -230,7 +230,7 @@ def git_key(k, default):
     return v.group(1) if v else default
 mem, tasks = git_key("memory", "ignore-all"), git_key("tasks", "ignore-all")
 reasons = []
-status = subprocess.run(["git", "-C", root, "status", "--porcelain"], capture_output=True, text=True).stdout.splitlines()
+status = subprocess.run(["git", "-C", root, "status", "--porcelain", "-uall"], capture_output=True, text=True).stdout.splitlines()  # -uall: list files inside untracked folders
 paths = [l[3:] for l in status if not l.endswith(".DS_Store")]
 if not strict:
     keep = []
