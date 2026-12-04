@@ -210,7 +210,7 @@ groove targets **Claude Code** only. Session bootstrap and deterministic behavio
 
 The layout stays tool-neutral where that costs nothing: skills install to `.agents/skills/` and are symlinked into `.claude/skills/`, and groove's sections and graduated lessons go in `AGENTS.md`. groove never writes `CLAUDE.md`, which stays yours. Claude Code reads `AGENTS.md` by itself only when the repo has no `CLAUDE.md`. If yours has one, add a line `@AGENTS.md` to it, or groove's sections never reach the model. `/groove-admin-doctor` checks this.
 
-Cursor support was removed in 0.22.0. The 0.22.0 migration removes groove's Cursor symlinks, hook entries and hook scripts from existing installs.
+Cursor support was removed in 0.23.0. The 0.23.0 migration removes groove's Cursor symlinks, hook entries and hook scripts from existing installs.
 
 ## Requirements
 

@@ -22,13 +22,13 @@ Ordered registry of all groove migrations. Each entry maps a from-version to a t
 | 0.11.4 | 0.11.5 | 0.11.4-to-0.11.5.md | Add optional `task.list_limit` and `task.analyse_limit` to `.groove/index.md` for task-list and task-analyse. |
 | 0.11.7 | 0.12.0 | 0.11.7-to-0.12.0.md | Create `<memory>/learned/`; add `specs:` (required) and `groovebook:` (default andreadellacorte/groovebook) if absent. |
 | 0.13.0 | 0.14.0 | 0.13.0-to-0.14.0.md | Restructure config: `tasks:` → `tasks.backend`, `task.*` → `tasks.*`, `recent_memory_days:` → `memory.review_days`, remove `memory:` and `specs:` (hardcoded). |
-| 0.14.0 | 0.15.0 | 0.14.0-to-0.15.0.md | Run `/groove-admin-claude-hooks` to add `context-reprime` hook. (Cursor step skipped since 0.22.0.) |
+| 0.14.0 | 0.15.0 | 0.14.0-to-0.15.0.md | Run `/groove-admin-claude-hooks` to add `context-reprime` hook. (Cursor step skipped since 0.23.0.) |
 | 0.16.1 | 0.17.0 | 0.16.1-to-0.17.0.md | Remove `groove:prime` and `groove:task` AGENTS.md stubs — session bootstrap now handled by native platform hooks. |
 | 0.17.0 | 0.18.0 | 0.17.0-to-0.18.0.md | Reinstall Claude hooks — fix SessionStart to run prime script directly, add version-check hook, remove stale context-reprime.sh. |
 | 0.18.2 | 0.18.3 | 0.18.2-to-0.18.3.md | Rename `tasks.backend` → `tasks.storage` in `.groove/index.md`. |
 | 0.18.3 | 0.18.4 | 0.18.3-to-0.18.4.md | Reinstall Claude hooks — use `$CLAUDE_PROJECT_DIR`-prefixed paths so hooks work regardless of shell working directory. |
 | 0.18.5 | 0.18.6 | 0.18.5-to-0.18.6.md | Create `.groove/memory/docs/` for `/groove-work-doc` parity with fresh install. |
-| 0.21.3 | 0.22.0 | 0.21.3-to-0.22.0.md | Remove Cursor support: delete the `groove-admin-cursor-hooks` skill, groove's `.cursor/skills/` symlinks, groove's `.cursor/hooks.json` entries and `.groove/hooks/cursor/` (asks first). Reinstall the fixed `block-managed-paths` hook. |
+| 0.21.3 | 0.23.0 | 0.21.3-to-0.23.0.md | Remove Cursor support: delete the `groove-admin-cursor-hooks` skill, groove's `.cursor/skills/` symlinks, groove's `.cursor/hooks.json` entries and `.groove/hooks/cursor/` (asks first). Reinstall the fixed `block-managed-paths` hook. |
 
 ## Notes
 
