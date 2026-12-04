@@ -28,7 +28,7 @@ Ordered registry of all groove migrations. Each entry maps a from-version to a t
 | 0.18.2 | 0.18.3 | 0.18.2-to-0.18.3.md | Rename `tasks.backend` → `tasks.storage` in `.groove/index.md`. |
 | 0.18.3 | 0.18.4 | 0.18.3-to-0.18.4.md | Reinstall Claude hooks — use `$CLAUDE_PROJECT_DIR`-prefixed paths so hooks work regardless of shell working directory. |
 | 0.18.5 | 0.18.6 | 0.18.5-to-0.18.6.md | Create `.groove/memory/docs/` for `/groove-work-doc` parity with fresh install. |
-| 0.21.3 | 0.22.0 | 0.21.3-to-0.22.0.md | Remove Cursor support: delete the `groove-admin-cursor-hooks` skill, groove's `.cursor/skills/` symlinks, groove's `.cursor/hooks.json` entries and `.groove/hooks/cursor/` (asks first). |
+| 0.21.3 | 0.22.0 | 0.21.3-to-0.22.0.md | Remove Cursor support: delete the `groove-admin-cursor-hooks` skill, groove's `.cursor/skills/` symlinks, groove's `.cursor/hooks.json` entries and `.groove/hooks/cursor/` (asks first). Reinstall the fixed `block-managed-paths` hook. |
 
 ## Notes
 
