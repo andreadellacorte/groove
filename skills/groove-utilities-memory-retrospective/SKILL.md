@@ -2,7 +2,11 @@
 name: groove-utilities-memory-retrospective
 description: "Analyse workflow trends: session ratings, recurring mistakes, and learnings over a period. Use for weekly or monthly reflection."
 license: MIT
-allowed-tools: Read Glob Bash(git:*) AskUserQuestion
+allowed-tools: Read Glob Bash(git:*)
+context: fork
+agent: general-purpose
+model: sonnet
+background: false
 metadata:
   author: andreadellacorte
 ---

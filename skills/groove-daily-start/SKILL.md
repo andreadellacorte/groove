@@ -25,6 +25,7 @@ The workday is prepared: recent days are reviewed, today's daily memory file is 
 - Read `.groove/index.md` for `tasks.storage` (legacy key: `tasks.backend`) and `memory.review_days` config
 - Memory path is always `.groove/memory/`
 - Call `/groove-utilities-task-analyse` to get current task state
+- **Delegate the reading:** run the recent-days review below in a general-purpose agent with `model: haiku` (via the Agent tool) and ask it for the per-day lines only; present them and the task list in the main conversation
 - **Review recent days:** If `.groove/memory/daily/` is empty (no files exist), skip this step entirely and note "Fresh install — no prior logs." Otherwise, identify the last `memory.review_days` business days (Mon–Fri) counting back from yesterday (skip Saturday and Sunday). For each date:
   - Check `.groove/memory/daily/YYYY-MM-DD.md`:
     - `✓ YYYY-MM-DD — start + end logged` if both start-of-day and end sections exist

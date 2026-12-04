@@ -24,7 +24,7 @@ The codebase is researched for relevant patterns and constraints. A concrete imp
 ## Constraints
 
 - Read `tasks.storage` (legacy key: `tasks.backend`) from `.groove/index.md` to determine backend
-- Use Explore agent for codebase research before writing the plan
+- Use an Explore agent for codebase research before writing the plan; the plan itself is written in the main conversation, where scope was agreed
 - Use template at `skills/groove-work-plan/templates/plan-doc.md` for doc output
 - Warn if no prior brainstorm exists — ask user to confirm scope before proceeding
 - Do not write code during plan — plan only

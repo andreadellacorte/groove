@@ -28,6 +28,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ### 🔧 Changes
 
+- **Read-and-summarise skills run as forked subagents** on a cheaper model and hand the result back (`context: fork`, `agent: general-purpose`, `background: false`): `groove-utilities-memory-log-git` and `groove-utilities-task-analyse` on Haiku; `groove-utilities-memory-log-weekly`, `groove-utilities-memory-log-monthly` and `groove-utilities-memory-retrospective` on Sonnet. They no longer list AskUserQuestion, since a fork can't ask. Skills that talk with you or need this session stay inline. `groove-daily-start` now delegates its recent-days reading to a Haiku agent, and `groove-work-audit` and `groove-work-doc` name Sonnet for their isolated agents. `groove-utilities-stats` stays inline: it mostly runs a script.
+
 - The `context-reprime` SessionStart hook now also fires on `/clear` (`startup|clear|compact`), so context survives a clear. Re-run `/groove-admin-claude-hooks` to pick it up; no migration.
 
 ## [0.21.3] - 2026-11-18

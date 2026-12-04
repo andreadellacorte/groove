@@ -213,6 +213,10 @@ Shell hooks wired into Claude Code's `.claude/settings.json` — run outside the
 | `version-check` | `PostToolUse` | Checks for a newer groove version at most once per hour |
 | `session-capture` | `Stop` | Stages a capture draft from git activity (commits, diff, buffered commits) to `.groove/.cache/pending-capture.md` for next-session review; surfaced by prime and consumed by `/groove-work-compound` and `/groove-utilities-memory-log-daily` |
 
+## Skills that run as subagents
+
+Some skills only read files and summarise them, so they run in a forked subagent on a cheaper model (`context: fork`, `background: false`) and hand back the result: `memory-log-git` and `task-analyse` on Haiku, `memory-log-weekly`, `memory-log-monthly` and `memory-retrospective` on Sonnet. Skills that talk with you, need this session's history or ask before acting stay in the main conversation. `daily-start`, `work-audit`, `work-doc` and `work-plan` delegate only their reading step to an agent with a set model.
+
 ## Platform compatibility
 
 groove targets **Claude Code** only. Session bootstrap and deterministic behaviour rely on Claude Code's native hooks (SessionStart, PreToolUse, Stop and so on).

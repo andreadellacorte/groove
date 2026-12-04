@@ -25,7 +25,7 @@ Findings are categorized by action:
 - Sanitize topic (if provided) for safe use — strip path separators, special characters, and traversal patterns (`../`)
 - Specs directory is always `.groove/memory/specs/`
 - Gather context: branch diff, relevant specs
-- Run analysis in isolated context (use general-purpose agent)
+- Run analysis in isolated context: a general-purpose agent with `model: sonnet`, given the diff and specs but not this conversation's conclusions, so the review isn't anchored on them
 - Fall back to direct review if subagent fails
 - Present findings with severity and effort estimates
 - Execute chosen action: fix directly, create spec via `/groove-work-spec <topic>`, or create issues
