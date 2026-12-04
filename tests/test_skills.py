@@ -72,6 +72,20 @@ class CommandReferences(unittest.TestCase):
             with self.subTest(file=str(p.relative_to(ROOT))):
                 self.assertIsNone(re.search(r"/groove-[a-z]", p.read_text()), "use /groove:<name>")
 
+    def test_no_router_style_commands(self):
+        for p in docs():
+            if "migrations" in p.parts:
+                continue
+            with self.subTest(file=str(p.relative_to(ROOT))):
+                self.assertIsNone(re.search(r"/groove [a-z]", p.read_text()), "the /groove router is gone; use /groove:<name>")
+
+    def test_no_stale_agents_md_stubs(self):
+        for p in docs():
+            if "migrations" in p.parts:
+                continue
+            with self.subTest(file=str(p.relative_to(ROOT))):
+                self.assertIsNone(re.search(r"groove:(task|prime):start", p.read_text()), "groove stopped writing these AGENTS.md sections in 0.17")
+
     def test_every_command_resolves_to_a_skill(self):
         names = {d.name for d in skill_dirs()}
         for p in docs():

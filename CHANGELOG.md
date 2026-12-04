@@ -6,6 +6,11 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### 🐞 Fixes
+
+- **`/groove:task-doctor` no longer fails on a missing AGENTS.md task section.** It still checked for a `<!-- groove:task:start -->` section that groove stopped writing in 0.17, so `/groove:admin-doctor` reported a false failure in every repo. Its remediation hints also pointed at `/groove config` and `/groove install`, the router form removed in 1.0; they now name `/groove:admin-config`.
+- Tests now catch router-style `/groove <word>` commands and checks for those removed AGENTS.md sections.
+
 ## [1.0.0] - 2026-12-04
 
 groove 1.0 is a Claude Code plugin.

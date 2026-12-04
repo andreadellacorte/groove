@@ -36,17 +36,15 @@ All task backend health checks pass. User knows if the task backend is correctly
    - `beans`: `beans list --json` (or equivalent)
    - `linear`: list one issue
    - `github`: `gh issue list --limit 1`
-7. `AGENTS.md` contains `<!-- groove:task:start -->` section (if `tasks: beans`)
 
 ## Remediation hints
 
 | Failure | Remediation |
 |---|---|
-| `.groove/index.md` missing | `/groove:task-config` or `/groove config` |
+| `.groove/index.md` missing | `/groove:task-config` or `/groove:admin-config` |
 | Backend not installed | `/groove:task-install` |
 | `.beans.yml` missing | `/groove:task-install` (will scaffold) |
 | Backend unreachable | Check auth / network, re-run `/groove:task-install` |
-| `AGENTS.md` section missing | `/groove install` |
 
 ## Constraints
 
