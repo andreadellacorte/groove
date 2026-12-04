@@ -6,6 +6,19 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### ⚠️ Breaking Changes
+
+- **Cursor support removed; groove is Claude Code only.** `/groove-admin-cursor-hooks` is gone. `/groove-admin-install` and `/groove-admin-update` link skills into `.claude/skills/` only, and `/groove-admin-doctor` no longer checks `.cursor/`. The layout stays tool-neutral where it costs nothing: skills still live in `.agents/skills/`, groove's sections and graduated lessons stay in `AGENTS.md`, and groove never writes `CLAUDE.md`.
+- **Migration `0.21.3 → 0.23.0`** removes the Cursor state groove created in existing installs: the `groove-admin-cursor-hooks` skill folder (`npx skills add` doesn't delete skills dropped upstream), groove's symlinks in `.cursor/skills/`, groove's entries in `.cursor/hooks.json` (other entries are kept), and `.groove/hooks/cursor/` after asking. Empty `.cursor/` folders are removed; nothing else under `.cursor/` is touched.
+- Older migrations (`0.14.0 → 0.15.0`, `0.17.0 → 0.18.0`, `0.18.3 → 0.18.4`) now skip their Cursor steps, so upgrading from an old version doesn't call a skill that no longer exists.
+
+### 🐞 Fixes
+
+- **`block-managed-paths` never blocked anything.** Claude Code passes `file_path` to Write and Edit as an absolute path, and the hook only matched relative ones. It also exited 1, which Claude Code treats as a non-blocking error; blocking needs exit 2. The hook now makes the path relative to the project root, matches `.agents/skills/groove*` and `.claude/skills/groove*`, and exits 2. It no longer matches `skills/groove*`, which is groove's own source tree.
+- **`block-managed-paths` now covers Bash too**, as a string match on redirects and in-place edits (`>`, `>>`, `tee`, `sed -i`, `perl -i`) aimed at a managed path. Reads, `ln`, `rm` and `npx skills` pass. It is not a sandbox: `cp`, `mv` and Python writes still get through. The 0.23.0 migration reinstalls the hook (diff and confirm first).
+- **Re-running `/groove-admin-claude-hooks` now updates existing entries.** It skipped any groove command already registered under an event, so a new matcher for an existing command (the Bash entry for `block-managed-paths`) or a changed matcher never reached existing installs. It now matches entries on event + matcher + command, adds missing pairs and updates stale matchers, and still never touches non-groove entries.
+- **`/groove-admin-doctor` checks that `AGENTS.md` actually loads.** Claude Code reads `AGENTS.md` by itself only when there is no `CLAUDE.md`. If a `CLAUDE.md` exists without an `@AGENTS.md` line, groove's AGENTS.md sections and graduated lessons never reach the model. Doctor now reports it; groove still never edits `CLAUDE.md`.
+
 ## [0.21.3] - 2026-11-18
 
 ### 🐞 Fixes

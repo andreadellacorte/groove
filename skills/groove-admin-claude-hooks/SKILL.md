@@ -25,7 +25,7 @@ Selected hooks are registered in `.claude/settings.json` and shell scripts are w
 |---|---|---|---|
 | `daily-end-reminder` | `Stop` | — | If hour is 16–21 local time and `.groove/index.md` exists, prints a reminder to run `/groove-daily-end` |
 | `git-activity-buffer` | `PostToolUse` | `Bash` | If the Bash command contains `git commit`, appends a timestamped line to `.groove/.cache/git-activity-buffer.txt` |
-| `block-managed-paths` | `PreToolUse` | `Write`, `Edit` | If `file_path` starts with `.agents/skills/groove` or `skills/groove`, exits non-zero to block the write with an explanatory message |
+| `block-managed-paths` | `PreToolUse` | `Write`, `Edit`, `Bash` | Blocks writes to `.agents/skills/groove*` and `.claude/skills/groove*` (exit 2). For Bash it string-matches redirects and in-place edits (`>`, `>>`, `tee`, `sed -i`, `perl -i`) aimed at those paths; `cp`, `mv` and Python writes still get through |
 | `context-reprime` | `SessionStart` | `startup\|compact` | Runs the prime script directly — ensures full workflow context is loaded after every session start and compaction |
 | `version-check` | `PostToolUse` | — | Checks for a new groove version once per hour; calls `groove-utilities-check` |
 | `session-capture` | `Stop` | — | If there is git activity this session (commits since midnight, working changes, or buffered commits), stages a capture draft to `.groove/.cache/pending-capture.md` for next-session review. Silent. |
@@ -60,7 +60,7 @@ Remove the named hook's entry from `.claude/settings.json` (leave the script in 
    ```
    ✓ daily-end-reminder  — Stop hook → .groove/hooks/claude/daily-end-reminder.sh
    ✓ git-activity-buffer — PostToolUse/Bash hook → .groove/hooks/claude/git-activity-buffer.sh
-   ✓ block-managed-paths — PreToolUse/Write+Edit hook → .groove/hooks/claude/block-managed-paths.sh
+   ✓ block-managed-paths — PreToolUse/Write+Edit+Bash hook → .groove/hooks/claude/block-managed-paths.sh
    ✓ context-reprime     — SessionStart hook → groove-utilities-prime.sh
    ✓ version-check       — PostToolUse hook → .groove/hooks/claude/version-check.sh
    ✓ session-capture     — Stop hook → .groove/hooks/claude/session-capture.sh
@@ -105,13 +105,39 @@ fi
 
 ```bash
 #!/usr/bin/env bash
-# groove: PreToolUse/Write+Edit hook — block edits to managed groove paths
+# groove: PreToolUse hook (Write, Edit, Bash) — block edits to groove-managed skill files
+# Managed paths: .agents/skills/groove* and .claude/skills/groove* (symlinks into .agents/skills/).
+# Write/Edit get an absolute file_path, so it is made relative to the project root before matching.
+# Bash is a string match on redirects and in-place edits (>, >>, tee, sed -i, perl -i) whose target
+# is a managed path. It is not a sandbox: python open(), cp and mv still get through.
+# Exit 2 blocks the tool call and shows the message to Claude; any other exit code does not block.
 input=$(cat)
-path=$(echo "$input" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('tool_input',{}).get('file_path',''))" 2>/dev/null)
-if echo "$path" | grep -qE '^(\.agents/skills/groove|skills/groove)'; then
-  echo "groove: blocked — '$path' is managed by groove update. Edit under skills/ and rsync to .agents/skills/." >&2
-  exit 1
+hit=$(printf '%s' "$input" | ROOT="${CLAUDE_PROJECT_DIR:-$PWD}" python3 -c '
+import sys, json, os, re
+d = json.load(sys.stdin)
+ti = d.get("tool_input") or {}
+root = os.environ["ROOT"].rstrip("/") + "/"
+managed = r"(\.agents|\.claude)/skills/groove"
+path = ti.get("file_path") or ti.get("notebook_path") or ""
+if path:
+    rel = path[len(root):] if path.startswith(root) else path
+    if re.match(managed, rel):
+        print(rel)
+    sys.exit(0)
+cmd = ti.get("command") or ""
+prefix = r"[\"\x27]?(\$CLAUDE_PROJECT_DIR/|\$\{CLAUDE_PROJECT_DIR\}/|\./|" + re.escape(root) + r")?"
+patterns = (
+    r"(>>?|\btee(\s+-a)?)\s*" + prefix + managed,
+    r"\b(sed|perl)\b[^;&|]*\s-[a-zA-Z]*i[^;&|]*" + managed,
+)
+if any(re.search(p, cmd) for p in patterns):
+    print(cmd.splitlines()[0][:120] if cmd else "")
+' 2>/dev/null)
+if [ -n "$hit" ]; then
+  echo "groove: blocked — '$hit' writes to a groove-managed skill. These files are replaced by groove update; change them upstream in groove instead." >&2
+  exit 2
 fi
+exit 0
 ```
 
 ### `version-check.sh`
@@ -218,6 +244,12 @@ Merge these into the `hooks` key. Preserve all other keys.
         "hooks": [
           { "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/.groove/hooks/claude/block-managed-paths.sh" }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "bash $CLAUDE_PROJECT_DIR/.groove/hooks/claude/block-managed-paths.sh" }
+        ]
       }
     ],
     "SessionStart": [
@@ -235,7 +267,11 @@ Merge these into the `hooks` key. Preserve all other keys.
 }
 ```
 
-When merging: if a `hooks` key already exists, append groove entries to the relevant event arrays. Do not create duplicates — check if a groove command entry already exists before appending.
+When merging, make groove's entries match the template, treating each entry as event + matcher + command:
+
+- A (matcher, command) pair from the template that isn't registered under that event: add it. A command the template registers under several matchers on purpose (`block-managed-paths` under `Write`, `Edit` and `Bash`) gets one entry per matcher, so re-running adds only the missing ones.
+- A groove command registered under the same event with a matcher the template no longer uses (for example SessionStart `startup|compact` when the template says `startup|clear|compact`): update that entry's matcher instead of adding a second entry.
+- Never add duplicates, and never change or remove entries whose command isn't one of groove's.
 
 ## Constraints
 

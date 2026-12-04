@@ -37,12 +37,6 @@
       "skillPath": "skills/groove-admin-config/SKILL.md",
       "computedHash": "c46a4da6e478848d9fccde328da603f6f3abee12bf0cdeb2eaa8ffc8e0e1e3a7"
     },
-    "groove-admin-cursor-hooks": {
-      "source": "andreadellacorte/groove",
-      "sourceType": "github",
-      "skillPath": "skills/groove-admin-cursor-hooks/SKILL.md",
-      "computedHash": "070598984496474630274609da8ae7da07197d1d4d9304c463df11771694dac5"
-    },
     "groove-admin-doctor": {
       "source": "andreadellacorte/groove",
       "sourceType": "github",

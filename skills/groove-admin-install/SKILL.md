@@ -19,7 +19,7 @@ All groove backends are installed in dependency order, **companion skills and gr
 
 - Task and memory backends installed (or clearly reported if a step failed)
 - **Companion skills installed** (find-skills, agent-browser, pdf-to-markdown) — required; verify each `SKILL.md` exists after step 4
-- **Platform symlinks** — `.claude/skills/groove*` and `.cursor/skills/groove*` point at `.agents/skills/groove*` — required on every install run
+- **Platform symlinks** — `.claude/skills/groove*` point at `.agents/skills/groove*` — required on every install run
 - User sees a summary of what was installed, including ✓/✗ for companions and symlinks
 
 ## Steps
@@ -35,15 +35,14 @@ Run in order:
    - **pdf-to-markdown** (embedded): `test -f .agents/skills/pdf-to-markdown/SKILL.md` or `npx skills add andreadellacorte/groove --skill pdf-to-markdown`
    - Afterward, verify: `test -f` each of the three `SKILL.md` paths — if any missing, stop and report install incomplete (do not claim success).
    - Report each as installed / already-present / failed
-5. **Sync platform skill directories via symlinks (mandatory — do not skip):** Groove skills must be linked into each editor’s skills tree so `groove-*` commands resolve.
-   - Create parent dirs if missing: `mkdir -p .claude/skills .cursor/skills` (Claude Code expects `.claude/skills/`; Cursor expects `.cursor/skills/`)
+5. **Sync the Claude Code skill directory via symlinks (mandatory — do not skip):** Groove skills live in `.agents/skills/` and must be linked into `.claude/skills/` so `groove-*` commands resolve.
+   - Create the parent dir if missing: `mkdir -p .claude/skills`
    - For each directory in `.agents/skills/` that starts with `groove`:
      - Create `.claude/skills/<name>` as a symlink → `../../.agents/skills/<name>`
-     - Create `.cursor/skills/<name>` as a symlink → `../../.agents/skills/<name>`
-   - Run: `mkdir -p .claude/skills .cursor/skills && for skill in .agents/skills/groove*; do name=$(basename "$skill"); ln -sfn "../../.agents/skills/$name" ".claude/skills/$name"; ln -sfn "../../.agents/skills/$name" ".cursor/skills/$name"; done`
+   - Run: `mkdir -p .claude/skills && for skill in .agents/skills/groove*; do name=$(basename "$skill"); ln -sfn "../../.agents/skills/$name" ".claude/skills/$name"; done`
    - Note: use `ln -sfn` (no-dereference) — `ln -sf` on an existing directory symlink follows the symlink and creates a nested symlink inside the target directory
-   - Verify: at least one `groove-*` name exists under `.agents/skills/` and matching symlinks exist under `.claude/skills/` and `.cursor/skills/`
-   - Report: "✓ platform symlinks updated (.claude/skills/, .cursor/skills/)" or report failure
+   - Verify: at least one `groove-*` name exists under `.agents/skills/` and matching symlinks exist under `.claude/skills/`
+   - Report: "✓ platform symlinks updated (.claude/skills/)" or report failure
 6. Scaffold hooks and cache directories:
    - Create `.groove/hooks/` if it does not exist
    - Create `.groove/.cache/` if it does not exist (with a `.gitkeep`)
@@ -86,7 +85,7 @@ Run in order:
 - Each step reports installed / already-present / failed
 - `AGENTS.md` update is additive per section — preserve all other content
 - If task or memory install fails, report it clearly and continue — user may still need companions + symlinks
-- **Steps 4–5 (companion skills + symlinks) are required for a successful install:** do not report "install complete" until both steps succeeded. This is intentional: first-time bootstrap must leave skills discoverable in Cursor and Claude Code.
+- **Steps 4–5 (companion skills + symlinks) are required for a successful install:** do not report "install complete" until both steps succeeded. This is intentional: first-time bootstrap must leave skills discoverable in Claude Code.
 - Companion skills (find-skills, agent-browser, pdf-to-markdown) are hardcoded here, not read from any config file
 - Report a final summary (include platform symlinks line):
   ```
@@ -95,6 +94,6 @@ Run in order:
   ✓ companion: find-skills
   ✓ companion: agent-browser
   ✓ companion: pdf-to-markdown
-  ✓ platform symlinks (.claude/skills/, .cursor/skills/)
+  ✓ platform symlinks (.claude/skills/)
   ✓ hooks: .groove/hooks/ ready
   ```

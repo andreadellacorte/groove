@@ -52,7 +52,7 @@ companions
 
 platform symlinks
   ✓ .claude/skills/groove → ../../.agents/skills/groove
-  ✗ .cursor/skills/ missing — run: /groove-admin-install
+  ✗ .claude/skills/groove-daily-end broken symlink — run: /groove-admin-install
 
 ─────────────────────────────────────
 1 issue found. Run the suggested commands above to fix.
@@ -77,25 +77,19 @@ platform symlinks
   - For each `groove-*` directory in `.agents/skills/`: check that `.claude/skills/<name>` is a symlink pointing to `../../.agents/skills/<name>`
     - If missing or not a symlink: `✗ .claude/skills/<name> not a symlink — run: /groove-admin-install`
     - If symlink is broken (target doesn't exist): `✗ .claude/skills/<name> broken symlink — run: /groove-admin-install`
-  - Check if `.cursor/skills/` directory exists:
-    - If absent: `✗ .cursor/skills/ missing — run: /groove-admin-install`
-    - If present: check each groove symlink as above
-  - All symlinks healthy: `✓ platform symlinks (.claude/, .cursor/)`
+  - All symlinks healthy: `✓ platform symlinks (.claude/)`
 - Claude Code native hooks check (after platform symlinks):
   - Check if `.claude/settings.json` exists
   - If it exists: parse JSON and verify groove's hook entries are present (`daily-end-reminder`, `git-activity-buffer`, `block-managed-paths`, `context-reprime`, `version-check`, `session-capture` commands in the `hooks` key)
     - Each missing entry: `✗ .claude/settings.json missing groove hook <name> — run: /groove-admin-claude-hooks`
   - If absent: `ℹ .claude/settings.json not present — run /groove-admin-claude-hooks to install native hooks (optional)`
   - All present: `✓ Claude Code native hooks (daily-end-reminder, git-activity-buffer, block-managed-paths, context-reprime, version-check, session-capture)`
-- Cursor native hooks check (after Claude Code hooks):
-  - Check if `.cursor/` directory exists
-  - If `.cursor/` exists:
-    - Check if `.cursor/hooks.json` exists
-    - If it exists: parse JSON and verify groove's hook entries are present (`context-reprime`, `daily-end-reminder`, `git-activity-buffer`, `block-managed-paths`, `version-check`, `session-capture` commands in the `hooks` key)
-      - Each missing entry: `✗ .cursor/hooks.json missing groove hook <name> — run: /groove-admin-cursor-hooks`
-    - If absent: `ℹ .cursor/hooks.json not present — run /groove-admin-cursor-hooks to install native hooks (optional)`
-    - All present: `✓ Cursor native hooks (context-reprime, daily-end-reminder, git-activity-buffer, block-managed-paths, version-check, session-capture)`
-  - If `.cursor/` absent: skip silently (Cursor not in use)
+- AGENTS.md reach check (after hooks):
+  - If `AGENTS.md` exists and a `CLAUDE.md` exists at the repo root or in `.claude/`: Claude Code loads AGENTS.md only when there is no CLAUDE.md, so check that a CLAUDE.md contains a line `@AGENTS.md`
+    - If none does: `✗ CLAUDE.md doesn't import AGENTS.md, so Claude Code never loads groove's AGENTS.md sections or graduated lessons — add a line @AGENTS.md to CLAUDE.md`
+    - If one does: `✓ CLAUDE.md imports AGENTS.md`
+  - If there is no CLAUDE.md: `✓ AGENTS.md loads directly (no CLAUDE.md)`
+  - Never edit CLAUDE.md; only report
 - Collect all results before printing — do not interleave output with check progress
 - Each `✗` item must include a concrete remediation command on the same line
 - Exit with a clear "all healthy" message if no issues found

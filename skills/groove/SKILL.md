@@ -96,7 +96,6 @@ Invoke a skill the same way the rest of groove does — by running `/groove-<ski
 | `/groove-admin-update` | Pull latest & migrate | update groove, upgrade, migrate |
 | `/groove-admin-doctor` | Run all health checks | doctor, health check, is groove ok |
 | `/groove-admin-claude-hooks` | Install Claude Code hooks | claude hooks, native hooks |
-| `/groove-admin-cursor-hooks` | Install Cursor hooks | cursor hooks |
 | `/groove-admin-claude-statusline` | Install the statusline | statusline, status line |
 
 **Groovebook** *(only if `groovebook:` is set in `.groove/index.md`)*
