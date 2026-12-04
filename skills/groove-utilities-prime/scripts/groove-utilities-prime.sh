@@ -124,12 +124,12 @@ The worklog gate is on: a turn that ends with work untracked is sent back once. 
 - Add or update its entry under `## Work log` in `.groove/memory/daily/YYYY-MM-DD.md`: what was done and for whom, artefacts (paths, links), decisions, what is still open. One entry per thread of work; update the entry when the thread continues. Outcomes, not a transcript.
 - Update the matching task, or create one when a new thread of work starts.
 - Commit locally in logical chunks if groove's git strategy commits memory or tasks. Never push without being asked.
-Skip this only for a quick question that produced nothing worth keeping.
 EOF
   graph_path=$(awk '/^graph:/{f=1;next} f&&/^[^ \t]/{f=0} f&&/path:/{print $2; exit}' "$INDEX")
   if [ -n "$graph_path" ]; then
     echo "- When a new person, team, product or resource comes up, add or update its node in ${graph_path} with /groove-utilities-graph-node."
   fi
+  echo "Skip this only for a quick question that produced nothing worth keeping."
 fi
 
 # Groovebook section
