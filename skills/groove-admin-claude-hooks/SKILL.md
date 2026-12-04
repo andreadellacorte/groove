@@ -267,7 +267,11 @@ Merge these into the `hooks` key. Preserve all other keys.
 }
 ```
 
-When merging: if a `hooks` key already exists, append groove entries to the relevant event arrays. Do not create duplicates — check if a groove command entry already exists before appending.
+When merging, make groove's entries match the template, treating each entry as event + matcher + command:
+
+- A (matcher, command) pair from the template that isn't registered under that event: add it. A command the template registers under several matchers on purpose (`block-managed-paths` under `Write`, `Edit` and `Bash`) gets one entry per matcher, so re-running adds only the missing ones.
+- A groove command registered under the same event with a matcher the template no longer uses (for example SessionStart `startup|compact` when the template says `startup|clear|compact`): update that entry's matcher instead of adding a second entry.
+- Never add duplicates, and never change or remove entries whose command isn't one of groove's.
 
 ## Constraints
 
