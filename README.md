@@ -2,158 +2,146 @@
 
 <p align="center"><img src="groove.png" alt="groove" /></p>
 
-Compound engineering workflow skills for AI productivity — daily rhythm, task tracking, memory logs, solid tools and compound engineering loop.
+a daily work loop for claude code — daily logs, task tracking, memory, an optional relationship graph, and hooks that keep the record as you work.
+
+groove is a claude code plugin. its skills and hooks live in the plugin; each repo that uses it keeps only its own state in `.groove/`.
+
+## install
+
+in the repo you want to use groove in:
 
 ```bash
-npx skills add andreadellacorte/groove --all
+claude plugin marketplace add andreadellacorte/groove
+claude plugin install groove@groove --scope project
 ```
 
-Then bootstrap your backends:
+(on claude code 2.1.275 or later, `/plugin install groove --marketplace andreadellacorte/groove` does both in one step.)
 
-```bash
-/groove-admin-install
+restart claude code, then set the repo up:
+
+```
+/groove:admin-install
 ```
 
-**Don't memorise the commands** — just type what you want:
+that creates `.groove/index.md`, installs the task backend, creates the memory folders, and turns the plugin on in the repo's `.claude/settings.json`. commit that file: teammates who clone the repo are told to install the plugin, and each of them runs the `claude plugin install … --scope project` line once.
 
-```bash
-/groove start my day
-/groove plan the auth refactor
-/groove how are we doing
+you don't need to remember the commands. say what you want ("start my day", "plan the auth refactor", "log what we did") and claude picks the matching skill. every command is `/groove:<name>`.
+
+### upgrading from 0.x
+
+groove 0.x copied its skills into `.agents/skills/` and its hook scripts into `.groove/hooks/claude/`. don't run the old 0.x update skill. instead install the plugin as above, restart claude code, and run:
+
+```
+/groove:admin-update
 ```
 
-`/groove <intent>` routes to the right skill and runs it (and `/groove` with no arguments prints the full catalog).
+its one migration removes the copied skills, links and hook scripts (and their entries in `.claude/settings.json`), keeps your worklog gate setting, and leaves your memory, tasks and identity file alone. restart claude code once more afterwards.
 
 ---
 
-## Skills
+## skills
 
-**Daily**
+**daily**
 
-| Skill | Purpose |
+| skill | purpose |
 |---|---|
-| `/groove-daily-start` | Start the workday |
-| `/groove-daily-end` | End the workday |
+| `/groove:daily-start` | start the workday |
+| `/groove:daily-end` | end the workday |
 
-**Work**
+**work**
 
-| Skill | Purpose |
+| skill | purpose |
 |---|---|
-| `/groove-work-brainstorm` | Clarify scope through dialogue |
-| `/groove-work-plan` | Write implementation plan |
-| `/groove-work-exec` | Execute the plan |
-| `/groove-work-review` | Evaluate output |
-| `/groove-work-compound` | Capture lessons |
-| `/groove-work-spec [topic]` | Create outcome spec |
-| `/groove-work-audit` | Review branch for blindspots |
-| `/groove-work-doc [topic]` | Document how a component works |
+| `/groove:work-brainstorm` | clarify scope through dialogue |
+| `/groove:work-plan` | write implementation plan |
+| `/groove:work-exec` | execute the plan |
+| `/groove:work-review` | evaluate output |
+| `/groove:work-compound` | capture lessons |
+| `/groove:work-spec [topic]` | create outcome spec |
+| `/groove:work-audit` | review branch for blindspots |
+| `/groove:work-doc [topic]` | document how a component works (in the repo's own docs when it has them) |
 
-**Utilities — Tasks**
+**tasks**
 
-| Skill | Purpose |
+| skill | purpose |
 |---|---|
-| `/groove-utilities-task-list` | List active tasks |
-| `/groove-utilities-task-create` | Create a task |
-| `/groove-utilities-task-update` | Update a task |
-| `/groove-utilities-task-archive` | Archive a completed task |
-| `/groove-utilities-task-analyse` | Analyse task status |
-| `/groove-utilities-task-install` | Set up task backend |
-| `/groove-utilities-task-config` | Configure task backend |
-| `/groove-utilities-task-doctor` | Health check task backend |
+| `/groove:task-list` | list active tasks |
+| `/groove:task-create` | create a task |
+| `/groove:task-update` | update a task |
+| `/groove:task-archive` | archive a completed task |
+| `/groove:task-analyse` | analyse task status |
+| `/groove:task-install` | set up task backend |
+| `/groove:task-config` | configure task backend |
+| `/groove:task-doctor` | health check task backend |
 
-**Utilities — Memory**
+**memory**
 
-| Skill | Purpose |
+| skill | purpose |
 |---|---|
-| `/groove-utilities-memory-log-daily` | Write daily memory log |
-| `/groove-utilities-memory-log-weekly` | Roll up weekly log from daily entries |
-| `/groove-utilities-memory-log-monthly` | Roll up monthly log from weekly entries |
-| `/groove-utilities-memory-log-git` | Record git activity in memory |
-| `/groove-utilities-memory-install` | Set up memory backend |
-| `/groove-utilities-memory-doctor` | Health check memory backend |
-| `/groove-utilities-memory-mistakes` | Log and resolve workflow mistakes |
-| `/groove-utilities-memory-promises` | Capture and resolve deferred items |
-| `/groove-utilities-memory-retrospective [week\|month\|all]` | Analyse ratings, mistakes, and learnings |
-| `/groove-utilities-memory-graduate [topic]` | Promote a stable lesson to AGENTS.md permanently |
+| `/groove:memory-log-daily` | write daily memory log |
+| `/groove:memory-log-weekly` | roll up weekly log from daily entries |
+| `/groove:memory-log-monthly` | roll up monthly log from weekly entries |
+| `/groove:memory-log-git` | record git activity in memory |
+| `/groove:memory-install` | set up memory folders |
+| `/groove:memory-doctor` | health check memory folders |
+| `/groove:memory-mistakes` | log and resolve workflow mistakes |
+| `/groove:memory-promises` | capture and resolve deferred items |
+| `/groove:memory-retrospective [week\|month\|all]` | analyse ratings, mistakes, and learnings |
+| `/groove:memory-graduate [topic]` | promote a stable lesson to AGENTS.md permanently |
 
-**Utilities — Graph** (optional)
+**graph** (optional)
 
-| Skill | Purpose |
+| skill | purpose |
 |---|---|
-| `/groove-utilities-graph-install [path]` | Turn on the relationship graph (people, teams, products, resources) |
-| `/groove-utilities-graph-node` | Add or update a node and its edges |
-| `/groove-utilities-graph-render [id\|type:\|tag:]` | Draw part of the graph as Mermaid |
+| `/groove:graph-install [path]` | turn on the relationship graph (people, teams, products, resources) |
+| `/groove:graph-node` | add or update a node and its edges |
+| `/groove:graph-render [id\|type:\|tag:]` | draw part of the graph as mermaid |
 
-**Utilities — Session**
+**session**
 
-| Skill | Purpose |
+| skill | purpose |
 |---|---|
-| `/groove-utilities-prime` | Load workflow context into conversation |
-| `/groove-utilities-check` | Check if a newer version is available |
-| `/groove-utilities-stats` | Compound-loop metrics dashboard |
-| `/groove-utilities-onboard` | Generate GROOVE.md contributor onboarding guide |
+| `/groove:prime` | show groove's session context again |
+| `/groove:stats` | compound-loop metrics dashboard |
+| `/groove:onboard` | generate a GROOVE.md onboarding guide for contributors |
 
-**Admin**
+**admin**
 
-| Skill | Purpose |
+| skill | purpose |
 |---|---|
-| `/groove-admin-install` | Install backends and bootstrap AGENTS.md |
-| `/groove-admin-config` | Create or update `.groove/index.md` |
-| `/groove-admin-update` | Pull latest and apply migrations |
-| `/groove-admin-help` | Show all commands with live config |
-| `/groove-admin-doctor` | Run all health checks |
-| `/groove-admin-claude-hooks` | Install Claude Code native shell hooks into `.claude/settings.json` |
-| `/groove-admin-claude-statusline` | Install a Claude Code statusline into `~/.claude/` (model, git, tokens, usage limits) |
+| `/groove:admin-install` | set this repo up: config, task backend, memory folders, project settings |
+| `/groove:admin-config` | create or update `.groove/index.md` |
+| `/groove:admin-update` | apply migrations after the plugin updates (including the move from 0.x) |
+| `/groove:admin-help` | show all commands with live config |
+| `/groove:admin-doctor` | run all health checks |
+| `/groove:admin-statusline` | install a claude code statusline into `~/.claude/` (model, git, tokens, usage limits) |
 
-**Groovebook** *(opt-in — requires `groovebook:` in config)*
+**groovebook** *(opt-in — requires `groovebook:` in config)*
 
-| Skill | Purpose |
+| skill | purpose |
 |---|---|
-| `/groove-groovebook-publish` | Publish a workflow learning to the shared commons |
-| `/groove-groovebook-review` | Browse and review open learning PRs |
+| `/groove:groovebook-publish` | publish a workflow learning to the shared commons |
+| `/groove:groovebook-review` | browse and review open learning prs |
 
-## Companions
+some skills only read files and summarise them, so they run in a forked subagent on a cheaper model and hand back the result: `memory-log-git` and `task-analyse` on haiku, `memory-log-weekly`, `memory-log-monthly` and `memory-retrospective` on sonnet. skills that talk with you, or need this session's history, stay in the main conversation; `daily-start`, `work-audit`, `work-doc` and `work-plan` hand only their reading step to an agent.
 
-Companions extend groove and are not listed in the core skills table above. Installed and checked by `/groove-admin-install` / `/groove-admin-doctor`:
+## session context
 
-| Companion | Purpose |
-|---|---|
-| `find-skills` | Discover and install agent skills |
-| `agent-browser` | Browser automation for AI agents |
-| `pdf-to-markdown` | Convert PDFs to Markdown (npx-based) |
+at the start of every session, after `/clear` and after compaction, groove adds:
 
-## Usage
+1. **its rules** — a short description of how groove works in this repo, plus the "keep track as you go" rule when the worklog gate is on. a test keeps groove's text under 3,000 characters.
+2. **status lines** — repo behind the plugin version, today's log, an unsaved session capture, task counts, the graph.
+3. **your identity file** — `.groove/IDENTITY.md`, unless your `CLAUDE.md` already imports it with `@.groove/IDENTITY.md` (then claude code loads it and groove skips it).
 
-```
-/groove-daily-start           — start the workday
-/groove-daily-end             — end the workday
+it makes no network calls, and each part fails on its own without breaking the rest. `/groove:prime` shows the same context on demand.
 
-/groove-work-brainstorm       — clarify scope
-/groove-work-plan             — write implementation plan
-/groove-work-exec             — execute the plan
-/groove-work-review           — evaluate output
-/groove-work-compound         — capture lessons
+## config
 
-/groove-utilities-task-list   — show active tasks
-/groove-utilities-task-create — create a task
-/groove-utilities-task-analyse — summarise by status
-
-/groove-utilities-memory-log-daily — write daily end log
-/groove-utilities-memory-mistakes  — log a workflow mistake
-/groove-utilities-memory-promises  — capture a deferred item
-
-/groove-utilities-prime       — load workflow context
-/groove-admin-doctor          — check all backends are healthy
-/groove-admin-update          — apply pending migrations
-```
-
-## Config
-
-Settings live in `.groove/index.md` frontmatter — created on first run by `/groove-admin-config`.
+settings live in `.groove/index.md` frontmatter, created by `/groove:admin-config`.
 
 ```yaml
 ---
-groove-version: 0.14.0
+groove-version: 1.0.0
 groovebook: andreadellacorte/groovebook
 tasks:
   storage: beans           # beans | linear | github | none
@@ -165,29 +153,45 @@ git:
   memory: ignore-all       # ignore-all | hybrid | commit-all
   tasks: ignore-all        # ignore-all | commit-all
   hooks: commit-all        # ignore-all | commit-all
+worklog:
+  gate: off                # off | on | strict
+graph:
+  path: .groove/memory/graph   # only when the graph is on
 ---
 ```
 
-Memory path (`.groove/memory/`) and specs path (`.groove/memory/specs/`) are hardcoded — not configurable.
+memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not configurable). the `git.*` keys control what gets committed and what `.groove/.gitignore` ignores.
 
-Per-component `git.*` keys control what gets committed and what `.groove/.gitignore` ignores.
+**identity file**: create `.groove/IDENTITY.md` with free-form context (who you are, your role, goals, active projects). groove adds it to every session, or you can import it from `CLAUDE.md` yourself.
 
-**Identity file**: create `.groove/IDENTITY.md` with free-form context (mission, goals, active projects) — `groove-utilities-prime` reads it and injects it into every session automatically.
+**AGENTS.md**: `/groove:memory-graduate` writes lessons there. claude code reads `AGENTS.md` by itself only when the repo has no `CLAUDE.md`; if yours has one, add a line `@AGENTS.md` to it. `/groove:admin-doctor` checks this.
 
-## Hooks
+## hooks
 
-groove has two hook layers:
+### plugin hooks
 
-### Markdown hooks (advisory)
+these come with the plugin and run outside the model. every one of them does nothing in a repo without `.groove/index.md`.
 
-User-defined actions executed by the agent at session start/end. No runtime required.
+| hook | event | what it does |
+|---|---|---|
+| `session-start` | `SessionStart` (start, clear, compact) | adds groove's session context (see above) |
+| `git-activity-buffer` | `PostToolUse` (Bash) | buffers git commit messages for the memory log |
+| `session-capture` | `Stop` | stages a capture draft from git activity to `.groove/.cache/pending-capture.md` for next-session review |
+| `daily-end-reminder` | `Stop` | reminds about `/groove:daily-end` during work hours (16–21h) |
+| `worklog-gate` | `Stop` | off unless `worklog.gate` is `on` or `strict`. sends the turn back once when work isn't tracked (no Work log entry from this session, or uncommitted groove files your git strategy commits; with `strict`, any uncommitted file) and tells claude to log the thread, update the task and commit. it doesn't check tasks |
 
-| Hook file | Trigger |
+a plugin's hooks can't be switched off one by one, which is why the gate has its own setting.
+
+### markdown hooks (advisory)
+
+actions you write for the agent to run at the end of `/groove:daily-start` and `/groove:daily-end`.
+
+| hook file | trigger |
 |---|---|
-| `.groove/hooks/start.md` | End of `/groove-daily-start` |
-| `.groove/hooks/end.md` | End of `/groove-daily-end` |
+| `.groove/hooks/start.md` | end of `/groove:daily-start` |
+| `.groove/hooks/end.md` | end of `/groove:daily-end` |
 
-Each hook file has a `## Actions` section. groove reads and executes each item in order. `/groove-admin-install` scaffolds both files with commented examples.
+each file has a `## Actions` section; groove reads and runs each item in order.
 
 ```markdown
 # Hook: Session End
@@ -197,39 +201,19 @@ Each hook file has a `## Actions` section. groove reads and executes each item i
 - Run `git push` to push today's commits
 ```
 
-Hooks follow the `git.hooks` git strategy — set `commit-all` to share hooks with the team, `ignore-all` to keep them local.
+they follow the `git.hooks` strategy: `commit-all` shares them with the team, `ignore-all` keeps them local.
 
-### Claude Code native hooks (deterministic)
+## requirements
 
-Shell hooks wired into Claude Code's `.claude/settings.json` — run outside the model, unconditionally. Install with `/groove-admin-claude-hooks`.
+- claude code
+- git
+- bash and python 3.9 or later (the hooks use them), so macos or linux; windows isn't supported yet
+- the beans cli on the path claude code runs with, if you use the beans task backend
 
-| Hook | Event | What it does |
-|---|---|---|
-| `context-reprime` | `SessionStart` | Outputs re-prime instruction after startup/compaction — ensures `/groove-utilities-prime` runs reliably |
-| `daily-end-reminder` | `Stop` | Reminds about `/groove-daily-end` during work hours (16–21h) |
-| `git-activity-buffer` | `PostToolUse/Bash` | Buffers git commit messages for automatic memory logging |
-| `worklog-gate` (opt-in) | `Stop` | Sends the turn back once when work isn't tracked (no Work log entry from this session, or uncommitted `.groove/` files that your git strategy commits) and tells Claude to log, update the task and commit. `STRICT=1` in the script makes any uncommitted file count. Install with `/groove-admin-claude-hooks all, worklog-gate` |
-| `block-managed-paths` | `PreToolUse/Write+Edit+Bash` | Blocks writes to `.agents/skills/groove*` and `.claude/skills/groove*`; for Bash, a string match on redirects and `sed -i`/`perl -i` (`cp`, `mv` and Python writes still get through) |
-| `version-check` | `PostToolUse` | Checks for a newer groove version at most once per hour |
-| `session-capture` | `Stop` | Stages a capture draft from git activity (commits, diff, buffered commits) to `.groove/.cache/pending-capture.md` for next-session review; surfaced by prime and consumed by `/groove-work-compound` and `/groove-utilities-memory-log-daily` |
+## development
 
-## Skills that run as subagents
+the repo root is both the plugin and its marketplace: `skills/`, `hooks/`, `instructions/`, `migrations/` and `.claude-plugin/`. run `tests/run.sh` before opening a pr; ci runs it on ubuntu and macos and validates the plugin. see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Some skills only read files and summarise them, so they run in a forked subagent on a cheaper model (`context: fork`, `background: false`) and hand back the result: `memory-log-git` and `task-analyse` on Haiku, `memory-log-weekly`, `memory-log-monthly` and `memory-retrospective` on Sonnet. Skills that talk with you, need this session's history or ask before acting stay in the main conversation. `daily-start`, `work-audit`, `work-doc` and `work-plan` delegate only their reading step to an agent with a set model.
+## license
 
-## Platform compatibility
-
-groove targets **Claude Code** only. Session bootstrap and deterministic behaviour rely on Claude Code's native hooks (SessionStart, PreToolUse, Stop and so on).
-
-The layout stays tool-neutral where that costs nothing: skills install to `.agents/skills/` and are symlinked into `.claude/skills/`, and groove's sections and graduated lessons go in `AGENTS.md`. groove never writes `CLAUDE.md`, which stays yours. Claude Code reads `AGENTS.md` by itself only when the repo has no `CLAUDE.md`. If yours has one, add a line `@AGENTS.md` to it, or groove's sections never reach the model. `/groove-admin-doctor` checks this.
-
-Cursor support was removed in 0.23.0. The 0.23.0 migration removes groove's Cursor symlinks, hook entries and hook scripts from existing installs.
-
-## Requirements
-
-- Node.js (for `npx skills`)
-- Git repository
-
-## License
-
-MIT — [andreadellacorte](https://github.com/andreadellacorte)
+mit — [andreadellacorte](https://github.com/andreadellacorte)

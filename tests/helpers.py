@@ -1,4 +1,4 @@
-"""Shared helpers for groove's tests. Standard library only."""
+"""Shared helpers for groove's tests. Standard library only; Python 3.9 compatible."""
 import json
 import os
 import re
@@ -8,13 +8,31 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ROOT / "skills"
-HOOKS_SKILL = SKILLS / "groove-admin-claude-hooks" / "SKILL.md"
-PRIME = SKILLS / "groove-utilities-prime" / "scripts" / "groove-utilities-prime.sh"
+HOOKS = ROOT / "hooks"
+MIGRATIONS = ROOT / "migrations"
+SESSION_START = HOOKS / "session-start.py"
 
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "groove-tests", "GIT_AUTHOR_EMAIL": "tests@example.com",
     "GIT_COMMITTER_NAME": "groove-tests", "GIT_COMMITTER_EMAIL": "tests@example.com",
 }
+
+INDEX = """---
+groove-version: 1.0.0
+tasks:
+  storage: none
+memory:
+  review_days: 5
+git:
+  memory: commit-all
+  tasks: commit-all
+  hooks: commit-all
+---
+"""
+
+
+def plugin_version():
+    return json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"]
 
 
 def frontmatter(path):
@@ -26,19 +44,13 @@ def frontmatter(path):
     return dict(re.findall(r"^([\w-]+):[ \t]*(.*)$", m.group(1), re.M))
 
 
-def hook_template(name):
-    """The shell script template for one hook, exactly as the installer writes it."""
-    text = HOOKS_SKILL.read_text()
-    m = re.search(r"### `" + re.escape(name) + r"\.sh`[^\n]*\n\n```bash\n(.*?)```", text, re.S)
-    if not m:
-        raise AssertionError(f"no template for {name}.sh in {HOOKS_SKILL}")
-    return m.group(1)
+def skill_dirs():
+    return sorted(p for p in SKILLS.iterdir() if (p / "SKILL.md").exists())
 
 
-def settings_template():
-    text = HOOKS_SKILL.read_text()
-    m = re.search(r"## `\.claude/settings\.json` entries.*?```json\n(.*?)```", text, re.S)
-    return json.loads(m.group(1))
+def with_section(index, section):
+    """Add a top-level section (e.g. 'worklog:\\n  gate: on') to an index.md frontmatter."""
+    return index.replace("---\n", "---\n" + section.rstrip("\n") + "\n", 1)
 
 
 def git(repo, *args):
@@ -46,36 +58,25 @@ def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=env).stdout
 
 
-def make_repo(index_md):
+def make_repo(index_md=INDEX, commit=True):
     """A temp git repo with .groove/index.md and one commit."""
     d = Path(tempfile.mkdtemp(prefix="groove-test-"))
     git(d, "init", "-q")
-    (d / ".groove").mkdir()
-    (d / ".groove" / "index.md").write_text(index_md)
+    if index_md is not None:
+        (d / ".groove").mkdir()
+        (d / ".groove" / "index.md").write_text(index_md)
     (d / "README.md").write_text("fixture\n")
-    git(d, "add", "-A")
-    git(d, "commit", "-qm", "init")
+    if commit:
+        git(d, "add", "-A")
+        git(d, "commit", "-qm", "init")
     return d
 
 
-def run_hook(script_text, stdin_obj, project_dir, extra_env=None):
-    path = Path(tempfile.mkdtemp(prefix="groove-hook-")) / "hook.sh"
-    path.write_text(script_text)
+def run_hook(script, stdin_obj, project_dir, extra_env=None, args=()):
+    """Run a hook file the way Claude Code does: JSON on stdin, project dir in the environment."""
     env = dict(os.environ)
     env["CLAUDE_PROJECT_DIR"] = str(project_dir)
+    env["CLAUDE_PLUGIN_ROOT"] = str(ROOT)
     env.update(extra_env or {})
-    return subprocess.run(["bash", str(path)], input=json.dumps(stdin_obj), capture_output=True, text=True, env=env, cwd=str(project_dir))
-
-
-INDEX_COMMIT_ALL = """---
-groove-version: 0.23.0
-tasks:
-  storage: none
-memory:
-  review_days: 5
-git:
-  memory: commit-all
-  tasks: commit-all
-  hooks: commit-all
----
-"""
+    cmd = ["python3", str(script), *args] if str(script).endswith(".py") else ["bash", str(script), *args]
+    return subprocess.run(cmd, input=json.dumps(stdin_obj), capture_output=True, text=True, env=env, cwd=str(project_dir))

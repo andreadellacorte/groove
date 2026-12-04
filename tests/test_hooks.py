@@ -1,6 +1,7 @@
-"""Run the hook script templates from groove-admin-claude-hooks against fixtures."""
+"""Run the plugin's hook files against fixture repos, the way Claude Code calls them."""
 import json
 import os
+import py_compile
 import shutil
 import subprocess
 import tempfile
@@ -9,86 +10,51 @@ import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from helpers import INDEX_COMMIT_ALL, SKILLS, git, hook_template, make_repo, run_hook, settings_template
+from helpers import HOOKS, INDEX, ROOT, git, make_repo, run_hook, with_section
+
+HOOK_FILES = sorted(p for p in HOOKS.iterdir() if p.suffix in {".sh", ".py"})
 
 
-class SettingsTemplate(unittest.TestCase):
-    def test_every_command_has_a_script(self):
-        settings = settings_template()
-        for event, entries in settings["hooks"].items():
+class HooksJson(unittest.TestCase):
+    def setUp(self):
+        self.config = json.loads((HOOKS / "hooks.json").read_text())["hooks"]
+
+    def test_every_command_points_at_a_file(self):
+        for event, entries in self.config.items():
             for e in entries:
                 for h in e["hooks"]:
-                    cmd = h["command"]
-                    with self.subTest(event=event, command=cmd):
-                        if ".groove/hooks/claude/" in cmd:
-                            hook_template(cmd.rsplit("/", 1)[1][:-3])
-                        else:
-                            rel = cmd.split("$CLAUDE_PROJECT_DIR/.agents/skills/", 1)[1]
-                            self.assertTrue((SKILLS / rel).exists(), rel)
+                    with self.subTest(event=event, command=h["command"]):
+                        rel = h["command"].split("${CLAUDE_PLUGIN_ROOT}/", 1)[1].split('"', 1)[0]
+                        self.assertTrue((ROOT / rel).is_file(), rel)
 
-    def test_block_managed_paths_covers_write_edit_and_bash(self):
-        pre = settings_template()["hooks"]["PreToolUse"]
-        matchers = {e["matcher"] for e in pre if any("block-managed-paths" in h["command"] for h in e["hooks"])}
-        self.assertEqual(matchers, {"Write", "Edit", "Bash"})
+    def test_session_start_runs_on_start_clear_and_compact(self):
+        self.assertEqual(self.config["SessionStart"][0]["matcher"], "startup|clear|compact")
 
-    def test_prime_reruns_after_clear(self):
-        starts = settings_template()["hooks"]["SessionStart"]
-        self.assertTrue(any(e.get("matcher") == "startup|clear|compact" for e in starts))
+    def test_every_hook_file_is_registered(self):
+        commands = json.dumps(self.config)
+        for f in HOOK_FILES:
+            with self.subTest(hook=f.name):
+                self.assertIn("hooks/" + f.name, commands)
 
 
-class BlockManagedPaths(unittest.TestCase):
-    ROOT = "/repo"
-    BLOCK = [
-        "sed -i '' 's/a/b/' .agents/skills/groove-x/SKILL.md",
-        "cat > .agents/skills/groove-x/SKILL.md <<EOF\nnew text\nEOF",
-        "echo x >> .claude/skills/groove-x/SKILL.md",
-        "tee $CLAUDE_PROJECT_DIR/.agents/skills/groove-x/a.md",
-        "perl -pi -e 's/a/b/' .agents/skills/groove-x/SKILL.md",
-        "echo hi > /repo/.agents/skills/groove-y/x",
-        "cat > notes.md <<EOF\nok\nEOF\necho x > .agents/skills/groove-x/SKILL.md",
-    ]
-    PASS = [
-        "npx skills add andreadellacorte/groove --yes",
-        'ln -sfn "../../.agents/skills/$name" ".claude/skills/$name"',
-        "rm -rf .agents/skills/groove-admin-cursor-hooks",
-        "ls .agents/skills/groove* 2>/dev/null",
-        "cat .agents/skills/groove-x/SKILL.md > /tmp/x",
-        "sed -n 1,5p .agents/skills/groove-x/SKILL.md",
-        "grep -rn foo .agents/skills/groove-x > out.txt",
-        # Heredoc bodies are data, not commands: writing a test file that mentions managed paths is fine.
-        "cat > tests/test_x.py <<'EOF'\ncases = ['echo x >> .claude/skills/groove-x/SKILL.md']\nEOF",
-        "git commit -F - <<EOF\nfix: stop sed -i on .agents/skills/groove-x\nEOF",
-        "cat <<< \"x\" > out.txt",
-    ]
-
-    def run_case(self, tool_input):
-        return run_hook(hook_template("block-managed-paths"), {"tool_input": tool_input}, tempfile.gettempdir(),
-                        {"CLAUDE_PROJECT_DIR": self.ROOT})
-
-    def test_bash_commands(self):
-        for cmd in self.BLOCK:
-            with self.subTest(block=cmd):
-                self.assertEqual(self.run_case({"command": cmd}).returncode, 2)
-        for cmd in self.PASS:
-            with self.subTest(allow=cmd):
-                self.assertEqual(self.run_case({"command": cmd}).returncode, 0)
-
-    def test_write_and_edit_paths(self):
-        for p, rc in [("/repo/.agents/skills/groove-daily-end/SKILL.md", 2),
-                      ("/repo/.claude/skills/groove-daily-end/SKILL.md", 2),
-                      ("/repo/skills/groove-daily-end/SKILL.md", 0),
-                      ("/repo/.groove/memory/daily/x.md", 0)]:
-            with self.subTest(path=p):
-                self.assertEqual(self.run_case({"file_path": p}).returncode, rc)
+class OutsideGrooveRepos(unittest.TestCase):
+    def test_every_hook_is_silent_without_groove(self):
+        repo = make_repo(index_md=None)
+        payload = {"tool_input": {"command": 'git commit -m "x"'}, "transcript_path": transcript()}
+        for f in HOOK_FILES:
+            with self.subTest(hook=f.name):
+                r = run_hook(f, payload, repo)
+                self.assertEqual((r.returncode, r.stdout.strip()), (0, ""))
+                self.assertFalse((repo / ".groove").exists(), "must not create .groove/")
 
 
 class GitActivityBuffer(unittest.TestCase):
     def setUp(self):
-        self.repo = make_repo(INDEX_COMMIT_ALL)
+        self.repo = make_repo()
         self.buf = self.repo / ".groove" / ".cache" / "git-activity-buffer.txt"
 
     def run_case(self, command, stdout=""):
-        return run_hook(hook_template("git-activity-buffer"),
+        return run_hook(HOOKS / "git-activity-buffer.sh",
                         {"tool_input": {"command": command}, "tool_response": {"stdout": stdout}}, self.repo)
 
     def test_inline_message(self):
@@ -106,9 +72,9 @@ class GitActivityBuffer(unittest.TestCase):
 
 class SessionCapture(unittest.TestCase):
     def test_drafts_when_there_is_activity(self):
-        repo = make_repo(INDEX_COMMIT_ALL)
+        repo = make_repo()
         (repo / "new.md").write_text("x")
-        run_hook(hook_template("session-capture"), {}, repo)
+        run_hook(HOOKS / "session-capture.sh", {}, repo)
         self.assertIn("new.md", (repo / ".groove" / ".cache" / "pending-capture.md").read_text())
 
 
@@ -123,21 +89,30 @@ def transcript(started_ago_s=3600, tool_calls=6):
 
 class WorklogGate(unittest.TestCase):
     def setUp(self):
-        self.repo = make_repo(INDEX_COMMIT_ALL)
+        self.repo = make_repo(with_section(INDEX, "worklog:\n  gate: on"))
         (self.repo / ".groove" / "memory" / "daily").mkdir(parents=True)
-        self.log = self.repo / ".groove" / "memory" / "daily" / f"{date.today().isoformat()}.md"
+        self.log = self.repo / ".groove" / "memory" / "daily" / "{}.md".format(date.today().isoformat())
         self.tx = transcript()
 
-    def gate(self, payload, strict=False):
-        script = hook_template("worklog-gate")
-        if strict:
-            script = script.replace("STRICT=0 ", "STRICT=1 ", 1)
-        out = run_hook(script, payload, self.repo).stdout.strip()
+    def set_gate(self, mode, extra=""):
+        index = with_section(INDEX, "worklog:\n  gate: {}".format(mode))
+        if extra:
+            index = with_section(index, extra)
+        (self.repo / ".groove" / "index.md").write_text(index)
+        self.commit_all()
+
+    def gate(self, payload):
+        out = run_hook(HOOKS / "worklog-gate.py", payload, self.repo).stdout.strip()
         return json.loads(out)["reason"] if out else None
 
     def commit_all(self):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-qm", "work")
+
+    def test_off_by_default(self):
+        (self.repo / ".groove" / "index.md").write_text(INDEX)
+        self.commit_all()
+        self.assertIsNone(self.gate({"transcript_path": self.tx}))
 
     def test_long_session_without_a_log_is_sent_back(self):
         self.assertIn("no daily log", self.gate({"transcript_path": self.tx}))
@@ -159,7 +134,9 @@ class WorklogGate(unittest.TestCase):
         self.commit_all()
         (self.repo / "src.py").write_text("x")
         self.assertIsNone(self.gate({"transcript_path": self.tx}))
-        self.assertIn("src.py", self.gate({"transcript_path": self.tx}, strict=True))
+        self.set_gate("strict")
+        (self.repo / "src.py").write_text("y")
+        self.assertIn("src.py", self.gate({"transcript_path": self.tx}))
 
     def test_log_older_than_the_session_is_sent_back(self):
         self.log.write_text("## Work log\n")
@@ -169,7 +146,8 @@ class WorklogGate(unittest.TestCase):
         self.assertIn("no entry from this session", self.gate({"transcript_path": self.tx}))
 
     def test_no_commit_step_when_strategy_ignores_everything(self):
-        (self.repo / ".groove" / "index.md").write_text(INDEX_COMMIT_ALL.replace("commit-all", "ignore-all"))
+        index = with_section(INDEX.replace("commit-all", "ignore-all"), "worklog:\n  gate: on")
+        (self.repo / ".groove" / "index.md").write_text(index)
         self.commit_all()
         self.assertNotIn("commit locally", self.gate({"transcript_path": self.tx}))
 
@@ -178,22 +156,21 @@ class WorklogGate(unittest.TestCase):
         self.assertIsNone(self.gate({"transcript_path": transcript(tool_calls=2)}))
 
     def test_graph_step_when_graph_is_on(self):
-        (self.repo / ".groove" / "index.md").write_text(INDEX_COMMIT_ALL.replace("---\n", "---\ngraph:\n  path: graph/\n", 1))
-        self.commit_all()
-        self.assertIn("graph-node", self.gate({"transcript_path": self.tx}))
+        self.set_gate("on", "graph:\n  path: graph/")
+        self.assertIn("/groove:graph-node", self.gate({"transcript_path": self.tx}))
 
 
-class ShellSyntax(unittest.TestCase):
-    def test_templates_parse(self):
-        for name in ["daily-end-reminder", "git-activity-buffer", "block-managed-paths", "version-check",
-                     "session-capture", "worklog-gate"]:
-            with self.subTest(hook=name):
-                p = Path(tempfile.mkdtemp()) / f"{name}.sh"
-                p.write_text(hook_template(name))
-                self.assertEqual(subprocess.run(["bash", "-n", str(p)]).returncode, 0)
-                if shutil.which("shellcheck"):
-                    r = subprocess.run(["shellcheck", "-S", "error", str(p)], capture_output=True, text=True)
-                    self.assertEqual(r.returncode, 0, r.stdout)
+class Syntax(unittest.TestCase):
+    def test_hook_files_parse(self):
+        for f in HOOK_FILES + sorted((ROOT / "migrations" / "scripts").glob("*.py")):
+            with self.subTest(file=f.name):
+                if f.suffix == ".py":
+                    py_compile.compile(str(f), cfile=os.path.join(tempfile.mkdtemp(), "x.pyc"), doraise=True)
+                else:
+                    self.assertEqual(subprocess.run(["bash", "-n", str(f)]).returncode, 0)
+                    if shutil.which("shellcheck"):
+                        r = subprocess.run(["shellcheck", "-S", "error", str(f)], capture_output=True, text=True)
+                        self.assertEqual(r.returncode, 0, r.stdout)
 
 
 if __name__ == "__main__":

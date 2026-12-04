@@ -1,5 +1,5 @@
-Do not edit `.agents/skills/groove-*` — managed by groove update; to modify, propose PRs to andreadellacorte/groove; to update, run `/groove-admin-update`.
+groove is a Claude Code plugin. Its source is this repo: `skills/`, `hooks/`, `instructions/` and `migrations/` at the root, with `.claude-plugin/plugin.json` (the version) and `.claude-plugin/marketplace.json`.
 
-Do not edit `skills-lock.json` — it is managed exclusively by `npx skills add` and `groove update`.
+Run `tests/run.sh` before opening a PR; CI runs it on Ubuntu and macOS. See CONTRIBUTING.md for releases and migrations.
 
-`.groove/` is the user zone — config, hooks, memory, and learned insights are safe to edit. Don't change its structure (that's done by groove).
+In a repo that uses groove, `.groove/` is the user zone: config, memory, tasks and learned insights are safe to edit. Its structure changes only through migrations.

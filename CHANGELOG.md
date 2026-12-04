@@ -6,6 +6,55 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+groove 1.0 is a Claude Code plugin.
+
+**Upgrading from 0.x: don't run the old update skill.** Install the plugin in the repo (`claude plugin marketplace add andreadellacorte/groove`, then `claude plugin install groove@groove --scope project`), restart Claude Code, and run `/groove:admin-update`. Restart once more after it finishes.
+
+### ⚠️ Breaking Changes
+
+- **Installed as a plugin, not copied into the repo.** `claude plugin marketplace add andreadellacorte/groove`, then `claude plugin install groove@groove --scope project` in each repo, then `/groove:admin-install`. Skills and hooks come from the plugin and update through Claude Code (the marketplace entry turns on auto-update). Nothing goes into `.agents/skills/`, `.claude/skills/` or `.groove/hooks/claude/` any more.
+- **Commands are `/groove:<name>`.** Plugin skills always carry the plugin's prefix, so the `groove-` and `utilities-` parts are gone: `/groove-daily-start` is `/groove:daily-start`, `/groove-utilities-task-create` is `/groove:task-create`, `/groove-admin-update` is `/groove:admin-update`. Or just say what you want; Claude picks the skill.
+- **Removed:**
+  - `/groove` (the router): Claude already routes plain requests by each skill's description.
+  - `/groove-admin-claude-hooks`: the plugin ships its hooks.
+  - `/groove-utilities-check` and the version-check hook: Claude Code updates the plugin, and session start says when a repo is behind.
+  - `block-managed-paths`: there are no groove files in the repo to protect.
+  - The companion skills (find-skills, agent-browser, pdf-to-markdown) are no longer installed or shipped; repos keep the copies they have.
+- **The worklog gate is a setting:** `worklog.gate: off | on | strict` in `.groove/index.md` (off by default) replaces editing `STRICT=1` in a copied script. A plugin's hooks can't be switched off one by one.
+- **Upgrading from 0.x:** don't run the old update skill. Install the plugin, restart Claude Code, run `/groove:admin-update`. Its one migration (`0.1.0 → 1.0.0`, replacing every 0.x migration) runs `migrations/scripts/to-1.0.0.py`, which removes:
+  - copied skills and their links, including any 1.0 skills an old update pulled in (it uses `skills-lock.json` and keeps the companions)
+  - hook scripts and their `.claude/settings.json` entries
+  - Cursor leftovers
+
+  It also keeps your gate mode as `worklog.gate`, renames `tasks.backend`, creates missing memory folders and turns the plugin on in project settings.
+
+### ✨ New
+
+- **Session context rebuilt** (`hooks/session-start.py`, also `/groove:prime`):
+  - groove's rules from `instructions/`, kept under 3,000 characters by a test
+  - a few status lines: repo behind the plugin, today's log, an unsaved capture, task counts, the graph
+  - `.groove/IDENTITY.md`, skipped when `CLAUDE.md` already imports it with `@.groove/IDENTITY.md`
+
+  It makes no network calls, each part fails on its own, and it's silent outside groove repos. In a real repo groove's own text went from about 4,500 to about 1,400 characters.
+- **`/groove:admin-doctor` checks for the plugin:** versions, 0.x leftovers, missing config keys, beans on Claude Code's PATH, project settings, the gate, the graph, and how AGENTS.md and the identity file load.
+- **`/groove:work-doc` follows the repo.** It writes into the repo's own docs when the repo keeps them, and falls back to `.groove/memory/docs/`.
+
+### 🐞 Fixes
+
+- **One missing config key no longer wipes out all of groove's context.** The old prime script stopped at the first failed lookup (for example a missing `git.tasks`) and printed nothing.
+- **When beans isn't on Claude Code's PATH, session start says so** instead of silently skipping the tasks section.
+- **No more GitHub API call (with a 5-second timeout) on every start, `/clear` and compaction.**
+- **The command list no longer goes into every session;** Claude Code lists the skills itself.
+
+### 🔧 Changes
+
+- **Hooks are real files** under `hooks/` (bash and Python 3.9, standard library), tested directly. Each one exits silently without `.groove/index.md`.
+- **The version lives only in `.claude-plugin/plugin.json`.** `scripts/release.sh` reads and bumps it there, and accepts a version already bumped in the PR.
+- **CI:**
+  - a Python 3.9 job, since stock macOS python3 is 3.9
+  - `claude plugin validate .`
+  - tests for the migration against a real 0.23.1 layout, for every `/groove:<name>` resolving to a skill, and for session context surviving each missing config key
+
 ## [0.23.1] - 2026-12-04
 
 ### 🐞 Fixes
