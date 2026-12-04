@@ -16,7 +16,8 @@ metadata:
 ## Acceptance Criteria
 
 - File exists at `.groove/memory/daily/YYYY-MM-DD.md` after command completes
-- "Done today" section contains granular multi-level bullets sourced from completed tasks and git diff
+- "Done today" section contains granular multi-level bullets: a summary of the `## Work log` entries when the file has them, cross-checked against completed tasks and git; otherwise sourced from completed tasks and git diff
+- Existing `## Work log` entries are left as they are
 - Git section summarises commits and changed files for the day
 - Tasks section shows task summary by status
 - Learnings section is populated (not blank)
@@ -27,7 +28,8 @@ metadata:
 
 - Memory path is always `.groove/memory/`
 - Write at daily end only — never called at daily start. File may already exist from daily start; append closeout sections rather than overwriting.
-- "Done today" must be sourced from: completed tasks (date-matched) and `git diff` output — not from incomplete work
+- "Done today" must be sourced from: the `## Work log` entries written during the day (when present), completed tasks (date-matched) and `git diff` output — not from incomplete work. The Work log is the primary source: summarise it rather than rebuilding the day from git, and use git and tasks to catch anything it missed
+- **Work log**: entries under `## Work log` are written as work happens (one `### <thread>` entry per thread of work: what was done and for whom, artefacts, decisions, what is open). Never rewrite or delete them; append the closeout sections after them
 - **Pending capture**: if `.groove/.cache/pending-capture.md` exists (staged by the `session-capture` Stop hook), use it to pre-fill the "Done today" and "Git" sections — its commits/working-changes are the raw material, so the user reviews and edits a draft rather than starting blank. After the daily log is written successfully, delete `.groove/.cache/pending-capture.md`.
 - If a completed task has no resolution in its body, ask user for a summary before writing the bullet
 - Use template at `skills/groove-utilities-memory-log-daily/templates/daily.md` for file structure
