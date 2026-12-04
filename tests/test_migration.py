@@ -116,6 +116,12 @@ class ProjectSettings(unittest.TestCase):
         self.assertIn("⚠ left .claude/settings.json alone", report)
         self.assertEqual(self.settings_path(repo).read_text(), broken)
 
+    def test_an_empty_settings_file_is_filled_in(self):
+        repo = legacy_repo()
+        self.settings_path(repo).write_text("\n")
+        self.assertNotIn("⚠", migrate(repo))
+        self.assertEqual(json.loads(self.settings_path(repo).read_text()), PLUGIN_ON)
+
     def test_settings_without_groove_entries_are_not_rewritten(self):
         repo = legacy_repo()
         mine = json.dumps(dict(PLUGIN_ON, hooks={}), indent=4)

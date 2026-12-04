@@ -93,7 +93,8 @@ gate = None
 gate_script = p(".groove", "hooks", "claude", "worklog-gate.sh")
 settings_path = p(".claude", "settings.json")
 settings = load_json(settings_path)
-settings_unreadable = os.path.exists(settings_path) and not isinstance(settings, dict)
+settings_unreadable = (os.path.exists(settings_path) and not isinstance(settings, dict)
+                       and open(settings_path).read().strip() != "")
 settings_as_read = json.dumps(settings, sort_keys=True) if isinstance(settings, dict) else None
 if os.path.exists(gate_script):
     gate = "strict" if re.search(r"^STRICT=1", open(gate_script).read(), re.M) else "on"
