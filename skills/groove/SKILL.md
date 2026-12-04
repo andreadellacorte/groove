@@ -79,6 +79,13 @@ Invoke a skill the same way the rest of groove does — by running `/groove-<ski
 | `/groove-utilities-memory-retrospective` | Analyse ratings/mistakes/learnings | retrospective, reflect, trends, patterns |
 | `/groove-utilities-memory-graduate` | Promote a lesson to AGENTS.md | graduate, make permanent, promote lesson |
 
+**Utilities — Graph** (optional)
+| Skill | Purpose | Triggers |
+|---|---|---|
+| `/groove-utilities-graph-install` | Turn on the relationship graph | graph install, enable graph, knowledge graph |
+| `/groove-utilities-graph-node` | Add or update a graph node | add person, new team, graph node, who owns |
+| `/groove-utilities-graph-render` | Draw the graph as Mermaid | graph diagram, org chart, render graph |
+
 **Utilities — Session**
 | Skill | Purpose | Triggers |
 |---|---|---|

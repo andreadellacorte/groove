@@ -76,6 +76,14 @@ Then bootstrap your backends:
 | `/groove-utilities-memory-retrospective [week\|month\|all]` | Analyse ratings, mistakes, and learnings |
 | `/groove-utilities-memory-graduate [topic]` | Promote a stable lesson to AGENTS.md permanently |
 
+**Utilities — Graph** (optional)
+
+| Skill | Purpose |
+|---|---|
+| `/groove-utilities-graph-install [path]` | Turn on the relationship graph (people, teams, products, resources) |
+| `/groove-utilities-graph-node` | Add or update a node and its edges |
+| `/groove-utilities-graph-render [id\|type:\|tag:]` | Draw part of the graph as Mermaid |
+
 **Utilities — Session**
 
 | Skill | Purpose |

@@ -84,6 +84,11 @@ platform symlinks
     - Each missing entry: `✗ .claude/settings.json missing groove hook <name> — run: /groove-admin-claude-hooks`
   - If absent: `ℹ .claude/settings.json not present — run /groove-admin-claude-hooks to install native hooks (optional)`
   - All present: `✓ Claude Code native hooks (daily-end-reminder, git-activity-buffer, block-managed-paths, context-reprime, version-check, session-capture)`
+- Graph check (after hooks):
+  - If `graph.path` is set in `.groove/index.md`: check that the folder and its `README.md` exist
+    - Missing: `✗ graph.path is <path> but the folder is missing — run: /groove-utilities-graph-install <path>`
+    - Present: `✓ graph at <path> (<N> nodes)`
+  - If not set: skip silently (the graph is optional)
 - AGENTS.md reach check (after hooks):
   - If `AGENTS.md` exists and a `CLAUDE.md` exists at the repo root or in `.claude/`: Claude Code loads AGENTS.md only when there is no CLAUDE.md, so check that a CLAUDE.md contains a line `@AGENTS.md`
     - If none does: `✗ CLAUDE.md doesn't import AGENTS.md, so Claude Code never loads groove's AGENTS.md sections or graduated lessons — add a line @AGENTS.md to CLAUDE.md`
