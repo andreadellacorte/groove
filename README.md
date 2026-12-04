@@ -200,7 +200,7 @@ Shell hooks wired into Claude Code's `.claude/settings.json` — run outside the
 | `context-reprime` | `SessionStart` | Outputs re-prime instruction after startup/compaction — ensures `/groove-utilities-prime` runs reliably |
 | `daily-end-reminder` | `Stop` | Reminds about `/groove-daily-end` during work hours (16–21h) |
 | `git-activity-buffer` | `PostToolUse/Bash` | Buffers git commit messages for automatic memory logging |
-| `block-managed-paths` | `PreToolUse/Write+Edit` | Blocks edits to managed groove skill paths deterministically |
+| `block-managed-paths` | `PreToolUse/Write+Edit+Bash` | Blocks writes to `.agents/skills/groove*` and `.claude/skills/groove*`; for Bash, a string match on redirects and `sed -i`/`perl -i` (`cp`, `mv` and Python writes still get through) |
 | `version-check` | `PostToolUse` | Checks for a newer groove version at most once per hour |
 | `session-capture` | `Stop` | Stages a capture draft from git activity (commits, diff, buffered commits) to `.groove/.cache/pending-capture.md` for next-session review; surfaced by prime and consumed by `/groove-work-compound` and `/groove-utilities-memory-log-daily` |
 
