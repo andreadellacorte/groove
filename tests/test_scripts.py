@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 
-from helpers import INDEX, SKILLS, git, make_repo, run_hook, with_section
+from helpers import INDEX, ROOT, SKILLS, git, make_repo, run_hook, with_section
 
 INSTALL = SKILLS / "admin-install" / "scripts" / "install.py"
 DOCTOR = SKILLS / "admin-doctor" / "scripts" / "doctor.py"
@@ -134,6 +134,20 @@ class SessionList(unittest.TestCase):
         self.assertIn("⚠ GRV-0048 is In Progress with a worktree but no workspace", out)
         self.assertNotIn("scratch", out)
         self.assertIn("over herdr.max_active (1)", out)
+
+    def test_real_herdr_output(self):
+        """herdr 0.9.5's own JSON (tests/fixtures/herdr-0.9.5): lists under "result", the state in agent_status."""
+        fixtures = ROOT / "tests" / "fixtures" / "herdr-0.9.5"
+        ws = json.loads((fixtures / "workspace-list.json").read_text())
+        ag = json.loads((fixtures / "agent-list.json").read_text())
+        labels = {"w1": "GRV-0042", "w2": "GRV-0051"}
+        for w in ws["result"]["workspaces"]:
+            w["label"] = labels[w["workspace_id"]]
+        out = self.listing(ws, ag).stdout
+        self.assertIn("Sessions (2 of 1 open)", out)
+        self.assertRegex(out, r"GRV-0042\s+ship\s+idle\s+Add the retry guard", "the agent in w1 is idle")
+        self.assertRegex(out, r"GRV-0051\s+scout\s+no agent", "w2 has panes but no agent")
+        self.assertNotIn("GRV-0042 is In Progress with a worktree but no workspace", out)
 
     def test_bad_json(self):
         (self.repo / "ws.json").write_text("not json")

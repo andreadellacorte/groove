@@ -4,7 +4,7 @@
 The skill runs herdr (the installed binary is the authority on its syntax) and hands its JSON over:
     session_list.py --workspaces ws.json --agents agents.json      (a path, or - for stdin)
 herdr's field names aren't pinned, so each record is read through the common spellings
-(label/name/title, id/workspace_id, state/status, workspace/workspace_id/workspaceId).
+(label/name/title, id/workspace_id, agent_status/state/status, workspace/workspace_id/workspaceId).
 
 Prints the table from skills/session-list/SKILL.md. Exit 0, or 2 when the JSON can't be read.
 """
@@ -20,8 +20,11 @@ from groove import config, get, is_done, project_root, read, tasks  # noqa: E402
 
 
 def records(raw, *keys):
-    """herdr's JSON as a list of dicts: a bare list, or the first list under one of `keys` / any key."""
+    """herdr's JSON as a list of dicts: a bare list, or the first list under one of `keys` / any key. herdr 0.9
+    wraps its answer: {"id": ..., "result": {"workspaces": [...]}}, so look inside "result" first."""
     data = json.loads(raw) if raw.strip() else []
+    if isinstance(data, dict) and isinstance(data.get("result"), dict):
+        data = data["result"]
     if isinstance(data, dict):
         for k in keys + tuple(data):
             if isinstance(data.get(k), list):
@@ -66,7 +69,7 @@ def main():
             continue  # not a task workspace
         ws_id = field(ws, "id", "workspace_id", "workspaceId")
         agent = next((ag for ag in agents if ws_id and field(ag, "workspace", "workspace_id", "workspaceId") == ws_id), {})
-        sessions.append((m.group(1), field(agent, "state", "status", default="no agent")))
+        sessions.append((m.group(1), field(agent, "agent_status", "state", "status", default="no agent")))
 
     limit = get(cfg, "herdr.max_active", "3")
     print("Sessions ({} of {} open)".format(len(sessions), limit))
