@@ -11,6 +11,7 @@ groove/
 │   └── marketplace.json   ← the marketplace, listing the plugin with "source": "./"
 ├── skills/<name>/SKILL.md ← one folder per command: skills/daily-start is /groove:daily-start
 ├── hooks/                 ← hooks.json plus the hook scripts it runs
+├── lib/groove.py          ← config and task-file readers the hooks and skill scripts share
 ├── instructions/          ← groove's rules, added to every session by hooks/session-start.py
 ├── migrations/            ← index.md, one doc per version step, scripts/ they run
 ├── tests/                 ← tests/run.sh and the suites it runs
@@ -24,7 +25,7 @@ To try a change in Claude Code without installing it, start a session in any tes
 ## Skills
 
 - The folder name is the command: `skills/task-create/` is `/groove:task-create`. Don't prefix folders with `groove-`; the plugin adds `groove:`.
-- Refer to files a skill ships with through `${CLAUDE_SKILL_DIR}` (the skill's own folder) or `${CLAUDE_PLUGIN_ROOT}` (the plugin root, for files another skill owns). Never through `.agents/skills/` or a bare `skills/` path. Allow a bundled script in `allowed-tools`, e.g. `Bash("${CLAUDE_SKILL_DIR}/scripts/stats.sh" *)`, so it runs without a prompt.
+- Refer to files a skill ships with through `${CLAUDE_SKILL_DIR}` (the skill's own folder) or `${CLAUDE_PLUGIN_ROOT}` (the plugin root, for files another skill owns). Never through `.agents/skills/` or a bare `skills/` path. Allow a bundled script in `allowed-tools`, e.g. `Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/stats.py" *)`, so it runs without a prompt.
 - A skill that only reads files and summarises them can run as a forked subagent: `context: fork`, `agent: general-purpose`, a `model:`, and `background: false` so callers get the result. A fork can't ask the user anything, so drop AskUserQuestion. Skills that talk with the user or need the session's history stay inline.
 - Purely mechanical work (read a key, run a command, write a line) can go in a `scripts/` file the skill runs first, with the SKILL.md steps as the fallback.
 
@@ -36,6 +37,11 @@ To try a change in Claude Code without installing it, start a session in any tes
 - A plugin's hooks can't be switched off one by one, so anything optional reads its own setting from `.groove/index.md` (like `worklog.gate`).
 - `hooks/session-start.py` builds the session context from `instructions/*.md`, a few status lines and `.groove/IDENTITY.md`. Keep `instructions/` short: a test fails when groove's own text passes 3,000 characters. Put detail in skills, which load only when used. The script makes no network calls.
 
+## Skill scripts
+
+- When a step only counts, joins, checks or merges data, put it in a script under `skills/<name>/scripts/` and let the skill keep the judgement. Scripts give the same answer every run, cost no tokens and can be tested.
+- Write them in Python 3.9, standard library only, and read config and tasks through `lib/groove.py` (`config()`, `get()`, `tasks()`, `memory_tree()`) rather than parsing files again. Find it from `CLAUDE_PLUGIN_ROOT`, falling back to the script's own path.
+
 ## Tests
 
 Run `tests/run.sh` before opening a PR. It needs bash, git and python3 (standard library). CI (`.github/workflows/ci.yml`) runs it on Ubuntu and macOS, again on Python 3.9, and runs `claude plugin validate .`.
@@ -44,6 +50,7 @@ Run `tests/run.sh` before opening a PR. It needs bash, git and python3 (standard
 - **Hooks** (`tests/test_hooks.py`): each hook file runs against fixture repos the way Claude Code calls it; every hook is silent outside groove repos; the worklog gate in its modes.
 - **Session context** (`tests/test_prime.py`): JSON and text output, survival when any config key is missing, the keep-track rule only when the gate is on, the identity file loaded once, the 0.x notice, task counts read from the Backlog.md files, the notice for a removed task store, the size budget, no network.
 - **Migration** (`tests/test_migration.py`): the 0.x → 1.0 script against a real 0.23.1 layout, and the 1.x → 2.0 script against a beans store covering every status, priority and type, the Groove Memory tree, blocking, order, archived beans and body sections; both include the second run doing nothing.
+- **Lib and scripts** (`tests/test_lib.py`): the frontmatter, config and task readers, the Groove Memory tree, the stats dashboard, 3.9 syntax for every script.
 - **Task store** (`tests/test_skills.py`): no shipped skill, hook or instruction uses beans, Linear or `gh` (the groovebook skills excepted).
 - **Shell**: `bash -n` on every script, plus `shellcheck -S error` when shellcheck is installed.
 

@@ -17,39 +17,8 @@ from datetime import date
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-
-
-def read(path, default=""):
-    try:
-        with open(path) as f:
-            return f.read()
-    except Exception:
-        return default
-
-
-def section_key(cfg, section, key, default=""):
-    m = re.search(r"^" + section + r":[ \t]*\n((?:[ \t]+.*\n?)*)", cfg, re.M)
-    v = re.search(r"^[ \t]+" + key + r":[ \t]*(\S+)", m.group(1), re.M) if m else None
-    return v.group(1) if v else default
-
-
-def top_key(cfg, key, default=""):
-    v = re.search(r"^" + key + r":[ \t]*(\S+)", cfg, re.M)
-    return v.group(1).strip("\"'") if v else default
-
-
-def version_tuple(v):
-    try:
-        return tuple(int(x) for x in v.split(".")[:3])
-    except Exception:
-        return (0, 0, 0)
-
-
-def plugin_version():
-    try:
-        return json.loads(read(os.path.join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"))).get("version", "")
-    except Exception:
-        return ""
+sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
+from groove import config, get, plugin_version, read, tasks as task_files, version_tuple  # noqa: E402
 
 
 def rules(cfg):
@@ -59,11 +28,11 @@ def rules(cfg):
             continue
         text = read(os.path.join(PLUGIN_ROOT, "instructions", name)).strip().replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN_ROOT)
         if name.endswith("keep-track.md"):
-            gate = section_key(cfg, "worklog", "gate", "off")
+            gate = get(cfg, "worklog.gate", "off")
             if gate not in ("on", "strict"):
                 continue
             mode = "strict: any uncommitted file in the repo counts" if gate == "strict" else "only uncommitted groove files count"
-            graph = section_key(cfg, "graph", "path")
+            graph = get(cfg, "graph.path")
             graph_line = ("\n- When a new person, team, product or resource comes up, add or update its node in {} with `/groove:graph-node`.".format(graph)
                           if graph else "")
             text = text.replace("{mode}", mode).replace("{graph}", graph_line)
@@ -91,7 +60,7 @@ def status_lines(cfg):
             pass
 
     def version():
-        installed, repo = plugin_version(), top_key(cfg, "groove-version", "0.0.0")
+        installed, repo = plugin_version(), get(cfg, "groove-version", "0.0.0")
         if legacy_setup() or version_tuple(repo) < (1, 0, 0):
             return "This repo still has the groove 0.x setup. Run `/groove:admin-update` to move it to the plugin."
         if installed and version_tuple(repo) < version_tuple(installed):
@@ -119,18 +88,14 @@ def status_lines(cfg):
         if not os.path.exists(os.path.join(ROOT, "backlog.config.yml")):
             return "Tasks: not set up yet (`/groove:admin-install`)."
         # Read Backlog.md's task files directly: fast, and no CLI needed.
-        folder = os.path.join(ROOT, ".groove", "tasks", "tasks")
         counts = {}
-        for name in os.listdir(folder) if os.path.isdir(folder) else []:
-            if name.endswith(".md"):
-                m = re.search(r"^status:[ \t]*['\"]?([^'\"\n]+)", read(os.path.join(folder, name))[:2000], re.M)
-                status = m.group(1).strip() if m else "?"
-                counts[status] = counts.get(status, 0) + 1
+        for t in task_files(ROOT):
+            counts[t.get("status", "?")] = counts.get(t.get("status", "?"), 0) + 1
         parts = ["{} {}".format(counts[s], s) for s in ("In Progress", "To Do") if counts.get(s)]
         return "Tasks: " + (", ".join(parts) if parts else "none open") + " (`/groove:task-list` for details)."
 
     def graph():
-        path = section_key(cfg, "graph", "path")
+        path = get(cfg, "graph.path")
         if not path:
             return ""
         full = os.path.join(ROOT, path)
@@ -154,9 +119,9 @@ def identity():
 
 
 def build():
-    cfg = read(os.path.join(ROOT, ".groove", "index.md"))
-    if not cfg:
+    if not read(os.path.join(ROOT, ".groove", "index.md")):
         return ""
+    cfg = config(ROOT)
     parts = ["<!-- groove {} -->".format(plugin_version())]
     for fn in (lambda: rules(cfg), lambda: status_lines(cfg), identity):
         try:

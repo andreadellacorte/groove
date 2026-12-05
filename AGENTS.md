@@ -1,4 +1,4 @@
-groove is a Claude Code plugin. Its source is this repo: `skills/`, `hooks/`, `instructions/` and `migrations/` at the root, with `.claude-plugin/plugin.json` (the version) and `.claude-plugin/marketplace.json`.
+groove is a Claude Code plugin. Its source is this repo: `skills/`, `hooks/`, `lib/`, `instructions/` and `migrations/` at the root, with `.claude-plugin/plugin.json` (the version) and `.claude-plugin/marketplace.json`.
 
 Run `tests/run.sh` before opening a PR; CI runs it on Ubuntu and macOS. See CONTRIBUTING.md for releases and migrations.
 

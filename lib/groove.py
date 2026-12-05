@@ -1,0 +1,183 @@
+"""Shared readers for groove's hooks and skill scripts: the repo config and the Backlog.md task files.
+
+Standard library only, Python 3.9 compatible, no network. Readers never raise on a missing or malformed file:
+they return empty values, so a hook can't break a session.
+
+Import it from a hook or script with:
+    sys.path.insert(0, os.path.join(<plugin root>, "lib")); import groove
+"""
+import json
+import os
+import re
+import subprocess
+
+PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Keys groove 1.x had and 2.0 dropped; admin-doctor flags them, the 1.x → 2.0 migration removes them.
+DROPPED_KEYS = ["tasks.storage", "tasks.backend", "tasks.list_limit", "tasks.analyse_limit", "memory.review_days",
+                "git.memory", "git.tasks", "git.hooks", "herdr.worktree_root"]
+
+
+def read(path, default=""):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except Exception:
+        return default
+
+
+def project_root(start=None):
+    """The repo groove works in: $CLAUDE_PROJECT_DIR, else the git top level, else the current folder."""
+    if os.environ.get("CLAUDE_PROJECT_DIR"):
+        return os.environ["CLAUDE_PROJECT_DIR"]
+    start = start or os.getcwd()
+    try:
+        r = subprocess.run(["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    except Exception:
+        pass
+    return start
+
+
+def plugin_version():
+    try:
+        return json.loads(read(os.path.join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"))).get("version", "")
+    except Exception:
+        return ""
+
+
+def version_tuple(v):
+    try:
+        return tuple(int(x) for x in str(v).split(".")[:3])
+    except Exception:
+        return (0, 0, 0)
+
+
+# ---- a small YAML subset: what groove's index.md and Backlog.md's frontmatter use -------------------
+
+def _scalar(v):
+    v = v.split(" #")[0].strip() if not v.strip().startswith(("'", '"')) else v.strip()
+    if len(v) >= 2 and v[0] == v[-1] == "'":
+        return v[1:-1].replace("''", "'")
+    if len(v) >= 2 and v[0] == v[-1] == '"':
+        return v[1:-1]
+    if v.startswith("[") and v.endswith("]"):
+        return [_scalar(x) for x in v[1:-1].split(",") if x.strip()]
+    return v
+
+
+def frontmatter(text):
+    """Top-level keys of a `---` block, one level of nesting (`section:` then indented `key: value`), and
+    block lists (`- item`). Values are strings or lists of strings."""
+    m = re.match(r"﻿?---[ \t]*\n(.*?)\n---[ \t]*(\n|$)", text, re.S)
+    if not m:
+        return {}
+    out, section, last = {}, None, None   # last: (dict, key) the next "- item" belongs to
+    for line in m.group(1).splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        item = re.match(r"^[ \t]*-[ \t]+(.*)$", line)
+        if item and last:
+            d, k = last
+            if not isinstance(d.get(k), list):
+                d[k] = []
+            d[k].append(_scalar(item.group(1)))
+            continue
+        kv = re.match(r"^([ \t]*)([\w-]+):[ \t]*(.*)$", line)
+        if not kv:
+            continue
+        indent, key, value = kv.groups()
+        if indent and section is not None:
+            out[section][key] = _scalar(value) if value.strip() else ""
+            last = (out[section], key)
+        elif not value.strip():
+            out[key], section, last = {}, key, (out, key)
+        else:
+            out[key], section, last = _scalar(value), None, (out, key)
+    return out
+
+
+# ---- config -----------------------------------------------------------------------------------------
+
+def config(root=None):
+    """.groove/index.md frontmatter as a dict; {} when the repo has no groove."""
+    return frontmatter(read(os.path.join(root or project_root(), ".groove", "index.md")))
+
+
+def get(cfg, dotted, default=""):
+    """get(cfg, "worklog.gate", "off")"""
+    node = cfg
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return default
+        node = node[part]
+    return node if node not in ("", None, {}) else default
+
+
+def dropped_keys(cfg):
+    return [k for k in DROPPED_KEYS if get(cfg, k, None) is not None]
+
+
+# ---- tasks ------------------------------------------------------------------------------------------
+
+SECTION = re.compile(r"<!-- SECTION:(\w+):BEGIN -->\n?(.*?)\n?<!-- SECTION:\1:END -->", re.S)
+AC = re.compile(r"<!-- AC:BEGIN -->\n?(.*?)\n?<!-- AC:END -->", re.S)
+
+
+def task(path, archived=False):
+    """One Backlog.md task file as a dict: its frontmatter, plus `path`, `archived`, `description`,
+    `notes`, `final_summary` and `acceptance` ([(checked, text)])."""
+    text = read(path)
+    t = frontmatter(text)
+    if not t:
+        return None
+    for key in ("labels", "dependencies", "assignee"):
+        v = t.get(key, [])
+        t[key] = v if isinstance(v, list) else ([v] if v else [])
+    sections = {k.lower(): v.strip() for k, v in SECTION.findall(text)}
+    t["description"] = sections.get("description", "")
+    t["notes"] = sections.get("notes", "")
+    t["final_summary"] = sections.get("final_summary", "")
+    ac = AC.search(text)
+    t["acceptance"] = [(m.group(1) != " ", m.group(2).strip())
+                       for m in re.finditer(r"^- \[( |x|X)\] (?:#\d+ )?(.*)$", ac.group(1) if ac else "", re.M)]
+    t["path"], t["archived"] = path, archived
+    return t
+
+
+def tasks(root=None, archived=False):
+    """Every task on the board (and in the archive with archived=True), in file-name order."""
+    base = os.path.join(root or project_root(), ".groove", "tasks")
+    folders = [(os.path.join(base, "tasks"), False)] + ([(os.path.join(base, "archive", "tasks"), True)] if archived else [])
+    out = []
+    for folder, is_archived in folders:
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            if name.endswith(".md"):
+                t = task(os.path.join(folder, name), is_archived)
+                if t and t.get("id"):
+                    out.append(t)
+    return out
+
+
+def is_done(t):
+    return str(t.get("status", "")).lower() == "done"
+
+
+def memory_tree(all_tasks):
+    """IDs (lowercase) of the Groove Memory containers and of the tasks under its Promises and Mistakes epics:
+    {"containers": set, "promises": set, "mistakes": set}."""
+    by_id = {str(t["id"]).lower(): t for t in all_tasks}
+    containers, groups = set(), {"promises": set(), "mistakes": set()}
+    epics = {}
+    for tid, t in by_id.items():
+        if t.get("type") == "milestone" and t.get("title") == "Groove Memory":
+            containers.add(tid)
+        if t.get("type") == "epic" and t.get("title") in ("Promises", "Mistakes"):
+            containers.add(tid)
+            epics[tid] = t["title"].lower()
+    for tid, t in by_id.items():
+        parent = str(t.get("parent_task_id", "")).lower()
+        if parent in epics:
+            groups[epics[parent]].add(tid)
+    return {"containers": containers, **groups}

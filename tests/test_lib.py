@@ -1,0 +1,117 @@
+"""lib/groove.py, the readers the hooks and skill scripts share, and the scripts built on it."""
+import os
+import sys
+import unittest
+from datetime import date
+
+from helpers import ROOT, SKILLS, make_repo, run_hook, with_section, INDEX
+
+sys.path.insert(0, str(ROOT / "lib"))
+import groove  # noqa: E402
+
+STATS = SKILLS / "memory-retrospective" / "scripts" / "stats.py"
+
+
+def write_task(repo, tid, fm, body="", archived=False):
+    folder = repo / ".groove" / "tasks" / ("archive/tasks" if archived else "tasks")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "{} - x.md".format(tid.lower())).write_text("---\nid: {}\n{}---\n{}".format(tid, fm, body))
+
+
+class Frontmatter(unittest.TestCase):
+    def test_sections_lists_quotes_and_comments(self):
+        fm = groove.frontmatter(
+            "---\ngroove-version: 2.1.0\nworklog:\n  gate: strict   # noisy in code repos\n"
+            "labels:\n  - draft\n  - 'it''s'\ndependencies: [GRV-1, GRV-2]\ntitle: \"Say \\\"hi\\\"\"\n"
+            "graph:\n---\nbody\n")
+        self.assertEqual(fm["worklog"], {"gate": "strict"})
+        self.assertEqual(fm["labels"], ["draft", "it's"])
+        self.assertEqual(fm["dependencies"], ["GRV-1", "GRV-2"])
+        self.assertEqual(fm["graph"], {})
+
+    def test_no_frontmatter(self):
+        self.assertEqual(groove.frontmatter("# just a heading\n"), {})
+
+
+class Config(unittest.TestCase):
+    def test_get_and_defaults(self):
+        repo = make_repo(with_section(INDEX, "worklog:\n  gate: on"))
+        cfg = groove.config(str(repo))
+        self.assertEqual(groove.get(cfg, "worklog.gate", "off"), "on")
+        self.assertEqual(groove.get(cfg, "graph.path", "none"), "none")
+        self.assertEqual(groove.get(cfg, "groove-version"), "2.0.0")
+
+    def test_missing_index(self):
+        self.assertEqual(groove.config(str(make_repo(index_md=None))), {})
+
+    def test_dropped_keys(self):
+        cfg = groove.frontmatter("---\ntasks:\n  list_limit: 15\ngit:\n  memory: commit-all\nherdr:\n  enabled: on\n---\n")
+        self.assertEqual(groove.dropped_keys(cfg), ["tasks.list_limit", "git.memory"])
+
+
+class Tasks(unittest.TestCase):
+    def setUp(self):
+        self.repo = make_repo()
+        write_task(self.repo, "GRV-0001", "title: 'Groove Memory'\nstatus: To Do\ntype: milestone\n")
+        write_task(self.repo, "GRV-0002", "title: 'Mistakes'\nstatus: To Do\ntype: epic\nparent_task_id: GRV-0001\n")
+        write_task(self.repo, "GRV-0003", "title: 'Promises'\nstatus: To Do\ntype: epic\nparent_task_id: GRV-0001\n")
+        write_task(self.repo, "GRV-0004", "title: 'Pushed to main'\nstatus: Done\nparent_task_id: grv-0002\n",
+                   "## Final Summary\n\n<!-- SECTION:FINAL_SUMMARY:BEGIN -->\nAdded a guard.\n<!-- SECTION:FINAL_SUMMARY:END -->\n")
+        write_task(self.repo, "GRV-0005", "title: 'Come back to retries'\nstatus: To Do\nparent_task_id: GRV-0003\n")
+        write_task(self.repo, "GRV-0006", "title: 'Ship it'\nstatus: In Progress\nlabels: [draft]\nkind: ship\n",
+                   "<!-- AC:BEGIN -->\n- [x] #1 tests pass\n- [ ] #2 documented\n<!-- AC:END -->\n")
+        write_task(self.repo, "GRV-0007", "title: 'Old'\nstatus: Done\n", archived=True)
+
+    def test_board_and_archive(self):
+        self.assertEqual(len(groove.tasks(str(self.repo))), 6)
+        everything = groove.tasks(str(self.repo), archived=True)
+        self.assertEqual([t["id"] for t in everything if t["archived"]], ["GRV-0007"])
+
+    def test_fields_and_sections(self):
+        t = {t["id"]: t for t in groove.tasks(str(self.repo))}
+        self.assertEqual(t["GRV-0004"]["final_summary"], "Added a guard.")
+        self.assertEqual(t["GRV-0006"]["labels"], ["draft"])
+        self.assertEqual(t["GRV-0006"]["kind"], "ship")
+        self.assertEqual(t["GRV-0006"]["acceptance"], [(True, "tests pass"), (False, "documented")])
+        self.assertEqual(t["GRV-0005"]["dependencies"], [])
+
+    def test_memory_tree(self):
+        tree = groove.memory_tree(groove.tasks(str(self.repo)))
+        self.assertEqual(tree["containers"], {"grv-0001", "grv-0002", "grv-0003"})
+        self.assertEqual(tree["mistakes"], {"grv-0004"})
+        self.assertEqual(tree["promises"], {"grv-0005"})
+
+
+class Stats(unittest.TestCase):
+    def test_dashboard(self):
+        repo = make_repo()
+        mem = repo / ".groove" / "memory"
+        (mem / "learned").mkdir(parents=True)
+        (mem / "learned" / "patterns.md").write_text("# Patterns\n\n## 2026-01-02\n- x [graduated 2026-01-03]\n## 2026-01-04\n- y\n")
+        (mem / "learned" / "signals.md").write_text("| Date | Rating | Note |\n|---|---|---|\n| {} | 4/5 | ok |\n| bad |\n"
+                                                    .format(date.today().isoformat()))
+        write_task(repo, "GRV-0002", "title: 'Mistakes'\nstatus: To Do\ntype: epic\n")
+        write_task(repo, "GRV-0004", "title: 'Oops'\nstatus: In Progress\nparent_task_id: GRV-0002\n")
+        write_task(repo, "GRV-0007", "title: 'Old'\nstatus: Done\n", archived=True)
+        out = run_hook(STATS, {}, repo, args=["all"]).stdout
+        self.assertIn("Lessons captured: 2   Graduated: 1", out)
+        self.assertIn("Graduation rate: 50%", out)
+        self.assertIn("Ratings: 1 in period | avg 4.0/5  ▆", out)
+        self.assertIn("Tasks: 2 open / 1 closed   Commits: 1 in period", out)
+        self.assertIn("Open: 1 mistakes, 0 promises", out)
+
+    def test_errors(self):
+        self.assertEqual(run_hook(STATS, {}, make_repo(), args=["year"]).returncode, 1)
+        self.assertEqual(run_hook(STATS, {}, make_repo(index_md=None)).returncode, 1)
+
+
+class Syntax(unittest.TestCase):
+    def test_python_scripts_run_on_3_9_syntax(self):
+        import ast
+        for f in [ROOT / "lib" / "groove.py"] + sorted(SKILLS.glob("*/scripts/*.py")):
+            with self.subTest(file=str(f.relative_to(ROOT))):
+                ast.parse(f.read_text(), feature_version=(3, 9))
+
+
+if __name__ == "__main__":
+    unittest.main()

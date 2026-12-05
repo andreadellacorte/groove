@@ -54,6 +54,7 @@ This release keeps tasks in [Backlog.md](https://github.com/MrLesk/Backlog.md), 
 - Session briefs and reports go to `.groove/handoffs/`. If `.groove/.gitignore` ignores `tasks/` but not `handoffs/`, the migration says so and leaves the file alone.
 - `allowed-tools`: `Bash(beans:*)`, `Bash(linear:*)` and `Bash(gh:*)` (outside groovebook) are gone; task skills allow `Bash(backlog:*)`, session skills `Bash(herdr:*)`.
 - `/groove:work-audit` files large findings as tasks instead of issues.
+- **`lib/groove.py`** holds the config and task-file readers the hooks and skill scripts share, so each reads `.groove/index.md` and the Backlog.md files the same way. The session-start and worklog-gate hooks use it, and `stats.sh` is now `stats.py` on top of it.
 - The session context expands `${CLAUDE_PLUGIN_ROOT}` in groove's rules, so they can point at bundled files.
 - A test checks that no shipped skill, hook or instruction mentions beans, Linear or `gh`, except the groovebook skills.
 

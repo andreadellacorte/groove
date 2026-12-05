@@ -10,18 +10,14 @@ It does not check tasks. Silent outside groove repos. Python 3.9 compatible.
 """
 import json
 import os
-import re
 import subprocess
 import sys
 from datetime import date, datetime
 
 MIN_TOOL_CALLS = 5
-
-
-def section_key(cfg, section, key, default):
-    m = re.search(r"^" + section + r":[ \t]*\n((?:[ \t]+.*\n?)*)", cfg, re.M)
-    v = re.search(r"^[ \t]+" + key + r":[ \t]*([\w./-]+)", m.group(1), re.M) if m else None
-    return v.group(1) if v else default
+sys.path.insert(0, os.path.join(os.environ.get("CLAUDE_PLUGIN_ROOT")
+                                or os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+from groove import config, get  # noqa: E402
 
 
 def main():
@@ -35,15 +31,15 @@ def main():
         payload = {}
     if payload.get("stop_hook_active"):
         return  # loop guard: already sent back once this turn
-    cfg = open(index).read()
-    gate = section_key(cfg, "worklog", "gate", "off")
+    cfg = config(root)
+    gate = get(cfg, "worklog.gate", "off")
     if gate not in ("on", "strict"):
         return
     inside = subprocess.run(["git", "-C", root, "rev-parse", "--git-dir"], capture_output=True, text=True)
     if inside.returncode != 0:
         return
     strict = gate == "strict"
-    graph = section_key(cfg, "graph", "path", "").strip("/")
+    graph = get(cfg, "graph.path").strip("/")
 
     reasons = []
     # -uall lists files inside untracked folders, so a new .groove/ isn't missed. git leaves out
