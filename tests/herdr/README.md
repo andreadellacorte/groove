@@ -14,7 +14,7 @@ By default it checks the groove release installed from the marketplace (`groove@
 ## Running it
 
 ```bash
-python3 tests/herdr/run.py          # 6–12 minutes; prints PASS/WARN/FAIL/SKIP per check
+python3 tests/herdr/run.py          # 3–6 minutes; prints PASS/WARN/FAIL/SKIP per check
 python3 tests/herdr/run.py --keep   # leave the herdr session up afterwards: herdr session attach groove-check
 python3 tests/herdr/run.py --plugin-dir .   # check this checkout instead of the released plugin
 ```

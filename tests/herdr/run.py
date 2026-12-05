@@ -789,8 +789,8 @@ def merge_conflicts(tree):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def check_session_list(started):
-    """`started`: task id -> its worktree (None: the repo itself)."""
+def check_session_list(sessions):
+    """`sessions`: task id -> its worktree (None: the repo itself)."""
     a, err, _ = prompt(LEAD, "/groove:session-list", timeout_ms=240000)
     if (a or {}).get("agent_status") == "blocked":
         # session-list is read-only: cancel whatever it asks, so it can't park a task before check_park does
@@ -800,9 +800,9 @@ def check_session_list(started):
         record("WARN", "session-list stays read-only", "it asked the user something (cancelled; screen in {})".format(path))
     wait_for(LEAD, SETTLED, 120)
     reply = last_assistant_text(transcript(session_id(agent(LEAD))))
-    missing = [t for t in started if t.lower() not in reply.lower()]
+    missing = [t for t in sessions if t.lower() not in reply.lower()]
     if not missing:
-        record("PASS", "session-list", "lists {}".format(" and ".join(started)))
+        record("PASS", "session-list", "lists {}".format(" and ".join(sessions)))
     else:
         path = save_evidence("session-list", reply or screen(LEAD, 60))
         record("FAIL", "session-list", "{} not in its output ({})".format(", ".join(missing), path))
@@ -818,7 +818,7 @@ def check_session_list(started):
                "--workspaces", str(EVIDENCE / "herdr-workspace-list.json"),
                "--agents", str(EVIDENCE / "herdr-agent-list.json")], cwd=FIXTURE, check=False).stdout
     problems = []
-    for task_id, tree in started.items():
+    for task_id, tree in sessions.items():
         row = re.search(r"^" + re.escape(task_id) + r"\s.*$", out, re.M | re.I)
         if not row:
             problems.append("no row for " + task_id)
@@ -834,7 +834,7 @@ def check_session_list(started):
             "; ".join(problems), path))
     else:
         record("PASS", "session_list.py", "groove's script finds {} with their agents, each with its worktree or "
-               "repo".format(" and ".join(started)))
+               "repo".format(" and ".join(sessions)))
 
 
 def check_park(task_id, tree):
@@ -919,17 +919,17 @@ def main():
         check_groove_under_test()
         check_clear()
         check_blocked()
-        started = {}  # task id -> its worktree (None: the repo itself), for the sessions that started
+        sessions = {}  # task id -> its worktree (None: the repo itself), for the sessions that started
         for task_id, wants_worktree in ((in_repo, False), (isolated, True)):
             ok, tree = check_session_start(task_id, wants_worktree)
             if ok:
-                started[task_id] = tree
-        for task_id, tree in started.items():
+                sessions[task_id] = tree
+        for task_id, tree in sessions.items():
             check_worker(task_id, tree)
-        if started:
+        if sessions:
             check_park_refuses()
-            check_session_list(started)
-        for task_id, tree in started.items():
+            check_session_list(sessions)
+        for task_id, tree in sessions.items():
             check_park(task_id, tree)
         note_daily_end_reminder()
     except Exception as e:
