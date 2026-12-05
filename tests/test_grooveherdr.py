@@ -165,6 +165,19 @@ class Groovespaces(unittest.TestCase):
         after = self.report("--no-live", "--no-history", "--forget", str(t / "seen"))
         self.assertEqual(sorted(after), ["hub", "old"])
 
+    def test_forget_is_for_good_until_unforget(self):
+        """#49: --forget used to last until the next run that read history, which listed the groovespace again."""
+        t = self.tmp
+        full = ("--panes", str(t / "panes.json"), "--workspaces", str(t / "workspaces.json"),
+                "--session-file", str(t / "session.json"))
+        self.assertIn("seen", self.report(*full))
+        self.assertNotIn("seen", self.report("--forget", str(t / "seen"), *full))
+        self.assertNotIn("seen", self.report(*full), "history (seen's transcript) doesn't bring it back")
+        registry = json.loads((t / "registry.json").read_text())
+        self.assertEqual(registry["forgotten"], [str((t / "seen").resolve())])
+        self.assertIn("seen", self.report("--unforget", str(t / "seen"), *full))
+        self.assertEqual(json.loads((t / "registry.json").read_text())["forgotten"], [])
+
     def test_temp_folders_are_skipped_by_default(self):
         t = self.tmp
         cmd = [a for a in self.base if a != "--include-temp"] + ["--panes", str(t / "panes.json"),
@@ -174,6 +187,32 @@ class Groovespaces(unittest.TestCase):
         if str(t.resolve()).startswith(("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")) \
                 or str(t.resolve()).startswith(os.path.realpath(os.environ.get("TMPDIR") or "/tmp")):
             self.assertEqual(names, [])
+
+
+class ScratchFolders(unittest.TestCase):
+    """#49: groovespaces in the cache folder (the groove × herdr check's fixture lives in ~/.cache) aren't listed."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import groovespaces
+        self.g = groovespaces
+        self.saved = {k: os.environ.get(k) for k in ("XDG_CACHE_HOME", "TMPDIR")}
+        os.environ["TMPDIR"] = "/nonexistent-tmp"
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def test_cache_folder_counts_as_scratch(self):
+        os.environ["XDG_CACHE_HOME"] = "/home/someone/.cache"
+        self.assertTrue(self.g.is_temp("/home/someone/.cache/groove-herdr-check/fixture"))
+        self.assertFalse(self.g.is_temp("/home/someone/.cache-not/hub"), "a prefix of a name isn't the folder")
+        self.assertFalse(self.g.is_temp("/home/someone/work/hub"))
+        os.environ.pop("XDG_CACHE_HOME")
+        self.assertTrue(self.g.is_temp(os.path.expanduser("~/.cache/groove-herdr-check/fixture")), "the default")
 
 
 class CheckResume(unittest.TestCase):

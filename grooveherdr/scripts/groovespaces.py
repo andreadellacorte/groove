@@ -16,10 +16,12 @@ never shows `done`), so a watch can tell that a turn finished between two looks.
 Usage:
   groovespaces.py [--json | --line] [--no-live] [--no-history]
                   [--panes FILE --workspaces FILE [--agents FILE]] [--session-file FILE] [--claude-dir DIR]
-                  [--plugins-dir DIR] [--registry FILE] [--forget PATH]
+                  [--plugins-dir DIR] [--registry FILE] [--forget PATH] [--unforget PATH]
 
 --line prints one short status line for herdr's tab bar (live panes and the registry only, so it's quick).
-Groovespaces under the system temp dirs (test repos) are skipped unless --include-temp.
+Groovespaces under the system temp dirs or the cache folder ($XDG_CACHE_HOME, default ~/.cache: test repos and
+scratch work) are skipped unless --include-temp. --forget drops a groovespace for good: the registry remembers it,
+so live panes and history can't bring it back; --unforget lists it again.
 --panes/--workspaces/--agents read saved `herdr pane list` / `workspace list` / `agent list` output instead of asking herdr.
 Python 3.9, standard library only. Exits 0; problems with one source are reported as notes, never fatal.
 """
@@ -181,23 +183,30 @@ def history_cwds(claude_dir):
     return out
 
 
+def cache_dir():
+    return os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+
+
 def is_temp(path):
-    """Folders under the system temp dirs: test repos and scratch work, not groovespaces."""
+    """Folders under the system temp dirs or the cache folder: test repos and scratch work, such as the
+    groove × herdr check's fixture in ~/.cache, not groovespaces."""
     p = os.path.realpath(path) + "/"
-    tmp = os.path.realpath(os.environ.get("TMPDIR") or "/tmp") + "/"
-    return p.startswith(TEMP_ROOTS) or p.startswith(tmp)
+    scratch = [os.path.realpath(os.environ.get("TMPDIR") or "/tmp"), os.path.realpath(cache_dir())]
+    return p.startswith(TEMP_ROOTS) or any(p.startswith(d.rstrip("/") + "/") for d in scratch)
 
 
 def load_registry(path):
+    """(groovespaces, forgotten): the roots seen so far, and the ones the user dropped with --forget."""
     data = load_json(read(path)) or {}
-    return [p for p in data.get("groovespaces", []) if isinstance(p, str)]
+    pick = lambda key: [p for p in data.get(key, []) if isinstance(p, str)]  # noqa: E731
+    return pick("groovespaces"), pick("forgotten")
 
 
-def save_registry(path, roots):
+def save_registry(path, roots, forgotten=()):
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
-            json.dump({"groovespaces": sorted(roots)}, f, indent=2)
+            json.dump({"groovespaces": sorted(roots), "forgotten": sorted(set(forgotten))}, f, indent=2)
             f.write("\n")
     except Exception:
         pass
@@ -367,7 +376,7 @@ def watch_state(now=None):
 
 
 def collect(live=True, history=True, panes_file=None, workspaces_file=None, session_path=None, claude_dir=None,
-            plugins_dir=None, registry=None, forget=(), include_temp=False, agents_file=None):
+            plugins_dir=None, registry=None, forget=(), include_temp=False, agents_file=None, unforget=()):
     """The report: every groovespace with its status, plus herdr's agents outside any groovespace."""
     claude_dir = claude_dir or os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     plugins_dir = plugins_dir or os.path.join(claude_dir, "plugins")
@@ -384,13 +393,15 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
     if history:
         candidates += saved_session_cwds(session_path or session_file())
         candidates += history_cwds(claude_dir)
-    gone = {os.path.realpath(os.path.expanduser(p)) for p in forget}
+    known, forgotten = load_registry(registry)
+    resolve = lambda p: os.path.realpath(os.path.expanduser(p))  # noqa: E731
+    gone = (set(forgotten) | {resolve(p) for p in forget}) - {resolve(p) for p in unforget}
     roots = {r for r in (groovespace_of(c) for c in candidates) if r}
-    roots |= {r for r in load_registry(registry) if os.path.isfile(os.path.join(r, ".groove", "index.md"))}
+    roots |= {r for r in known if os.path.isfile(os.path.join(r, ".groove", "index.md"))}
     roots -= gone
     if not include_temp:
         roots = {r for r in roots if not is_temp(r)}
-    save_registry(registry, roots)
+    save_registry(registry, roots, gone)
 
     other = [agent_detail(p, labels)
              for p in panes if p.get("agent") and groovespace_of(p.get("foreground_cwd") or p.get("cwd")) not in roots]
@@ -400,6 +411,7 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
         "groovespaces": sorted((status(r, plugins_dir, panes, labels) for r in roots), key=lambda g: g["name"].lower()),
         "other_agents": other,
         "registry": registry,
+        "forgotten": sorted(gone),
         "notes": notes,
     }
 
@@ -437,13 +449,15 @@ def main():
     ap.add_argument("--claude-dir")
     ap.add_argument("--plugins-dir")
     ap.add_argument("--registry")
-    ap.add_argument("--forget", action="append", default=[], help="drop a groovespace from the registry")
-    ap.add_argument("--include-temp", action="store_true", help="keep groovespaces under the system temp dirs")
+    ap.add_argument("--forget", action="append", default=[], help="drop a groovespace for good (--unforget undoes it)")
+    ap.add_argument("--unforget", action="append", default=[], help="list a forgotten groovespace again")
+    ap.add_argument("--include-temp", action="store_true",
+                    help="keep groovespaces under the system temp dirs and the cache folder")
     a = ap.parse_args()
     report = collect(live=not a.no_live, history=not (a.no_history or a.line), panes_file=a.panes,
                      workspaces_file=a.workspaces, session_path=a.session_file, claude_dir=a.claude_dir,
                      plugins_dir=a.plugins_dir, registry=a.registry, forget=a.forget, include_temp=a.include_temp,
-                     agents_file=a.agents)
+                     agents_file=a.agents, unforget=a.unforget)
     if a.line:
         print(line(report))
     else:
