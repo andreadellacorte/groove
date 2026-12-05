@@ -346,7 +346,10 @@ def ensure_loop(wait=0.0, since=None, sleep=time.sleep, poll=None):
                 why = BUSY + "{}; not sent".format(agent.get("agent_status") or "not ready")
             else:
                 code, data = herdr("agent", "prompt", pane, LOOP_PROMPT)
-                return "start sent" if code == 0 else "couldn't send the start: {}".format(json.dumps(data)[:200])
+                if code == 0 and "error" not in data:
+                    return "start sent"
+                # right after a restart herdr can list the agent before it takes prompts (agent_not_found): retry
+                why = "couldn't send the start: {}".format(json.dumps(data)[:200])
         if time.time() >= deadline:
             return why
         sleep(poll)

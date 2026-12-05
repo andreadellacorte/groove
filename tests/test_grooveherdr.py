@@ -509,6 +509,11 @@ elif args[:2] == ["agent", "get"]:
         print(json.dumps({{"error": {{"code": "not_found"}}}}))
         sys.exit(1)
 elif args[:2] == ["agent", "prompt"]:
+    if st.get("refuse", 0) > 0:  # herdr lists a restored agent a moment before it takes prompts
+        st["refuse"] -= 1
+        json.dump(st, open(path, "w"))
+        print(json.dumps({{"error": {{"code": "agent_not_found", "message": "agent target w1:p1 not found"}}}}))
+        sys.exit(1)
     with open(os.path.join(here, "prompts.log"), "a") as f:
         f.write(" ".join(args[2:]) + "\\n")
     out({{"type": "ok"}})
@@ -523,14 +528,14 @@ class WatchLoop(unittest.TestCase):
 
     START = "w1:p1 /grooveherdr:watch start"
 
-    def ensure(self, agents=("idle",), ready=True, ticks_ago=None, enabled=True, args=()):
+    def ensure(self, agents=("idle",), ready=True, ticks_ago=None, enabled=True, args=(), refuse=0):
         t = Path(tempfile.mkdtemp())
         (t / "bin").mkdir()
         self._last_bin = str(t / "bin")
         stub = t / "bin" / "herdr"
         stub.write_text(ENSURE_HERDR.format(python=sys.executable))
         stub.chmod(0o755)
-        (t / "bin" / "state.json").write_text(json.dumps({"agents": list(agents), "ready": ready}))
+        (t / "bin" / "state.json").write_text(json.dumps({"agents": list(agents), "ready": ready, "refuse": refuse}))
         state, cfg = t / "state", t / "cfg"
         state.mkdir()
         cfg.mkdir()
@@ -569,6 +574,15 @@ class WatchLoop(unittest.TestCase):
         since = str(time.time() - 5)
         result, prompts = self.ensure(agents=(None, None, "idle"), ticks_ago=900, args=["--since", since, "--wait", "10"])
         self.assertEqual((result, prompts), ("start sent", [self.START]))
+
+    def test_retries_when_a_restored_agent_doesnt_take_prompts_yet(self):
+        """Seen in a real restart: one second in, `agent get` listed the chat pane's agent as ready and idle, but
+        `agent prompt` answered agent_not_found."""
+        since = str(time.time() - 1)
+        result, prompts = self.ensure(ticks_ago=900, refuse=2, args=["--since", since, "--wait", "10"])
+        self.assertEqual((result, prompts), ("start sent", [self.START]))
+        result, prompts = self.ensure(ticks_ago=900, refuse=99, args=["--since", since, "--wait", "0.2"])
+        self.assertTrue(result.startswith("couldn't send the start"), result)
 
     def test_after_a_restart_it_sends_without_waiting_for_a_check(self):
         """#55: it used to wait up to 300 s for a check before starting anything. A check from just before the
