@@ -1,4 +1,4 @@
-"""groove-herdr, the second plugin in this repo (herdr/): manifests, skills and the scripts it ships."""
+"""grooveherdr, the second plugin in this repo (grooveherdr/): manifests, skills and the scripts it ships."""
 import json
 import os
 import py_compile
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from helpers import ROOT, frontmatter
 
-HERDR = ROOT / "herdr"
+HERDR = ROOT / "grooveherdr"
 SCRIPTS = HERDR / "scripts"
 FIXTURES = ROOT / "tests" / "fixtures" / "herdr-0.9.5"
 
@@ -47,13 +47,13 @@ class Manifests(unittest.TestCase):
     def test_plugin_marketplace_and_herdr_manifest_agree(self):
         plugin = json.loads((HERDR / ".claude-plugin" / "plugin.json").read_text())
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
-        self.assertEqual(plugin["name"], "groove-herdr")
+        self.assertEqual(plugin["name"], "grooveherdr")
         self.assertRegex(plugin["version"], r"^\d+\.\d+\.\d+$")
-        entry = [p for p in market["plugins"] if p["name"] == "groove-herdr"]
+        entry = [p for p in market["plugins"] if p["name"] == "grooveherdr"]
         self.assertEqual(len(entry), 1)
-        self.assertEqual(entry[0]["source"], "./herdr")
+        self.assertEqual(entry[0]["source"], "./grooveherdr")
         toml = (HERDR / "herdr-plugin.toml").read_text()
-        self.assertRegex(toml, r'(?m)^id = "groove-herdr"$')
+        self.assertRegex(toml, r'(?m)^id = "grooveherdr"$')
         self.assertIn('version = "{}"'.format(plugin["version"]), toml, "herdr-plugin.toml and plugin.json versions differ")
         for script in re.findall(r'"(scripts/[\w.-]+)"', toml):
             self.assertTrue((HERDR / script).is_file(), script)
@@ -66,7 +66,7 @@ class Manifests(unittest.TestCase):
 class Skills(unittest.TestCase):
     def test_skills_have_frontmatter_and_use_plugin_paths(self):
         dirs = sorted(p for p in (HERDR / "skills").iterdir() if (p / "SKILL.md").exists())
-        self.assertEqual([d.name for d in dirs], ["groovemaster", "upgrade"])
+        self.assertEqual([d.name for d in dirs], ["status", "upgrade"])
         for d in dirs:
             with self.subTest(skill=d.name):
                 fm = frontmatter(d / "SKILL.md")
@@ -210,7 +210,7 @@ class RestartHerdr(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("session work", p.stdout)
         self.assertIn("herdr --session work server", p.stdout)
-        self.assertFalse((t / "state" / "groove-herdr" / "last-restart.json").exists())
+        self.assertFalse((t / "state" / "grooveherdr" / "last-restart.json").exists())
 
 
 if __name__ == "__main__":

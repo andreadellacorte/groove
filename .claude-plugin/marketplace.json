@@ -15,9 +15,9 @@
       "category": "productivity"
     },
     {
-      "name": "groove-herdr",
-      "source": "./herdr",
-      "description": "Optional, needs herdr: every groovespace and its agents, and a groovemaster that coordinates them (starting with upgrades).",
+      "name": "grooveherdr",
+      "source": "./grooveherdr",
+      "description": "Optional, needs herdr: every groovespace and its agents, and the grooveherdr coordinating them (starting with upgrades).",
       "category": "productivity"
     }
   ]

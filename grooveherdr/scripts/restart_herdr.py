@@ -22,7 +22,7 @@ import time
 
 def state_dir():
     d = os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(
-        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "groove-herdr")
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "grooveherdr")
     os.makedirs(d, exist_ok=True)
     return d
 

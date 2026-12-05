@@ -180,9 +180,9 @@ herdr integration install claude                   # session restore
 
 and set `herdr.enabled: on` with `/groove:admin-config`. optionally, `npx skills add arronKler/herdr-skills --skill herdr-dispatch` lets a lead inside one task fan parts out to more workers; groove itself opens task sessions with herdr's own commands, because herdr-dispatch places workers in the lead's workspace.
 
-## groove-herdr (optional)
+## grooveherdr (optional)
 
-this repo also ships a second plugin, [groove-herdr](herdr/README.md), for running several groovespaces (repos with `.groove/`) in one [herdr](https://github.com/herdrdev/herdr). It lists every groovespace and its agents, and gives a groovemaster session `/groove-herdr:groovemaster` and `/groove-herdr:upgrade`. groove doesn't need it.
+this repo also ships a second plugin, [grooveherdr](herdr/README.md), for running several groovespaces (repos with `.groove/`) in one [herdr](https://github.com/herdrdev/herdr). It lists every groovespace and its agents, and gives a grooveherdr session `/grooveherdr:status` and `/grooveherdr:upgrade`. groove doesn't need it.
 
 ## hooks
 

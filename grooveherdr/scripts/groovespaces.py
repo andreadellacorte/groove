@@ -311,7 +311,7 @@ def main():
     ap.add_argument("--plugins-dir")
     ap.add_argument("--registry", default=os.path.join(
         os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(
-            os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "groove-herdr"),
+            os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "grooveherdr"),
         "groovespaces.json"))
     ap.add_argument("--forget", action="append", default=[], help="drop a groovespace from the registry")
     ap.add_argument("--include-temp", action="store_true", help="keep groovespaces under the system temp dirs")

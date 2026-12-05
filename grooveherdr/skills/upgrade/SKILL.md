@@ -45,7 +45,7 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
      - **"I'll restart herdr myself":** they quit herdr, run `herdr server stop`, then `herdr`.
      - **"Restart it for me now":** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/restart_herdr.py"`. This session stops with the server and comes back resumed. Attached herdr windows close; the user runs `herdr` to attach again.
      - **"Later".**
-   - Before restarting, write today's daily-log entry for the upgrade (the version change, the commit) in the groovespace this session runs in, with "after the restart: `/groove-herdr:upgrade verify`" as its open item.
+   - Before restarting, write today's daily-log entry for the upgrade (the version change, the commit) in the groovespace this session runs in, with "after the restart: `/grooveherdr:upgrade verify`" as its open item.
 9. **`verify`**, after the restart:
    - `herdr status`: the server is the version expected;
    - groovespaces.py: `needs_upgrade` is empty for the groovespace;

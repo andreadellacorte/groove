@@ -60,7 +60,7 @@ def main():
     since = a.since
     if since is None:
         state = os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(
-            os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "groove-herdr")
+            os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "grooveherdr")
         since = (load_json(read(os.path.join(state, "last-restart.json"))) or {}).get("restarted_unix")
     if since is None:
         sys.exit("no restart recorded: pass --since")

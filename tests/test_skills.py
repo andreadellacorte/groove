@@ -70,8 +70,7 @@ class CommandReferences(unittest.TestCase):
             if "migrations" in p.parts:
                 continue  # migrations name the 0.x commands they replace
             with self.subTest(file=str(p.relative_to(ROOT))):
-                # /groove-herdr:<name> is the second plugin's namespace, not an old command
-                self.assertIsNone(re.search(r"/groove-(?!herdr:)[a-z]", p.read_text()), "use /groove:<name>")
+                self.assertIsNone(re.search(r"/groove-[a-z]", p.read_text()), "use /groove:<name>")
 
     def test_no_router_style_commands(self):
         for p in docs():
