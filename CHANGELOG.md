@@ -6,6 +6,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-05
+
 groove 2.0 keeps tasks in [Backlog.md](https://github.com/MrLesk/Backlog.md) and adds optional [herdr](https://github.com/herdrdev/herdr) task sessions.
 
 **Upgrading from 1.x:** after the plugin updates, run `/groove:admin-update`. It does a dry run of the migration first and asks before converting.
