@@ -15,14 +15,16 @@ never shows `done`), so a watch can tell that a turn finished between two looks.
 
 Usage:
   groovespaces.py [--json | --line] [--no-live] [--no-history]
-                  [--panes FILE --workspaces FILE [--agents FILE]] [--session-file FILE] [--claude-dir DIR]
+                  [--panes FILE --workspaces FILE [--agents FILE] [--tabs FILE]] [--session-file FILE] [--claude-dir DIR]
                   [--plugins-dir DIR] [--registry FILE] [--forget PATH] [--unforget PATH]
 
 --line prints one short status line for herdr's tab bar (live panes and the registry only, so it's quick).
 Groovespaces under the system temp dirs or the cache folder ($XDG_CACHE_HOME, default ~/.cache: test repos and
 scratch work) are skipped unless --include-temp. --forget drops a groovespace for good: the registry remembers it,
 so live panes and history can't bring it back; --unforget lists it again.
---panes/--workspaces/--agents read saved `herdr pane list` / `workspace list` / `agent list` output instead of asking herdr.
+--panes/--workspaces/--agents/--tabs read saved `herdr pane list` / `workspace list` / `agent list` / `tab list` output
+instead of asking herdr. The report's `spaces` lists every herdr space in herdr's order, with its tabs, including spaces
+where no agent runs; each agent carries its tab's label (`tab`, empty when the tab has herdr's default number).
 Python 3.9, standard library only. Exits 0; problems with one source are reported as notes, never fatal.
 """
 import argparse
@@ -103,14 +105,16 @@ def groovespace_of(path):
 
 # ---------------------------------------------------------------- sources
 
-def live_herdr(panes_file=None, workspaces_file=None, agents_file=None):
-    """(panes, workspaces, note). Each pane: workspace_id, cwd, agent, agent_status, and for agents the
-    `completion_seq` and `agent_name` from `herdr agent list` (pane list doesn't carry them)."""
+def live_herdr(panes_file=None, workspaces_file=None, agents_file=None, tabs_file=None):
+    """(panes, workspaces, note). Each pane: workspace_id, tab_id, cwd, agent, agent_status, its tab's label
+    (`tab_label`), and for agents the `completion_seq` and `agent_name` from `herdr agent list` (pane list doesn't
+    carry them). Each workspace gets its `tabs` from `herdr tab list`."""
     if panes_file:
         panes = herdr_list(load_json(read(panes_file)), "panes")
         workspaces = herdr_list(load_json(read(workspaces_file)), "workspaces") if workspaces_file else []
         agents = herdr_list(load_json(read(agents_file)), "agents") if agents_file else []
-        return with_agents(panes, agents), workspaces, None
+        tabs = herdr_list(load_json(read(tabs_file)), "tabs") if tabs_file else []
+        return with_tabs(with_agents(panes, agents), workspaces, tabs), workspaces, None
     code, out = run(["herdr", "pane", "list"])
     if code != 0:
         return [], [], "herdr isn't reachable, so live panes aren't included"
@@ -119,7 +123,26 @@ def live_herdr(panes_file=None, workspaces_file=None, agents_file=None):
     workspaces = herdr_list(load_json(out), "workspaces") if code == 0 else []
     code, out = run(["herdr", "agent", "list"])
     agents = herdr_list(load_json(out), "agents") if code == 0 else []
-    return with_agents(panes, agents), workspaces, None
+    code, out = run(["herdr", "tab", "list"])
+    tabs = herdr_list(load_json(out), "tabs") if code == 0 else []
+    return with_tabs(with_agents(panes, agents), workspaces, tabs), workspaces, None
+
+
+def tab_name(label):
+    """A tab's label as a name, or "" for herdr's default label (the tab's number)."""
+    label = (label or "").strip()
+    return "" if label.isdigit() else label
+
+
+def with_tabs(panes, workspaces, tabs):
+    """Add each pane's tab label, and each workspace's tabs (in herdr's order)."""
+    by_id = {t.get("tab_id"): t for t in tabs}
+    for p in panes:
+        p["tab_label"] = tab_name((by_id.get(p.get("tab_id")) or {}).get("label"))
+    for w in workspaces:
+        w["tabs"] = sorted(({"tab_id": t.get("tab_id"), "label": t.get("label") or "", "number": t.get("number") or 0}
+                            for t in tabs if t.get("workspace_id") == w.get("workspace_id")), key=lambda t: t["number"])
+    return panes
 
 
 def with_agents(panes, agents):
@@ -306,7 +329,8 @@ def agent_detail(p, labels):
     return {"pane_id": p.get("pane_id"), "workspace": labels.get(p.get("workspace_id"), p.get("workspace_id")),
             "agent": p.get("agent"), "name": p.get("agent_name", ""), "state": p.get("agent_status"),
             "completion_seq": p.get("completion_seq", 0), "title": p.get("terminal_title_stripped", ""),
-            "cwd": p.get("foreground_cwd") or p.get("cwd")}
+            "cwd": p.get("foreground_cwd") or p.get("cwd"), "tab": p.get("tab_label", ""), "tab_id": p.get("tab_id"),
+            "workspace_id": p.get("workspace_id")}
 
 
 # ---------------------------------------------------------------- output
@@ -376,7 +400,8 @@ def watch_state(now=None):
 
 
 def collect(live=True, history=True, panes_file=None, workspaces_file=None, session_path=None, claude_dir=None,
-            plugins_dir=None, registry=None, forget=(), include_temp=False, agents_file=None, unforget=()):
+            plugins_dir=None, registry=None, forget=(), include_temp=False, agents_file=None, unforget=(),
+            tabs_file=None):
     """The report: every groovespace with its status, plus herdr's agents outside any groovespace."""
     claude_dir = claude_dir or os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     plugins_dir = plugins_dir or os.path.join(claude_dir, "plugins")
@@ -384,7 +409,7 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
     notes = []
     panes, workspaces = [], []
     if panes_file or live:
-        panes, workspaces, note = live_herdr(panes_file, workspaces_file, agents_file)
+        panes, workspaces, note = live_herdr(panes_file, workspaces_file, agents_file, tabs_file)
         if note:
             notes.append(note)
     labels = {w.get("workspace_id"): w.get("label") or w.get("workspace_id") for w in workspaces}
@@ -409,6 +434,9 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
         "herdr": {"live": bool(panes), "spaces": len(workspaces), "agents": sum(1 for p in panes if p.get("agent")),
                   "space_labels": [labels[k] for k in labels]},
         "groovespaces": sorted((status(r, plugins_dir, panes, labels) for r in roots), key=lambda g: g["name"].lower()),
+        "spaces": [{"workspace_id": w.get("workspace_id"), "label": w.get("label") or w.get("workspace_id"),
+                    "number": w.get("number") or 0, "tabs": w.get("tabs", [])}
+                   for w in sorted(workspaces, key=lambda w: w.get("number") or 0)],
         "other_agents": other,
         "registry": registry,
         "forgotten": sorted(gone),
@@ -445,6 +473,7 @@ def main():
     ap.add_argument("--panes")
     ap.add_argument("--workspaces")
     ap.add_argument("--agents")
+    ap.add_argument("--tabs")
     ap.add_argument("--session-file")
     ap.add_argument("--claude-dir")
     ap.add_argument("--plugins-dir")
@@ -457,7 +486,7 @@ def main():
     report = collect(live=not a.no_live, history=not (a.no_history or a.line), panes_file=a.panes,
                      workspaces_file=a.workspaces, session_path=a.session_file, claude_dir=a.claude_dir,
                      plugins_dir=a.plugins_dir, registry=a.registry, forget=a.forget, include_temp=a.include_temp,
-                     agents_file=a.agents, unforget=a.unforget)
+                     agents_file=a.agents, unforget=a.unforget, tabs_file=a.tabs)
     if a.line:
         print(line(report))
     else:
