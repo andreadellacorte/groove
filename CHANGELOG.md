@@ -6,7 +6,38 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
-This release keeps tasks in [Backlog.md](https://github.com/MrLesk/Backlog.md), cuts groove from 44 skills to 30, and adds optional [herdr](https://github.com/herdrdev/herdr) task sessions.
+groove 2.1 cuts the skills from 44 to 30 and moves the deterministic parts of four of them into tested scripts.
+
+**Upgrading:** from 2.0, nothing to migrate: `/groove:admin-update` just moves `groove-version` forward. From 1.x, see 2.0.0 below; `/groove:admin-update` runs its migration and ends at 2.1.0.
+
+### ⚠️ Breaking Changes
+
+- **44 skills down to 30.** Commands that were internal steps, thin wrappers or off-topic are gone; what they did lives on:
+  - `task-install`, `memory-install` → `/groove:admin-install`; `task-doctor`, `memory-doctor` → `/groove:admin-doctor`. The Backlog.md config template moved to `skills/admin-install/templates/`.
+  - `memory-log-daily` → `/groove:daily-end` writes the daily log itself; `memory-log-weekly` and `memory-log-monthly` → `/groove:memory-rollup week|month`.
+  - `task-analyse` → `/groove:task-list today|week|<date>` adds what got done in the period, with Final Summaries.
+  - `stats` → `/groove:memory-retrospective` opens with the same dashboard; `--stats` shows the numbers alone.
+  - `task-update` and `task-archive` → `backlog task edit` / `backlog task archive`. The cheat sheet and groove's rules (Done only with a Final Summary, once the user confirms; archive only when asked) are in `skills/task-create/format.md`, and the session rules point there.
+  - `memory-log-git` is removed: it copied `git log` into `.groove/memory/git/`. Existing files stay; nothing writes there any more.
+  - `prime` is removed: the session-start hook already runs at start, after `/clear` and after compaction.
+  - `admin-help` is removed: Claude Code's `/` menu lists the skills.
+  - `admin-statusline` is removed: it set up `~/.claude/`, outside groove's loop. A statusline it installed keeps working, since its scripts were copied to `~/.claude/hooks/`.
+
+### 🔧 Changes
+
+- `/groove:work-audit` files large findings as tasks instead of issues.
+- **Scripts do the deterministic parts of four skills**, so they give the same answer every run and are tested:
+  - `/groove:admin-install` → `install.py`: folders, the one-time `.groove/.gitignore`, `backlog.config.yml` (with a proposed prefix the user confirms), a default `.groove/index.md`, and the `.claude/settings.json` merge, which never touches other keys or a file that isn't valid JSON. `--dry-run` shows what it would write.
+  - `/groove:admin-doctor` → `doctor.py`: every check, grouped, with its fix; it also runs `backlog doctor`.
+  - `/groove:session-list` → `session_list.py`: joins herdr's workspace and agent JSON (which the skill fetches) with the task files and flags the mismatches.
+  - `/groove:graph-render` → `graph_render.py`: the Mermaid diagram around a node, by type or by tag.
+- `/groove:admin-update` now moves `groove-version` up to the plugin's version after its migrations, not only when none were pending.
+- **`lib/groove.py`** holds the config and task-file readers the hooks and skill scripts share, so each reads `.groove/index.md` and the Backlog.md files the same way. The session-start and worklog-gate hooks use it, and `stats.sh` is now `stats.py` on top of it.
+- The session context expands `${CLAUDE_PLUGIN_ROOT}` in groove's rules, so they can point at bundled files.
+
+## [2.0.0]
+
+groove 2.0 keeps tasks in [Backlog.md](https://github.com/MrLesk/Backlog.md) and adds optional [herdr](https://github.com/herdrdev/herdr) task sessions.
 
 **Upgrading from 1.x:** after the plugin updates, run `/groove:admin-update`. It does a dry run of the migration first and asks before converting.
 
@@ -23,17 +54,6 @@ This release keeps tasks in [Backlog.md](https://github.com/MrLesk/Backlog.md), 
   - `memory.review_days` is gone: `/groove:daily-start` reviews back to the last day with a log, at most a week; `/groove:stats` uses the last 5 business days.
   - `groovebook` is blank (off) by default instead of pointing at the public commons.
 - **The git-activity-buffer hook is removed.** It saved every commit message to `.groove/.cache/git-activity-buffer.txt` and never cleared it; the session capture now reads `git log` for the day. The migration deletes the old buffer file.
-
-- **44 skills down to 30.** Commands that were internal steps, thin wrappers or off-topic are gone; what they did lives on:
-  - `task-install`, `memory-install` → `/groove:admin-install`; `task-doctor`, `memory-doctor` → `/groove:admin-doctor`. The Backlog.md config template moved to `skills/admin-install/templates/`.
-  - `memory-log-daily` → `/groove:daily-end` writes the daily log itself; `memory-log-weekly` and `memory-log-monthly` → `/groove:memory-rollup week|month`.
-  - `task-analyse` → `/groove:task-list today|week|<date>` adds what got done in the period, with Final Summaries.
-  - `stats` → `/groove:memory-retrospective` opens with the same dashboard; `--stats` shows the numbers alone.
-  - `task-update` and `task-archive` → `backlog task edit` / `backlog task archive`. The cheat sheet and groove's rules (Done only with a Final Summary, once the user confirms; archive only when asked) are in `skills/task-create/format.md`, and the session rules point there.
-  - `memory-log-git` is removed: it copied `git log` into `.groove/memory/git/`. Existing files stay; nothing writes there any more.
-  - `prime` is removed: the session-start hook already runs at start, after `/clear` and after compaction.
-  - `admin-help` is removed: Claude Code's `/` menu lists the skills.
-  - `admin-statusline` is removed: it set up `~/.claude/`, outside groove's loop. A statusline it installed keeps working, since its scripts were copied to `~/.claude/hooks/`.
 
 ### ✨ New
 
@@ -53,15 +73,6 @@ This release keeps tasks in [Backlog.md](https://github.com/MrLesk/Backlog.md), 
 - `/groove:task-archive` archives Done tasks one by one with `backlog task archive`, keeping the Groove Memory containers.
 - Session briefs and reports go to `.groove/handoffs/`. If `.groove/.gitignore` ignores `tasks/` but not `handoffs/`, the migration says so and leaves the file alone.
 - `allowed-tools`: `Bash(beans:*)`, `Bash(linear:*)` and `Bash(gh:*)` (outside groovebook) are gone; task skills allow `Bash(backlog:*)`, session skills `Bash(herdr:*)`.
-- `/groove:work-audit` files large findings as tasks instead of issues.
-- **Scripts do the deterministic parts of four skills**, so they give the same answer every run and are tested:
-  - `/groove:admin-install` → `install.py`: folders, the one-time `.groove/.gitignore`, `backlog.config.yml` (with a proposed prefix the user confirms), a default `.groove/index.md`, and the `.claude/settings.json` merge, which never touches other keys or a file that isn't valid JSON. `--dry-run` shows what it would write.
-  - `/groove:admin-doctor` → `doctor.py`: every check, grouped, with its fix; it also runs `backlog doctor`.
-  - `/groove:session-list` → `session_list.py`: joins herdr's workspace and agent JSON (which the skill fetches) with the task files and flags the mismatches.
-  - `/groove:graph-render` → `graph_render.py`: the Mermaid diagram around a node, by type or by tag.
-- `/groove:admin-update` now moves `groove-version` up to the plugin's version after its migrations, not only when none were pending.
-- **`lib/groove.py`** holds the config and task-file readers the hooks and skill scripts share, so each reads `.groove/index.md` and the Backlog.md files the same way. The session-start and worklog-gate hooks use it, and `stats.sh` is now `stats.py` on top of it.
-- The session context expands `${CLAUDE_PLUGIN_ROOT}` in groove's rules, so they can point at bundled files.
 - A test checks that no shipped skill, hook or instruction mentions beans, Linear or `gh`, except the groovebook skills.
 
 ### 🐞 Fixes
