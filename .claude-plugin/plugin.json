@@ -1,6 +1,6 @@
 {
   "name": "groove",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "A daily work loop for Claude Code: daily logs, tasks (Backlog.md), memory, an optional relationship graph, optional herdr sessions, and hooks that keep the record as you work.",
   "author": {
     "name": "Andrea Della Corte",

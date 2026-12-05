@@ -6,6 +6,12 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-05
+
+### 🐞 Fixes
+
+- groove's session context is now added when a session is resumed or forked, not only at start, after `/clear` and after compaction. A resumed session used to keep the context of the groove version it started with: after an upgrade, sessions that herdr's restore resumes (`claude --resume`) still had the old rules (#30).
+
 ## [2.1.0] - 2026-12-05
 
 groove 2.1 cuts the skills from 44 to 30 and moves the deterministic parts of four of them into tested scripts.
