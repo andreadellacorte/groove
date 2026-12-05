@@ -6,6 +6,20 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-05
+
+herdr task sessions now fit the way a hub runs many sessions in one checkout: a task opens as a tab in your current space, in the repo itself, and gets a worktree only when it asks for one (#39).
+
+**Upgrading:** nothing to migrate. Task sessions that 2.1 opened as their own herdr space are still recognised: `/groove:session-list` lists them and `/groove:session-park` closes their space.
+
+### 🔧 Changes
+
+- **Worktrees are opt-in, per task.** `/groove:session-start` runs the worker in the task's repo itself and leaves the task's `worktree` empty. A task with `worktree: true` gets a worktree as before (`<repo>/../<task-id>-<slug>`, on a branch of the same name), and `worktree` then records its path. The coordinator sets it: the grooveherdr, or the lead running session-start. It's for parallel code changes that need isolating, and `kind` no longer decides it.
+- **A tab, not a space.** `/groove:session-start <id> [space]` opens a tab labelled with the task ID in the lead's current space, or in a space you name. It never creates a herdr space. `herdr.max_active` now counts task tabs.
+- **Workers in the repo itself are ordinary groove sessions.** They get groove's context and log like any other thread. Their brief tells them to stay on the current branch, commit only their own files, and update the task's existing Work log entry. session-start sets the task In Progress before the worker starts, so the worker reads it that way.
+- **`/groove:session-park`** closes the task's tab (`herdr tab close`). For a ship task without a worktree, it checks that the commits named in the report exist, instead of looking for a task branch. It keeps a worktree only when there is one.
+- **`/groove:session-list`** joins herdr's tabs (`herdr tab list`) and shows each task's space. It flags an In Progress task that had a session (a brief or a worktree) but has no tab, instead of only tasks with a worktree. A label must look like a task ID (prefix, dash, number), so tabs with names like `oi-ops` aren't mistaken for task sessions.
+
 ## [2.1.3] - 2026-12-05
 
 ### 🐞 Fixes

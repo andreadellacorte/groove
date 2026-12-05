@@ -34,7 +34,7 @@ The workday is wrapped up: git changes are analysed, memory files are written in
   - A Done task with no Final Summary: ask for one before writing its bullet. A vague entry ("worked on stuff"): ask before writing it.
   - Fill Learnings and Open / Next; they are what the next daily start reads.
 - Last weekday detection: use local calendar date; handle gracefully if run on weekend
-- **herdr sessions** (only when `herdr.enabled: on`): before the memory steps, list the task workspaces still open (`/groove:session-list`) and offer to park each one with `/groove:session-park <id>`. Workspaces left open are named in the daily memory as still running.
+- **herdr sessions** (only when `herdr.enabled: on`): before the memory steps, list the task tabs still open (`/groove:session-list`) and offer to park each one with `/groove:session-park <id>`. Tabs left open are named in the daily memory as still running.
 - Do NOT modify tasks during end, except through a park the user chose above
 - **Spec health check**: after all memory steps and before the end hook, check the specs directory at `.groove/memory/specs/`:
   - Glob all `*.md` files in the specs directory (including subdirectories)

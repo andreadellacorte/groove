@@ -112,46 +112,85 @@ class SessionList(unittest.TestCase):
         (self.repo / "backlog.config.yml").write_text('task_prefix: "GRV"\n')
         write_task(self.repo, "GRV-0042", "title: 'Add the retry guard'\nstatus: In Progress\nkind: ship\nworktree: ../api-GRV-0042\n")
         write_task(self.repo, "GRV-0048", "title: 'Stalled'\nstatus: In Progress\nworktree: ../api-GRV-0048\n")
-        write_task(self.repo, "GRV-0051", "title: 'Survey'\nstatus: In Progress\nkind: scout\n")
-        (self.repo / ".groove" / "handoffs").mkdir()
-        (self.repo / ".groove" / "handoffs" / "GRV-0051.md").write_text("report")
+        write_task(self.repo, "GRV-0051", "title: 'Survey'\nstatus: In Progress\nkind: scout\nrepo: ../notes\nworktree: ''\n")
+        write_task(self.repo, "GRV-0060", "title: 'In the repo itself'\nstatus: In Progress\nkind: ship\nworktree:\n")
+        write_task(self.repo, "GRV-0061", "title: 'Not started yet'\nstatus: In Progress\nkind: ship\nworktree: true\n")
+        write_task(self.repo, "GRV-0062", "title: 'Plain task'\nstatus: In Progress\n")
+        handoffs = self.repo / ".groove" / "handoffs"
+        handoffs.mkdir()
+        (handoffs / "GRV-0051.md").write_text("report")
+        (handoffs / "GRV-0060.brief.md").write_text("brief")
 
-    def listing(self, workspaces, agents):
-        ws, ag = self.repo / "ws.json", self.repo / "ag.json"
-        ws.write_text(json.dumps(workspaces))
-        ag.write_text(json.dumps(agents))
-        return run(SESSIONS, self.repo, "--workspaces", str(ws), "--agents", str(ag))
+    def listing(self, tabs=None, workspaces=None, agents=None):
+        args = []
+        for flag, data in (("--tabs", tabs), ("--workspaces", workspaces), ("--agents", agents)):
+            if data is not None:
+                path = self.repo / (flag.strip("-") + ".json")
+                path.write_text(json.dumps(data))
+                args += [flag, str(path)]
+        return run(SESSIONS, self.repo, *args)
 
     def test_join_and_flags(self):
-        r = self.listing({"workspaces": [{"id": "w1", "label": "GRV-0042"}, {"id": "w2", "name": "grv-0051"},
-                                         {"id": "w3", "label": "GRV-0007"}, {"id": "w4", "label": "scratch"}]},
-                         [{"workspace_id": "w1", "state": "working"}, {"workspaceId": "w2", "status": "idle"}])
+        r = self.listing({"tabs": [{"tab_id": "w1:t2", "workspace_id": "w1", "label": "GRV-0042"},
+                                   {"tab_id": "w2:t1", "workspace_id": "w2", "name": "grv-0051"},
+                                   {"tab_id": "w1:t3", "workspace_id": "w1", "label": "GRV-0007"},
+                                   {"tab_id": "w1:t1", "workspace_id": "w1", "label": "scratch"}]},
+                         {"workspaces": [{"workspace_id": "w1", "label": "Area one"}, {"id": "w2", "label": "Area two"}]},
+                         [{"tab_id": "w1:t2", "state": "working"}, {"tabId": "w2:t1", "status": "idle"}])
         out = r.stdout
         self.assertIn("Sessions (3 of 1 open)", out)
-        self.assertRegex(out, r"GRV-0042\s+ship\s+working\s+Add the retry guard\s+\.\./api-GRV-0042")
-        self.assertRegex(out, r"GRV-0051\s+scout\s+idle\s+Survey\s+report ✓")
-        self.assertIn("⚠ workspace GRV-0007 has no open task", out)
-        self.assertIn("⚠ GRV-0048 is In Progress with a worktree but no workspace", out)
+        self.assertRegex(out, r"GRV-0042\s+ship\s+working\s+Add the retry guard\s+Area one\s+\.\./api-GRV-0042")
+        self.assertRegex(out, r"GRV-0051\s+scout\s+idle\s+Survey\s+Area two\s+report ✓\s+\.\./notes",
+                         "no worktree: the task runs in its repo")
+        self.assertIn("⚠ tab GRV-0007 has no open task", out)
+        self.assertIn("⚠ GRV-0048 is In Progress and had a session, but has no tab", out)
+        self.assertIn("⚠ GRV-0060 is In Progress and had a session, but has no tab", out, "a brief, no worktree")
+        self.assertNotIn("GRV-0061", out, "worktree: true is a request, not a session")
+        self.assertNotIn("GRV-0062", out, "a plain In Progress task never had a session")
         self.assertNotIn("scratch", out)
         self.assertIn("over herdr.max_active (1)", out)
 
+    def test_task_space_from_before_2_2(self):
+        """groove 2.1 gave each task its own space: a workspace labelled with the task ID is still its session."""
+        out = self.listing({"tabs": []}, {"workspaces": [{"workspace_id": "w3", "label": "GRV-0048"},
+                                                         {"workspace_id": "w4", "label": "GRV-0009"}]},
+                           [{"workspace_id": "w3", "agent_status": "idle", "tab_id": "w3:t1"}]).stdout
+        self.assertRegex(out, r"GRV-0048\s+-\s+idle\s+Stalled\s+own space\s+\.\./api-GRV-0048")
+        self.assertNotIn("GRV-0048 is In Progress", out)
+        self.assertIn("⚠ workspace GRV-0009 has no open task", out)
+
+    def test_labels_must_look_like_task_ids(self):
+        """Without a configured prefix, any letters work, but tabs named like "oi-ops" aren't task sessions."""
+        (self.repo / "backlog.config.yml").unlink()
+        out = self.listing({"tabs": [{"tab_id": "w1:t1", "workspace_id": "w1", "label": "oi-ops"},
+                                     {"tab_id": "w1:t2", "workspace_id": "w1", "label": "GRV-0042"},
+                                     {"tab_id": "w1:t3", "workspace_id": "w1", "label": "GRV-0042.01x"}]}).stdout
+        self.assertIn("Sessions (1 of 1 open)", out)
+        self.assertNotIn("oi-ops", out)
+
     def test_real_herdr_output(self):
-        """herdr 0.9.5's own JSON (tests/fixtures/herdr-0.9.5): lists under "result", the state in agent_status."""
+        """herdr 0.9.5's own JSON (tests/fixtures/herdr-0.9.5): lists under "result", the state in agent_status,
+        agents carrying their tab_id."""
         fixtures = ROOT / "tests" / "fixtures" / "herdr-0.9.5"
+        tabs = json.loads((fixtures / "tab-list.json").read_text())
         ws = json.loads((fixtures / "workspace-list.json").read_text())
         ag = json.loads((fixtures / "agent-list.json").read_text())
-        labels = {"w1": "GRV-0042", "w2": "GRV-0051"}
-        for w in ws["result"]["workspaces"]:
-            w["label"] = labels[w["workspace_id"]]
-        out = self.listing(ws, ag).stdout
+        labels = {"w1:t1": "GRV-0042", "w2:t1": "GRV-0051"}
+        for t in tabs["result"]["tabs"]:
+            t["label"] = labels.get(t["tab_id"], t["label"])
+        out = self.listing(tabs, ws, ag).stdout
         self.assertIn("Sessions (2 of 1 open)", out)
-        self.assertRegex(out, r"GRV-0042\s+ship\s+idle\s+Add the retry guard", "the agent in w1 is idle")
-        self.assertRegex(out, r"GRV-0051\s+scout\s+no agent", "w2 has panes but no agent")
-        self.assertNotIn("GRV-0042 is In Progress with a worktree but no workspace", out)
+        self.assertRegex(out, r"GRV-0042\s+ship\s+idle\s+Add the retry guard\s+Area one", "the agent in w1:t1 is idle")
+        self.assertRegex(out, r"GRV-0051\s+scout\s+no agent\s+Survey\s+Area two", "w2:t1 has no agent")
+        self.assertNotIn("GRV-0042 is In Progress", out)
+        self.assertNotIn("notes", out.split("\n")[0])
 
     def test_bad_json(self):
-        (self.repo / "ws.json").write_text("not json")
-        self.assertEqual(run(SESSIONS, self.repo, "--workspaces", str(self.repo / "ws.json")).returncode, 2)
+        (self.repo / "tabs.json").write_text("not json")
+        self.assertEqual(run(SESSIONS, self.repo, "--tabs", str(self.repo / "tabs.json")).returncode, 2)
+
+    def test_needs_tabs_or_workspaces(self):
+        self.assertEqual(run(SESSIONS, self.repo).returncode, 2)
 
 
 class GraphRender(unittest.TestCase):

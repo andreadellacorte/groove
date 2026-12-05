@@ -17,7 +17,7 @@ groove-version: <installed plugin version>
 | `worklog.gate` | `off` | `off \| on \| strict` | The worklog gate Stop hook; `strict` counts any uncommitted file in the repo |
 | `graph.path` | blank (off) | folder path | Relationship graph folder; set by `/groove:graph-install` |
 | `herdr.enabled` | `off` | `on \| off` | The herdr session component: `/groove:session-start`, `-park`, `-list` |
-| `herdr.max_active` | `3` | positive integer | Cap on open task workspaces (the WIP limit) |
+| `herdr.max_active` | `3` | positive integer | Cap on open task tabs (the WIP limit) |
 
 **Hardcoded paths** (not configurable):
 
