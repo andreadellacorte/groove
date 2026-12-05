@@ -4,6 +4,28 @@ grooveherdr is the optional second plugin in the groove repo (`herdr/`). Its ver
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+### ✨ New
+
+- **The watch** (#53). Every two minutes the grooveherdr session runs `/grooveherdr:watch` (`scripts/watch.py check --notify`), under `/loop 2m /grooveherdr:watch`. It prints only what changed since the last check and notifies you when something needs you.
+  - **Agents:** finished turns, agents newly blocked, agents gone.
+  - **Groovespaces:** one newly behind the installed groove.
+  - **Pull requests:** in followed repositories, one newly ready or failing.
+  - **The board:** when it's down.
+  - **Finished turns no longer go unseen.** They're read from herdr's `completion_seq`, so a turn counts even when the agent reads `idle` before and after. That's always the case for a focused pane, where herdr never shows `done`.
+  - **What it watches:** every agent in a groovespace, plus agents in folders you follow (`watch.py config --follow`). The grooveherdr's own turns never count.
+- **The watch loop keeps going.**
+  - `/grooveherdr:status` starts it in the grooveherdr session when it isn't running.
+  - `restart_herdr.py` and `space.py open` start it again only when no check has come in recently, and only in a ready, idle session. In herdr 0.9.5 with Claude Code 2.1.337, a `/loop` survives a herdr restart and `/clear`, so usually there's nothing to do.
+  - A check warns you when more than one loop runs.
+  - `watch.py config --off` turns it off.
+- **The board marks finished turns** you haven't looked at as `finished` under NEEDS YOU, even when herdr shows `idle`. Going to the agent or peeking clears the mark. The board's header and the tab-bar line say `watch off` when the loop has stopped.
+
+### 🔧 Changes
+
+- `groovespaces.py` reports each agent's herdr name and `completion_seq`, read from `herdr agent list`. herdr omits `completion_seq` before an agent's first finished turn and resets it when its server restarts; both count as 0.
+
 ## [0.1.3] - 2026-12-05
 
 ### 🐞 Fixes

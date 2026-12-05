@@ -2,8 +2,8 @@
 """Keep the grooveherdr space: one herdr space with the grooveherdr chat (a Claude Code session named
 `grooveherdr`) on the left and the board on the right. Safe to run any number of times.
 
-  open    focus the space if it exists (restarting the chat's Claude session if it exited, and the board,
-          which herdr's restore doesn't re-run), or create it:
+  open    focus the space if it exists (restarting the chat's Claude session if it exited, the board, which
+          herdr's restore doesn't re-run, and the watch loop if it stopped: watch.py ensure-loop), or create it:
           `herdr workspace create`, then herdr's `layout.apply` replaces its first tab with chat + board,
           then `herdr agent start grooveherdr` in the chat pane. Never creates a second space and never
           touches any other space.
@@ -207,6 +207,9 @@ def cmd_open(a):
         else:
             result["agent"] = "running"
         result["board"] = ensure_board(ws["workspace_id"])
+        if result["agent"] == "running":
+            import watch
+            result["watch"] = watch.ensure_loop()  # no waiting here: open runs from a key binding
     else:
         code, data = herdr("workspace", "create", "--cwd", home, "--label", label, "--no-focus")
         if code != 0:

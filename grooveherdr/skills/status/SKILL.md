@@ -25,7 +25,8 @@ The user sees every groovespace (a repo with `.groove/`, with its worktrees) wit
    - each `needs_upgrade` line: `/grooveherdr:upgrade <name>`.
    - a groovespace with no daily log on a workday, or uncommitted groove files.
 4. **Tell the user when they're elsewhere.** When something needs their decision, or a job they asked you to watch finishes, post a notification as well as answering here: `herdr notification show "grooveherdr" --body "<what, and where: groovespace · space · agent>" --sound request`. herdr's `open_notification_target` key (default `prefix+o`) jumps there. Notify only when you're blocked on the user or work they asked about has finished, not for routine status.
-5. `tell <agent> <message>`: find the agent by name or pane ID in `agents_detail`. If it's `blocked`, show what it's asking (`herdr agent read <pane> --source recent-unwrapped --lines 40`) and ask the user instead of sending. Otherwise send it with `herdr agent prompt <pane> "<message>"`, without waiting, and say where it went.
+5. **The watch.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" status --json`. If `here` is true (this is the grooveherdr session), `enabled` is true and `loop` isn't `running`, start the watch: run the loop skill with `2m /grooveherdr:watch` (the same as typing `/loop 2m /grooveherdr:watch`), and say so in one line. Never start it in any other session, or when it's running already.
+6. `tell <agent> <message>`: find the agent by name or pane ID in `agents_detail`. If it's `blocked`, show what it's asking (`herdr agent read <pane> --source recent-unwrapped --lines 40`) and ask the user instead of sending. Otherwise send it with `herdr agent prompt <pane> "<message>"`, without waiting, and say where it went.
 
 ## Where this runs
 
@@ -33,6 +34,6 @@ The grooveherdr space (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" open`, 
 
 ## Constraints
 
-- Read-only, apart from messages the user asked to route.
+- Read-only, apart from messages the user asked to route and starting the watch loop in step 5.
 - Never stop, close, restart or answer anything here: upgrades go through `/grooveherdr:upgrade`, which asks first.
 - Don't run bare `herdr`: it opens the TUI.

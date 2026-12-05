@@ -1,0 +1,55 @@
+{
+  "id": "cli:agent:list",
+  "result": {
+    "agents": [
+      {
+        "agent": "claude",
+        "agent_session": {
+          "agent": "claude",
+          "kind": "id",
+          "source": "herdr:claude",
+          "value": "00000000-0000-0000-0000-000000000000"
+        },
+        "agent_status": "done",
+        "completion_seq": 8,
+        "cwd": "{OTHER}",
+        "focused": false,
+        "foreground_cwd": "{OTHER}",
+        "interactive_ready": true,
+        "name": "grooveherdr",
+        "pane_id": "w1:p2",
+        "revision": 1,
+        "state_change_seq": 8,
+        "tab_id": "w1:t2",
+        "terminal_id": "term_0",
+        "terminal_title": "\u2733 Grooveherdr watch loop",
+        "terminal_title_stripped": "Grooveherdr watch loop",
+        "workspace_id": "w1"
+      },
+      {
+        "agent": "claude",
+        "agent_session": {
+          "agent": "claude",
+          "kind": "id",
+          "source": "herdr:claude",
+          "value": "00000000-0000-0000-0000-000000000001"
+        },
+        "agent_status": "idle",
+        "cwd": "{OTHER}",
+        "focused": true,
+        "foreground_cwd": "{OTHER}",
+        "interactive_ready": true,
+        "name": "worker",
+        "pane_id": "w2:p1",
+        "revision": 1,
+        "state_change_seq": 4,
+        "tab_id": "w2:t1",
+        "terminal_id": "term_1",
+        "terminal_title": "\u2733 Pong reply test",
+        "terminal_title_stripped": "Pong reply test",
+        "workspace_id": "w2"
+      }
+    ],
+    "type": "agent_list"
+  }
+}
