@@ -261,15 +261,17 @@ class Board(unittest.TestCase):
 
 class Space(unittest.TestCase):
     def test_layout_is_chat_beside_board(self):
+        cfg = tempfile.mkdtemp()
         p = subprocess.run([sys.executable, str(SCRIPTS / "space.py"), "layout", "--home", "/tmp"],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, env=dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=cfg))
         self.assertEqual(p.returncode, 0, p.stderr)
         root = json.loads(p.stdout)
         self.assertEqual(root["type"], "split")
         self.assertEqual(root["first"]["label"], "chat")
         self.assertNotIn("command", root["first"], "the chat pane is a shell the Claude session starts in")
         self.assertEqual(root["second"]["label"], "board")
-        self.assertTrue(root["second"]["command"][-1].endswith("board.py"))
+        self.assertEqual(root["second"]["command"], [os.path.join(cfg, "run"), "board.py"],
+                         "the board runs through the runner, not the plugin's install path")
 
 
 class Setup(unittest.TestCase):
@@ -279,7 +281,9 @@ class Setup(unittest.TestCase):
         stub.parent.mkdir()
         stub.write_text("#!/bin/sh\necho 'config: ok'\n")
         stub.chmod(0o755)
-        self.env = dict(os.environ, PATH="{}:{}".format(stub.parent, os.environ["PATH"]))
+        self.cfg = self.t / "plugin-config"
+        self.env = dict(os.environ, PATH="{}:{}".format(stub.parent, os.environ["PATH"]),
+                        HERDR_PLUGIN_CONFIG_DIR=str(self.cfg))
 
     def setup(self, *args):
         p = subprocess.run([sys.executable, str(SCRIPTS / "setup.py")] + list(args), capture_output=True, text=True,
@@ -295,7 +299,9 @@ class Setup(unittest.TestCase):
         text = cfg.read_text()
         self.assertIn('command = "grooveherdr.open"', text)
         self.assertIn('agent_panel_sort = "priority"', text)
-        self.assertIn("--line", text)
+        self.assertIn('command = "{}/run groovespaces.py --line"'.format(self.cfg), text,
+                      "the tab-bar entry calls the runner in the plugin's config folder")
+        self.assertTrue(os.access(str(self.cfg / "run"), os.X_OK))
         self.assertIn("already set up", self.setup("install", "--config", str(cfg)))
         self.setup("remove", "--config", str(cfg))
         self.assertEqual(cfg.read_text(), original)
@@ -307,6 +313,47 @@ class Setup(unittest.TestCase):
         text = cfg.read_text()
         self.assertEqual(text.count("[ui]"), 1, "a second [ui] table would be invalid TOML")
         self.assertNotIn("agent_panel_sort", text)
+
+
+class Runner(unittest.TestCase):
+    """runner.py: a script in grooveherdr's config folder that finds the plugin's current install folder."""
+
+    def setUp(self):
+        self.t = Path(tempfile.mkdtemp())
+        self.cfg = self.t / "plugin-config"
+        self.bin = self.t / "bin"
+        self.bin.mkdir()
+        self.env = dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=str(self.cfg),
+                        PATH="{}:{}".format(self.bin, os.environ["PATH"]))
+        p = subprocess.run([sys.executable, str(SCRIPTS / "runner.py")], capture_output=True, text=True, env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.run_path = p.stdout.strip()
+
+    def herdr_stub(self, body):
+        stub = self.bin / "herdr"
+        stub.write_text("#!/bin/sh\n" + body + "\n")
+        stub.chmod(0o755)
+
+    def test_it_runs_scripts_from_the_folder_herdr_reports(self):
+        self.assertEqual(self.run_path, str(self.cfg / "run"))
+        root = self.t / "installed" / "grooveherdr"
+        (root / "scripts").mkdir(parents=True)
+        (root / "scripts" / "hello.py").write_text("import sys; print('hello from', sys.argv[1:])\n")
+        listing = {"result": {"plugins": [{"plugin_id": "other", "plugin_root": "/nope"},
+                                          {"plugin_id": "grooveherdr", "plugin_root": str(root)}]}}
+        self.herdr_stub("echo '{}'".format(json.dumps(listing)))
+        p = subprocess.run([self.run_path, "hello.py", "a", "b"], capture_output=True, text=True, env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), "hello from ['a', 'b']")
+
+    def test_it_falls_back_to_the_folder_it_was_written_from(self):
+        self.herdr_stub("exit 1")
+        report = self.t / "report.json"
+        report.write_text(json.dumps(report_with(["blocked"])))
+        p = subprocess.run([self.run_path, "board.py", "--once", "--report", str(report)], capture_output=True,
+                           text=True, env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("NEEDS YOU", p.stdout)
 
 
 if __name__ == "__main__":

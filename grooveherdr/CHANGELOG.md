@@ -4,6 +4,13 @@ grooveherdr is the optional second plugin in the groove repo (`herdr/`). Its ver
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-05
+
+### 🐞 Fixes
+
+- **The tab-bar line and the board survive `herdr plugin update`** (#42). Both recorded the plugin's install path, which changes on every update. They now call `run`, a small runner in grooveherdr's config folder (`scripts/runner.py` writes it). Each time it runs, it finds the plugin's current folder through `herdr plugin list`, falling back to the folder it was written from.
+- **Upgrading from 0.1.0 or 0.1.1:** run `setup.py install` once more, to switch the tab-bar entry to the runner. The board switches by itself the next time `open` restarts it.
+
 ## [0.1.1] - 2026-12-05
 
 ### 🐞 Fixes
