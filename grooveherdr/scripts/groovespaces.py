@@ -7,6 +7,10 @@ A groovespace is one repo with a .groove/index.md, together with its git worktre
   - Claude Code's history (the cwd recorded in each project's newest transcript),
   - the registry this script keeps, so a groovespace stays listed after its panes close.
 
+It also reports grooveherdr's own versions on both sides (`grooveherdr`): the Claude Code plugin and the herdr
+plugin, each against the newest copy Claude Code has seen (its plugin cache and its clone of the marketplace, the
+same repo herdr installs from), so grooveherdr can tell when it's behind itself.
+
 For each groovespace it reports the repo's groove-version, the groove plugin version installed for it and
 the newest one available, the task store and its task counts, today's daily log, uncommitted files, and
 the herdr spaces and agents (by state) whose panes run in it. Each agent carries herdr's `completion_seq`,
@@ -16,7 +20,7 @@ never shows `done`), so a watch can tell that a turn finished between two looks.
 Usage:
   groovespaces.py [--json | --line] [--no-live] [--no-history]
                   [--panes FILE --workspaces FILE [--agents FILE] [--tabs FILE]] [--session-file FILE] [--claude-dir DIR]
-                  [--plugins-dir DIR] [--registry FILE] [--forget PATH] [--unforget PATH]
+                  [--plugins-dir DIR] [--registry FILE] [--forget PATH] [--unforget PATH] [--herdr-plugins FILE]
 
 --line prints one short status line for herdr's tab bar (live panes and the registry only, so it's quick).
 Groovespaces under the system temp dirs or the cache folder ($XDG_CACHE_HOME, default ~/.cache: test repos and
@@ -263,6 +267,34 @@ def plugin_versions(plugins_dir, root):
     return installed, available, path if available and os.path.isdir(path) else ""
 
 
+def own_versions(plugins_dir, herdr_plugins):
+    """grooveherdr's own versions: {"claude": {...}, "herdr": {...}, "projects": [...], "behind": [...]}, or {} when
+    it's installed on neither side. `installed` on the Claude Code side is the lowest across the folders it's installed
+    for (any one behind counts); `available` is the newest copy Claude Code has seen. herdr_plugins: `herdr plugin
+    list` entries."""
+    data = load_json(read(os.path.join(plugins_dir, "installed_plugins.json"))) or {}
+    entries = (data.get("plugins") or data).get("grooveherdr@groove", []) if isinstance(data, dict) else []
+    entries = [e for e in entries if isinstance(e, dict) and re.match(r"^\d+\.\d+\.\d+$", e.get("version") or "")]
+    plugin = next((p for p in herdr_plugins or [] if p.get("plugin_id") == "grooveherdr"), None)
+    if not entries and not plugin:
+        return {}
+    market = os.path.join(plugins_dir, "marketplaces", "groove", "grooveherdr")
+    market_claude = (load_json(read(os.path.join(market, ".claude-plugin", "plugin.json"))) or {}).get("version", "")
+    m = re.search(r'^version\s*=\s*"([\d.]+)"', read(os.path.join(market, "herdr-plugin.toml")), re.M)
+    market_herdr = m.group(1) if m else ""
+    cached = [os.path.basename(d) for d in glob.glob(os.path.join(plugins_dir, "cache", "groove", "grooveherdr", "*"))]
+    newest = lambda vs: max((v for v in vs if re.match(r"^\d+\.\d+\.\d+$", v or "")), key=version_tuple, default="")  # noqa: E731
+    claude = {"installed": min((e["version"] for e in entries), key=version_tuple, default=""),
+              "available": newest(cached + [market_claude])}
+    herdr = {"installed": (plugin or {}).get("version", ""), "available": newest([market_herdr, market_claude])}
+    behind = []
+    for side, v in (("Claude Code", claude), ("herdr", herdr)):
+        if v["installed"] and v["available"] and version_tuple(v["installed"]) < version_tuple(v["available"]):
+            behind.append("{} side {} → {}".format(side, v["installed"], v["available"]))
+    return {"claude": claude, "herdr": herdr, "behind": behind,
+            "projects": sorted({e.get("projectPath", "") for e in entries if e.get("projectPath")})}
+
+
 def task_counts(root):
     """(store, {status: n}). Backlog.md (groove 2.x) or beans (groove 1.x)."""
     counts = {}
@@ -353,6 +385,9 @@ def text(report):
         lines.append("  " + ", ".join(extras))
         for b in g["needs_upgrade"]:
             lines.append("  ⚠ " + b)
+    for b in (report.get("grooveherdr") or {}).get("behind", []):
+        lines.append("")
+        lines.append("grooveherdr ⚠ " + b + " (/grooveherdr:upgrade grooveherdr)")
     for n in report["notes"]:
         lines.append("")
         lines.append("note: " + n)
@@ -401,7 +436,7 @@ def watch_state(now=None):
 
 def collect(live=True, history=True, panes_file=None, workspaces_file=None, session_path=None, claude_dir=None,
             plugins_dir=None, registry=None, forget=(), include_temp=False, agents_file=None, unforget=(),
-            tabs_file=None):
+            tabs_file=None, herdr_plugins_file=None):
     """The report: every groovespace with its status, plus herdr's agents outside any groovespace."""
     claude_dir = claude_dir or os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     plugins_dir = plugins_dir or os.path.join(claude_dir, "plugins")
@@ -413,6 +448,13 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
         if note:
             notes.append(note)
     labels = {w.get("workspace_id"): w.get("label") or w.get("workspace_id") for w in workspaces}
+    if herdr_plugins_file:
+        herdr_plugins = herdr_list(load_json(read(herdr_plugins_file)), "plugins")
+    elif live and panes:
+        code, out = run(["herdr", "plugin", "list", "--json"])
+        herdr_plugins = herdr_list(load_json(out), "plugins") if code == 0 else []
+    else:
+        herdr_plugins = []
 
     candidates = [p.get("foreground_cwd") or p.get("cwd") for p in panes]
     if history:
@@ -438,6 +480,7 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
                     "number": w.get("number") or 0, "tabs": w.get("tabs", [])}
                    for w in sorted(workspaces, key=lambda w: w.get("number") or 0)],
         "other_agents": other,
+        "grooveherdr": own_versions(plugins_dir, herdr_plugins),
         "registry": registry,
         "forgotten": sorted(gone),
         "notes": notes,
@@ -457,6 +500,8 @@ def line(report):
         parts.append("{} done".format(done))
     if behind:
         parts.append("{} behind".format(behind[0] if len(behind) == 1 else len(behind)))
+    if (report.get("grooveherdr") or {}).get("behind"):
+        parts.append("grooveherdr behind")
     if watch_state() == "stale":
         parts.append("watch off")
     if len(parts) == 1:
@@ -474,6 +519,7 @@ def main():
     ap.add_argument("--workspaces")
     ap.add_argument("--agents")
     ap.add_argument("--tabs")
+    ap.add_argument("--herdr-plugins", help="saved `herdr plugin list --json` output")
     ap.add_argument("--session-file")
     ap.add_argument("--claude-dir")
     ap.add_argument("--plugins-dir")
@@ -486,7 +532,7 @@ def main():
     report = collect(live=not a.no_live, history=not (a.no_history or a.line), panes_file=a.panes,
                      workspaces_file=a.workspaces, session_path=a.session_file, claude_dir=a.claude_dir,
                      plugins_dir=a.plugins_dir, registry=a.registry, forget=a.forget, include_temp=a.include_temp,
-                     agents_file=a.agents, unforget=a.unforget, tabs_file=a.tabs)
+                     agents_file=a.agents, unforget=a.unforget, tabs_file=a.tabs, herdr_plugins_file=a.herdr_plugins)
     if a.line:
         print(line(report))
     else:

@@ -237,6 +237,10 @@ def build_model(report, seen=None, recaps=None):
             flags.append("{} uncommitted".format(g["uncommitted"]))
         groove.append({"name": g["name"], "summary": "groove {} · {} · log today {}".format(
             g.get("groove_version") or "?", tasks, "✓" if g.get("daily_log_today") else "–"), "flags": flags})
+    own = report.get("grooveherdr") or {}
+    if own.get("behind"):  # grooveherdr itself; listed only when it's behind
+        groove.append({"name": "grooveherdr", "summary": "update: tell the grooveherdr, or /grooveherdr:upgrade grooveherdr",
+                       "flags": list(own["behind"])})
     order = list(needs)
     for sp in spaces:
         rest_of = [s for s in sp["sessions"] if s not in needs]

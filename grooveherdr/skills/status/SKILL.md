@@ -23,6 +23,7 @@ The user sees every groovespace (a repo with `.groove/`, with its worktrees) wit
    - `blocked` agents: where they are (space, title) and `herdr agent focus <pane>` to answer them. Never answer for the user.
    - `done` agents: finished and waiting for a look.
    - each `needs_upgrade` line: `/grooveherdr:upgrade <name>`.
+   - grooveherdr itself behind (the report's `grooveherdr.behind`): `/grooveherdr:upgrade grooveherdr`, or the user can just say "update grooveherdr".
    - a groovespace with no daily log on a workday, or uncommitted groove files.
 4. **Tell the user when they're elsewhere.** When something needs their decision, or a job they asked you to watch finishes, post a notification as well as answering here: `herdr notification show "grooveherdr" --body "<what, and where: groovespace · space · agent>" --sound request`. herdr's `open_notification_target` key (default `prefix+o`) jumps there. Notify only when you're blocked on the user or work they asked about has finished, not for routine status.
 5. **The watch.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" status --json`. If `here` is true (this is the grooveherdr session), `enabled` is true and `loop` isn't `running`, start the watch the way `/grooveherdr:watch start` does: CronList first, and the loop skill with `2m /grooveherdr:watch` only if no scheduled task runs it. Say so in one line. Never start it in any other session.

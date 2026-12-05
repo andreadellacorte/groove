@@ -1,6 +1,6 @@
 ---
 name: upgrade
-description: "Bring a groovespace (a repo with .groove/) to the newest installed groove: preflight, wait until its herdr agents are idle, ask the user, update the plugin for that repo, run /groove:admin-update in a fresh herdr pane, commit, then offer the herdr restart that moves its live sessions to the new version. Use $ARGUMENTS as the groovespace name or path; `verify` after a restart."
+description: "Bring a groovespace (a repo with .groove/) to the newest installed groove: preflight, wait until its herdr agents are idle, ask the user, update the plugin for that repo, run /groove:admin-update in a fresh herdr pane, commit, then offer the herdr restart that moves its live sessions to the new version. Use $ARGUMENTS as the groovespace name or path; `verify` after a restart; `grooveherdr` to update grooveherdr itself, on both its Claude Code and herdr sides."
 license: MIT
 allowed-tools: Read Glob Grep Bash(python3:*) Bash(herdr:*) Bash(git:*) Bash(claude plugin:*) AskUserQuestion
 metadata:
@@ -9,7 +9,7 @@ metadata:
 
 # upgrade
 
-Use $ARGUMENTS as the groovespace's name or path. `verify` (alone or with a name) checks the result after the herdr restart.
+Use $ARGUMENTS as the groovespace's name or path. `verify` (alone or with a name) checks the result after the herdr restart. `grooveherdr` updates grooveherdr itself (see the end); so does a plain request like "update grooveherdr".
 
 ## Outcome
 
@@ -51,6 +51,18 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
    - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board`: the grooveherdr board is `running`, or it was down and is now `restarted`. Say which. It never touches the chat or creates the space. `no board pane` or `busy` means the space needs a look; suggest `space.py open`;
    - groovespaces.py: `needs_upgrade` is empty for the groovespace;
    - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_resume.py"`: its Claude agents are `fresh` (groove's new context arrived on resume), `no turn yet`, or `stale`. A resumed session writes its hook entries only with its next turn, so `no turn yet` is normal. `stale` means it worked since the restart without the new context; list those and suggest `/clear` in each.
+
+## Updating grooveherdr itself (`grooveherdr`)
+
+grooveherdr has two sides that update separately: the Claude Code plugin (this session's skills) and the herdr plugin (the space, the board, the keys).
+
+1. **Check.** Run `claude plugin marketplace update groove`, so the newest release is known. Then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --json` and read `grooveherdr`: `installed` and `available` on each side, `projects` (the folders the Claude Code side is installed for), `behind`. If nothing is behind, say so and stop.
+2. **Ask** with AskUserQuestion. Show the version change on each side. Updating is safe while agents work, because neither side touches them.
+3. **Claude Code side:** for each folder in `projects`, run `cd <folder> && claude plugin update grooveherdr@groove --scope project` (`--scope user` if that's where it's installed).
+4. **herdr side:** `herdr plugin update grooveherdr -y`.
+5. **Pick it up.** Run groovespaces.py again: `behind` must be empty.
+   - **This session and the board** still run the old code. A herdr restart moves both: the session resumes with the new skills, and `restart_herdr.py` starts the board again from the new plugin.
+   - **Offer the restart** as in step 8, with the same rules. Until then, say that the new version takes effect after it.
 
 ## Constraints
 
