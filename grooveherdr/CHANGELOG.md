@@ -4,7 +4,13 @@ grooveherdr is the optional second plugin in the groove repo (`herdr/`). Its ver
 
 ## [Unreleased]
 
-## [0.1.0] - unreleased
+## [0.1.1] - 2026-12-05
+
+### 🐞 Fixes
+
+- `space.py open` restarts the board after a herdr restart. herdr's restore brings the board pane back but re-runs only agents, so the board was left as a bare shell.
+
+## [0.1.0] - 2026-12-05
 
 ### ✨ New
 

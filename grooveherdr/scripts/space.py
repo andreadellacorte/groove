@@ -2,7 +2,8 @@
 """Keep the grooveherdr space: one herdr space with the grooveherdr chat (a Claude Code session named
 `grooveherdr`) on the left and the board on the right. Safe to run any number of times.
 
-  open    focus the space if it exists (restarting the chat's Claude session if it exited), or create it:
+  open    focus the space if it exists (restarting the chat's Claude session if it exited, and the board,
+          which herdr's restore doesn't re-run), or create it:
           `herdr workspace create`, then herdr's `layout.apply` replaces its first tab with chat + board,
           then `herdr agent start grooveherdr` in the chat pane. Never creates a second space and never
           touches any other space.
@@ -124,6 +125,27 @@ def pane_busy(pane_id):
     return bool(names - SHELLS)
 
 
+def board_running(pane_id):
+    code, data = herdr("pane", "process-info", "--pane", pane_id)
+    procs = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
+    return any("board.py" in " ".join(p.get("argv") or [p.get("name", "")]) for p in procs)
+
+
+def ensure_board(workspace_id):
+    """herdr's restore brings panes back but re-runs only agents, so after a restart the board pane is a bare
+    shell: start the board in it again."""
+    pane = next((p for p in panes_of(workspace_id) if (p.get("label") or "") == "board"), None)
+    if not pane:
+        return "no board pane"
+    if board_running(pane["pane_id"]):
+        return "running"
+    if pane_busy(pane["pane_id"]):
+        return "the board pane is busy; left alone"
+    herdr("pane", "run", pane["pane_id"], "{} {}".format(shlex.quote(sys.executable),
+                                                          shlex.quote(os.path.join(HERE, "board.py"))))
+    return "restarted"
+
+
 def seed(no_seed):
     """Give a new grooveherdr session its first turn: a status, which also gives it a transcript, so herdr's
     restore can resume it later (Claude Code writes a session's transcript with its first message)."""
@@ -170,6 +192,7 @@ def cmd_open(a):
                 result["agent"] = "no idle chat pane to start the grooveherdr session in"
         else:
             result["agent"] = "running"
+        result["board"] = ensure_board(ws["workspace_id"])
     else:
         code, data = herdr("workspace", "create", "--cwd", home, "--label", label, "--no-focus")
         if code != 0:
