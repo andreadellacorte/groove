@@ -28,7 +28,7 @@ The user hears about what changed since the last check, once, and only what need
    - `blocked`: where it is, and `herdr agent focus <pane>` to answer it. Never answer for the user. The script has notified them.
    - `finished` by a followed agent: read its last lines (`herdr agent read <pane> --source recent-unwrapped --lines 40`). If it ends with a report, a question, or something the user asked to hear about, say what in one or two lines and notify them: `herdr notification show "grooveherdr" --body "<what> · <where>" --sound request`. If it's routine, one line.
    - `finished` by another agent: one line, without reading its pane, unless it's work the user asked you to watch.
-   - `behind`: `/grooveherdr:upgrade <groovespace>`.
+   - `behind`: `/grooveherdr:upgrade <groovespace>`. For `behind grooveherdr`, grooveherdr itself is out of date: `/grooveherdr:upgrade grooveherdr`.
    - `pr-ready`, `pr-failing`, `pr-new`, `pr-closed`: the pull request and what it means. Merging is the user's call.
    - `board`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board` starts it again; run it.
    - `gone`: one line.

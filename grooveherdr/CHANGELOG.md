@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
+### ✨ New
+
+- **grooveherdr knows when it's behind itself.**
+  - **Both sides are checked:** `groovespaces.py` reports grooveherdr's own versions (`grooveherdr`), its Claude Code plugin and its herdr plugin. Each is compared with the newest copy Claude Code has seen.
+  - **Shown like groove:** the watch reports it as `behind grooveherdr` and notifies you, the tab bar says `grooveherdr behind`, and the board and `/grooveherdr:status` list it.
+  - **To update:** tell the grooveherdr to update itself, or run `/grooveherdr:upgrade grooveherdr`. It refreshes the marketplace, updates both sides, and offers the herdr restart that moves the session and the board to the new code.
+
 ## [0.3.0] - 2026-12-05
 
 ### ✨ New

@@ -63,7 +63,7 @@ Keys: `↑↓` select, `enter` go to the session, `p` peek at its last lines, `m
 |---|---|
 | `/grooveherdr:status` | every groovespace: groove version, tasks, today's log, its agents by state, and what needs you. `tell <agent> <message>` routes a message to any agent. Notifies you when it's blocked on you or a job you asked about finishes |
 | `/grooveherdr:watch` | one check of the watch: what changed since the last one. It runs by itself under `/loop 2m /grooveherdr:watch`; `config` sets what it follows |
-| `/grooveherdr:upgrade <groovespace>` | bring a groovespace to the newest installed groove, in order: preflight (clean tree, a dry run of the migration); wait until its agents are idle; ask you; update its plugin; run `/groove:admin-update` in a fresh pane; commit. Then offer the herdr restart that resumes its live sessions on the new version. `verify` checks afterwards |
+| `/grooveherdr:upgrade <groovespace>` | bring a groovespace to the newest installed groove, in order: preflight (clean tree, a dry run of the migration); wait until its agents are idle; ask you; update its plugin; run `/groove:admin-update` in a fresh pane; commit. Then offer the herdr restart that resumes its live sessions on the new version. `verify` checks afterwards. `grooveherdr` (or just "update grooveherdr") updates grooveherdr itself, on both sides |
 
 ## The watch
 
@@ -71,7 +71,7 @@ herdr shows each agent's current state, so an agent that goes idle → working �
 
 Every two minutes the grooveherdr session runs `/grooveherdr:watch` (`scripts/watch.py check --notify`). It prints only what changed since the last check, and posts a herdr notification for what needs you:
 - **Agents:** a turn finished, an agent newly blocked, an agent gone. Every agent in a groovespace counts, plus the ones you follow outside them. The grooveherdr's own turns never count.
-- **Groovespaces:** one newly behind the installed groove.
+- **Groovespaces:** one newly behind the installed groove. grooveherdr itself counts too, when either of its sides is behind; the tab bar then says `grooveherdr behind`.
 - **Pull requests:** in the repositories you follow, one newly ready, failing, opened or closed.
 - **The board:** the grooveherdr board, when it's down.
 

@@ -208,6 +208,56 @@ class Groovespaces(unittest.TestCase):
             self.assertEqual(names, [])
 
 
+class OwnVersions(unittest.TestCase):
+    """grooveherdr knows when it's behind itself, on its Claude Code side and its herdr side."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import groovespaces
+        self.g = groovespaces
+        self.plugins = Path(tempfile.mkdtemp())
+        for v in ("0.2.2", "0.3.0"):
+            (self.plugins / "cache" / "groove" / "grooveherdr" / v).mkdir(parents=True)
+        market = self.plugins / "marketplaces" / "groove" / "grooveherdr"
+        (market / ".claude-plugin").mkdir(parents=True)
+        (market / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": "0.3.1"}))
+        (market / "herdr-plugin.toml").write_text('id = "grooveherdr"\nversion = "0.3.1"\n')
+
+    def installed(self, *versions):
+        (self.plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"grooveherdr@groove": [
+            {"scope": "project", "projectPath": "/home/x/hub{}".format(i), "version": v} for i, v in enumerate(versions)]}}))
+
+    def test_behind_on_both_sides(self):
+        self.installed("0.3.0", "0.2.2")
+        own = self.g.own_versions(str(self.plugins), [{"plugin_id": "grooveherdr", "version": "0.3.0"}])
+        self.assertEqual(own["claude"], {"installed": "0.2.2", "available": "0.3.1"}, "the lowest installed counts")
+        self.assertEqual(own["behind"], ["Claude Code side 0.2.2 → 0.3.1", "herdr side 0.3.0 → 0.3.1"])
+        self.assertEqual(own["projects"], ["/home/x/hub0", "/home/x/hub1"])
+        report = {"groovespaces": [], "other_agents": [], "grooveherdr": own}
+        self.assertEqual(self.g.line(report), "groove · grooveherdr behind")
+        self.assertIn("grooveherdr ⚠ herdr side 0.3.0 → 0.3.1", self.g.text(dict(report, herdr={"live": False, "spaces": 0, "agents": 0}, notes=[])))
+
+    def test_up_to_date_and_not_installed(self):
+        self.installed("0.3.1")
+        own = self.g.own_versions(str(self.plugins), [{"plugin_id": "grooveherdr", "version": "0.3.1"}])
+        self.assertEqual(own["behind"], [])
+        (self.plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {}}))
+        self.assertEqual(self.g.own_versions(str(self.plugins), []), {}, "groove without grooveherdr: nothing to say")
+
+    def test_the_watch_and_the_board_report_it(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        import board
+        cfg = {"follow": [], "repos": [], "enabled": True}
+        before = watch.snapshot({"groovespaces": [], "other_agents": [], "grooveherdr": {"behind": []}}, cfg)
+        report = {"groovespaces": [], "other_agents": [], "grooveherdr": {"behind": ["herdr side 0.3.0 → 0.3.1"]}}
+        events = watch.diff(before, watch.snapshot(report, cfg))
+        self.assertEqual([watch.describe(e) for e in events], ["behind    grooveherdr: herdr side 0.3.0 → 0.3.1"])
+        model = board.build_model(report)
+        self.assertEqual([(g["name"], g["flags"]) for g in model["groovespaces"]],
+                         [("grooveherdr", ["herdr side 0.3.0 → 0.3.1"])])
+
+
 class ScratchFolders(unittest.TestCase):
     """#49: groovespaces in the cache folder (the groove × herdr check's fixture lives in ~/.cache) aren't listed."""
 

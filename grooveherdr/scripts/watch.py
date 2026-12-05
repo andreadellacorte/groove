@@ -169,7 +169,8 @@ def board_state():
 
 def snapshot(report, cfg, own_pane=None, prs=None, board=""):
     return {"agents": agents_of(report, cfg["follow"], own_pane),
-            "behind": {g["name"]: list(g.get("needs_upgrade") or []) for g in report.get("groovespaces", [])},
+            "behind": dict({g["name"]: list(g.get("needs_upgrade") or []) for g in report.get("groovespaces", [])},
+                           grooveherdr=list((report.get("grooveherdr") or {}).get("behind", []))),
             "prs": prs or {}, "board": board}
 
 
