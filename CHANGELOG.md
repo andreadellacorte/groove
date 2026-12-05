@@ -6,6 +6,15 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-05
+
+### 🐞 Fixes
+
+- **Work log entries written for the worklog gate are counted** (#21). The session status line counts `### <thread>` headings under `## Work log`, but nothing asked for them. Now:
+  - the gate's close-out step and the keep-track rule ask for a `### <thread>` entry, and the daily-start template has a one-line example;
+  - the count stops at the next `## ` heading, so sections `daily-end` adds later aren't counted;
+  - `/groove:session-start` writes one `### <task-id> — <title>` entry per task, and `/groove:session-park` updates it instead of adding a second heading.
+
 ## [2.1.1] - 2026-12-05
 
 ### 🐞 Fixes

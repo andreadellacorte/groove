@@ -72,7 +72,9 @@ def status_lines(cfg):
         if not os.path.exists(path):
             return "Today's log: not started (`/groove:daily-start` creates it)."
         text = read(path)
+        # one `### <thread>` heading per thread of work, between `## Work log` and the next `## ` heading
         work = text.split("## Work log", 1)[1] if "## Work log" in text else ""
+        work = re.split(r"^## ", work, maxsplit=1, flags=re.M)[0]
         entries = len(re.findall(r"^### ", work, re.M))
         return "Today's log: {} Work log {}.".format(entries, "entry" if entries == 1 else "entries")
 

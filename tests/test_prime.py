@@ -76,6 +76,19 @@ class SessionStart(unittest.TestCase):
             (tasks / "grv-000{} - t.md".format(i)).write_text("---\nid: GRV-000{}\nstatus: {}\n---\n".format(i, status))
         self.assertIn("Tasks: 1 In Progress, 2 To Do", context(repo, {"PATH": "/usr/bin:/bin"}))
 
+    def test_work_log_counts_thread_headings_until_the_next_section(self):
+        from datetime import date
+        repo = make_repo()
+        daily = repo / ".groove" / "memory" / "daily"
+        daily.mkdir(parents=True)
+        log = daily / (date.today().isoformat() + ".md")
+        log.write_text("# today\n\n## Work log\n\n<!-- one \"### <thread> — what, for whom\" entry per thread -->\n\n"
+                       "### GRV-0001 — the first thread\n- did a thing\n- and another\n\n### a second thread\n- x\n\n"
+                       "## Done today\n\n### a closing section heading, not an entry\n")
+        self.assertIn("Today's log: 2 Work log entries.", context(repo))
+        log.write_text("## Work log\n\n- a bullet\n- another bullet\n")
+        self.assertIn("Today's log: 0 Work log entries.", context(repo), "bullets aren't threads")
+
     def test_a_missing_task_store_is_said(self):
         self.assertIn("Tasks: not set up yet", context(make_repo()))
 

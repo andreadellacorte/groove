@@ -83,7 +83,7 @@ def main():
     if graph:
         step2 += ", and add or update a node in {}/ for any new person, team, product or resource (/groove:graph-node)".format(graph)
     steps = [
-        "(1) add or update this thread's entry under ## Work log in .groove/memory/daily/{}.md "
+        "(1) add or update this thread's `### <thread>` entry under ## Work log in .groove/memory/daily/{}.md "
         "(create the file and section if missing): what was done and for whom, artefacts (paths, links), "
         "decisions, and what is still open. One entry per thread of work; update it when the thread continues".format(today),
         step2,
