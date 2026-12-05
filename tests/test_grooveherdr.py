@@ -526,6 +526,15 @@ class GroovespacesTurns(unittest.TestCase):
         self.assertEqual(out["w1:p2"]["completion_seq"], 0, "absent before the first finished turn")
         self.assertNotIn("completion_seq", out["w1:p3"], "not an agent")
 
+    def test_real_agent_list_after_a_restart(self):
+        """herdr 0.9.5's agent list, captured after a server restart: the grooveherdr had finished turns since
+        (completion_seq 8), the worker none yet, so herdr leaves its completion_seq out."""
+        agents = json.loads((FIXTURES / "agent-list-turns.json").read_text())["result"]["agents"]
+        panes = [{"pane_id": a["pane_id"], "agent": "claude"} for a in agents]
+        out = {p["pane_id"]: p for p in self.g.with_agents(panes, agents)}
+        self.assertEqual((out["w1:p2"]["agent_name"], out["w1:p2"]["completion_seq"]), ("grooveherdr", 8))
+        self.assertEqual((out["w2:p1"]["agent_name"], out["w2:p1"]["completion_seq"]), ("worker", 0))
+
     def test_line_says_when_the_watch_stopped(self):
         report = {"groovespaces": [], "other_agents": []}
         state = Path(os.environ["HERDR_PLUGIN_STATE_DIR"])
