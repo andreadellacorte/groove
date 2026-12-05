@@ -12,8 +12,6 @@ Python 3.9 compatible.
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
 from datetime import date
 
@@ -118,19 +116,20 @@ def status_lines(cfg):
             m.group(1) if m else "a previous session")
 
     def tasks():
-        storage = section_key(cfg, "tasks", "storage") or section_key(cfg, "tasks", "backend") or "none"
+        storage = section_key(cfg, "tasks", "storage") or "none"
         if storage == "none":
             return ""
-        if storage != "beans":
-            return "Tasks: {} (use the `/groove:task-*` skills).".format(storage)
-        if not shutil.which("beans"):
-            return "Tasks: beans isn't on PATH for Claude Code, so task counts aren't shown here."
-        out = subprocess.run(["beans", "list", "--json"], cwd=ROOT, capture_output=True, text=True, timeout=5).stdout
+        if storage != "backlog":
+            return "Tasks: {} isn't supported since groove 2.0. Run `/groove:admin-update` to move to Backlog.md.".format(storage)
+        # Read Backlog.md's task files directly: fast, and no CLI needed.
+        folder = os.path.join(ROOT, ".groove", "tasks", "tasks")
         counts = {}
-        for bean in json.loads(out[out.find("["):]):
-            counts[bean.get("status", "?")] = counts.get(bean.get("status", "?"), 0) + 1
-        order = ["in-progress", "todo", "draft"]
-        parts = ["{} {}".format(counts[s], s) for s in order if counts.get(s)]
+        for name in os.listdir(folder) if os.path.isdir(folder) else []:
+            if name.endswith(".md"):
+                m = re.search(r"^status:[ \t]*['\"]?([^'\"\n]+)", read(os.path.join(folder, name))[:2000], re.M)
+                status = m.group(1).strip() if m else "?"
+                counts[status] = counts.get(status, 0) + 1
+        parts = ["{} {}".format(counts[s], s) for s in ("In Progress", "To Do") if counts.get(s)]
         return "Tasks: " + (", ".join(parts) if parts else "none open") + " (`/groove:task-list` for details)."
 
     def graph():

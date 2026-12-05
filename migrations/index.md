@@ -7,3 +7,4 @@ Only add a migration when a repo's state must change: `.groove/index.md` keys, t
 | From | To | File | Description |
 |---|---|---|---|
 | 0.1.0 | 1.0.0 | 0.1.0-to-1.0.0.md | Move any 0.x repo to the plugin: remove copied skills, links and hook scripts with their settings entries, keep the worklog gate's mode as `worklog.gate`, rename `tasks.backend`, create missing memory folders, turn the plugin on in project settings. |
+| 1.0.0 | 2.0.0 | 1.0.0-to-2.0.0.md | Move tasks from beans to Backlog.md: convert every bean in `.groove/tasks/` (IDs, status, priority, parent tree, body), write `backlog.config.yml`, set `tasks.storage: backlog`, remove `.beans.yml`. `linear` and `github` become `none` with a note. |

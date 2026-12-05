@@ -1,8 +1,8 @@
 ---
 name: task-create
-description: "Create a new task in the configured backend."
+description: "Create a new task in Backlog.md (.groove/tasks/)."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(npx:*) AskUserQuestion
+allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(backlog:*) AskUserQuestion
 metadata:
   author: andreadellacorte
 ---
@@ -11,28 +11,30 @@ metadata:
 
 ## Outcome
 
-A task is created in the configured backend with a title, type, status, optional parent, and (for non-trivial tasks) a rich body. The task ID is returned for reference. This command is the single source of truth for how tasks are created — other skills (work compound, daily, etc.) that need to create tasks must follow this spec and call this skill rather than defining their own creation rules.
+A task is created with a title, type, status, optional parent, and (for non-trivial tasks) a rich body. The task ID is returned. This skill is the single source of truth for how tasks are created: other skills that need a task (work stages, daily, promises, mistakes, sessions) follow it rather than defining their own rules.
 
 ## Acceptance Criteria
 
-- Task exists in backend with all required fields populated
+- The task exists in `.groove/tasks/tasks/` with all required fields
 - Task ID is shown to user after creation
-- Non-trivial tasks (feature work, bugs, plans, stage tasks) have a rich body — never create with an empty body when the task represents real work or a stage
-- Parent is set when context suggests one (e.g. stage task under a daily or work epic)
+- Non-trivial tasks (feature work, bugs, plans, stage tasks) have a description and acceptance criteria — never an empty body for real work
+- Parent is set when context suggests one (e.g. a stage task under a work epic)
 
 ## Constraints
 
-- Read `tasks.storage` (legacy key: `tasks.backend`) from `.groove/index.md` to determine backend
-- If `tasks.storage: none`, no-op with friendly message
-- If title not provided in arguments, ask user for title and type before proceeding
-- Infer parent from current context (open tasks, recent work) and confirm with user if ambiguous
-- Default status is `in-progress` (not `todo`) — tasks are created when work is being done
-- Do not auto-mark any task as completed during creation
-- Backend mappings:
-  - `beans`: `beans create "<title>" -t <type> --parent <id> -s in-progress`; body via `beans update <id> -d "<body>"` or by editing the task file under `.groove/tasks/` if the backend is file-based
-  - `linear`: create issue via linear CLI or MCP with appropriate team/project
-  - `github`: `gh issue create --title "<title>" --body "<body>" --milestone <milestone>`
-- **Body (standard):** For any non-trivial task, always supply a body. Use the backend's body/description field (or task file content). Standard body sections: **Context** (what work or session this task belongs to), **Goal** (what "done" means at a high level), **Acceptance Criteria** (checklist of concrete conditions), **Links** (to CHANGELOG, specs, learned files, or other artifacts). Omit a section only if it truly does not apply.
-- **Type:** Use the backend's types (e.g. beans: `task`, `bug`, `feature`, `epic`, `milestone`). Stage and bookend tasks (daily Start/End, work stages such as "YYYY-MM-DD, Compound — topic") use type `task` when the backend has no `chore` (e.g. beans).
-- **Hierarchy:** Set parent when the task is part of a larger unit (e.g. a daily, an epic). If the caller does not specify a parent, infer from context when possible.
-- Always echo the created task ID and title back to the user
+- Read `tasks.storage` from `.groove/index.md`. If `none`, no-op with a friendly message. If it isn't `backlog`, suggest `/groove:admin-update`.
+- If title not provided in arguments, ask for title and type before proceeding.
+- Infer the parent from context (open tasks, recent work) and confirm with the user if ambiguous.
+- Default status is `In Progress` (not `To Do`): tasks are created when work is being done. Promises and parked work use `To Do`.
+- Never create a task as `Done`.
+- **CLI:** `backlog task create "<title>" --type <type> -s "In Progress" [-p <parent-id>] [--priority <p>] -d "<description>" --ac "<criterion>" [--ac …] [-l <labels>] --plain`. Multi-line values need real newlines (`-d $'line1\nline2'`). `--plan` and `--notes` are allowed only when the status is In Progress.
+- **Without the CLI:** write the file as described in `${CLAUDE_PLUGIN_ROOT}/skills/task-create/format.md`.
+- **Body:** for any non-trivial task, the description has **Context** (what work or session this belongs to), **Goal** (what "done" means) and **Links** (CHANGELOG, specs, learned files) as `##` headings, and the concrete conditions go in Backlog.md's Acceptance Criteria (`--ac`, one per criterion), not in the description. Omit a section only if it truly does not apply.
+- **Type:** `task`, `bug`, `feature`, `epic` or `milestone`. Stage and bookend tasks ("YYYY-MM-DD, Compound — topic") use `task`.
+- **groove fields** (frontmatter keys Backlog.md keeps; set them by editing the file after creating it):
+  - `kind: ship | scout` — `ship` delivers code (a PR or a local merge), `scout` produces a report. Set it for work dispatched to a session (`/groove:session-start`); plain tasks don't need it.
+  - `repo`, `worktree` — where the work happens. `/groove:session-start` sets them.
+  - `link` — URL of an external issue. groove never syncs it.
+- **Briefs:** a task that will go to a worker (`kind` set, or `/groove:session-start`) is its brief: its description needs **Goal**, **Constraints** and **Context**, and its acceptance criteria must be checkable from a report. Layout in `${CLAUDE_PLUGIN_ROOT}/skills/task-create/templates/brief.md`; the worker's report follows `${CLAUDE_PLUGIN_ROOT}/skills/task-create/templates/report.md`. Both work without herdr: any agent can be handed the brief and asked for the report.
+- **Hierarchy:** set the parent when the task is part of a larger unit. If the caller gives none, infer it when possible.
+- Always echo the created task ID and title back to the user.

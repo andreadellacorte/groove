@@ -2,7 +2,7 @@
 name: admin-help
 description: "Display all groove skills and commands with live config values."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(npx:*) Bash(mkdir:*) AskUserQuestion
+allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(mkdir:*) AskUserQuestion
 metadata:
   author: andreadellacorte
 ---
@@ -50,11 +50,11 @@ Print the following, substituting live config values from `.groove/index.md` whe
 | `/groove:task-list` | List active tasks |
 | `/groove:task-create` | Create a task |
 | `/groove:task-update` | Update a task |
-| `/groove:task-archive` | Archive a task |
+| `/groove:task-archive` | Archive Done tasks |
 | `/groove:task-analyse` | Analyse task status |
-| `/groove:task-install` | Set up task backend |
-| `/groove:task-config` | Configure task backend |
-| `/groove:task-doctor` | Check task backend health |
+| `/groove:task-install` | Set up the Backlog.md task store |
+| `/groove:task-config` | Turn tasks on (backlog) or off (none) |
+| `/groove:task-doctor` | Check the task store |
 
 **Utilities — Memory**
 
@@ -64,8 +64,8 @@ Print the following, substituting live config values from `.groove/index.md` whe
 | `/groove:memory-log-weekly` | Roll up weekly log |
 | `/groove:memory-log-monthly` | Roll up monthly log |
 | `/groove:memory-log-git` | Record git activity |
-| `/groove:memory-install` | Set up memory backend |
-| `/groove:memory-doctor` | Check memory backend health |
+| `/groove:memory-install` | Set up the memory folders |
+| `/groove:memory-doctor` | Check the memory folders |
 | `/groove:memory-mistakes` | Log and resolve a workflow mistake |
 | `/groove:memory-promises` | Capture or resolve a deferred item |
 | `/groove:memory-retrospective [week\|month\|all]` | Analyse ratings, mistakes, learnings |
@@ -79,6 +79,14 @@ Print the following, substituting live config values from `.groove/index.md` whe
 | `/groove:graph-node` | Add or update a node and its edges |
 | `/groove:graph-render [id\|type:\|tag:]` | Draw part of the graph as Mermaid |
 
+**Utilities — herdr sessions** *(only shown if `herdr.enabled: on`)*
+
+| Skill | Purpose |
+|---|---|
+| `/groove:session-start <task-id\|new>` | Open or focus a task's herdr workspace, worktree and worker |
+| `/groove:session-park <task-id>` | Check the report, log it, set the status, close the workspace |
+| `/groove:session-list` | Tasks next to herdr workspaces and agent states |
+
 **Utilities — Session**
 
 | Skill | Purpose |
@@ -91,7 +99,7 @@ Print the following, substituting live config values from `.groove/index.md` whe
 
 | Skill | Purpose |
 |---|---|
-| `/groove:admin-install` | Set this repo up for groove: config, task backend, memory folders, project settings |
+| `/groove:admin-install` | Set this repo up for groove: config, task store, memory folders, project settings |
 | `/groove:admin-config` | Create or update `.groove/index.md` |
 | `/groove:admin-update` | Apply migrations after the plugin updates (including the move from 0.x) |
 | `/groove:admin-help` | Show this help |
@@ -108,7 +116,7 @@ Print the following, substituting live config values from `.groove/index.md` whe
 **Config** (`.groove/index.md`)
 
 ```
-tasks.storage:       <value>   — task backend (beans | linear | github | none)
+tasks.storage:       <value>   — task store (backlog | none)
 tasks.list_limit:    <value>   — max tasks in task-list (default 15)
 tasks.analyse_limit: <value>   — max tasks in task-analyse (default 30)
 memory.review_days:  <value>   — business days to review at daily start (default 5)
@@ -119,6 +127,9 @@ git.tasks:           <value>   — tasks commit strategy (ignore-all | commit-al
 git.hooks:           <value>   — hooks commit strategy (ignore-all | commit-all)
 worklog.gate:        <value>   — worklog gate (off | on | strict; default off)
 graph.path:          <value>   — relationship graph folder (blank = off)
+herdr.enabled:       <value>   — herdr task sessions (on | off; default off)
+herdr.max_active:    <value>   — open task workspaces allowed (default 3)
+herdr.worktree_root: <value>   — where task worktrees go (default ../)
 groovebook:          <value>   — shared learning commons repo (optional)
 ```
 

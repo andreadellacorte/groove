@@ -1,8 +1,8 @@
 ---
 name: task-analyse
-description: "Analyse task status and distribution across the configured backend."
+description: "Analyse task status and distribution in Backlog.md."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash("${CLAUDE_PLUGIN_ROOT}/skills/task-list/scripts/list-tasks-by-priority.sh" *)
+allowed-tools: Read Glob Grep Bash(git:*) Bash(backlog:*) Bash("${CLAUDE_PLUGIN_ROOT}/skills/task-list/scripts/list-tasks-by-priority.sh" *)
 context: fork
 agent: general-purpose
 model: haiku
@@ -15,23 +15,21 @@ metadata:
 
 ## Outcome
 
-Tasks are summarised by status. Milestones and epics are summarised. Completed tasks include enough resolution detail for memory population bullets. Output is suitable for daily end and daily memory.
+Tasks are summarised by status. Milestones and epics show progress. Done tasks carry enough resolution detail for daily memory bullets. Output suits daily end and daily memory.
 
 ## Acceptance Criteria
 
-- Tasks grouped by status: in-progress, todo/ready, blocked, completed, scrapped
-- Milestones/epics show progress (X of Y tasks done)
-- Completed tasks include resolution summary (not just title)
-- Output contains enough detail to write meaningful daily memory bullets without re-reading tasks
+- Tasks grouped: In Progress, ready, blocked, Done, scrapped (Done with the `scrapped` label)
+- Milestones/epics show progress (X of Y child tasks Done)
+- Done tasks include their Final Summary, not just the title
+- Enough detail to write daily memory bullets without re-reading tasks
 
 ## Constraints
 
-- Read `tasks.storage` (legacy key: `tasks.backend`) and `tasks.analyse_limit` (default 30) from `.groove/index.md`
-- If `tasks.storage: none`, no-op with friendly message
-- Backend mappings:
-  - `beans`: (1) run `"${CLAUDE_PLUGIN_ROOT}/skills/task-list/scripts/list-tasks-by-priority.sh" [LIMIT]` for active tasks (LIMIT from `tasks.analyse_limit` or 30); (2) run `beans list --json --status completed` and `beans list --json --status scrapped` for completed/scrapped; merge, group by status, then summarise (milestones/epics and resolution detail as per acceptance criteria)
-  - `linear`: fetch all assigned issues via linear CLI or MCP, group by state
-  - `github`: `gh issue list --state all --assignee @me`, group by label/state
-- For completed tasks: include the body's "Summary of Changes" section if present
-- If a completed task has no resolution, note that it is missing — do not omit the task
-- Output format should be scannable markdown (headers per status group, bullet per task)
+- Read `tasks.storage` and `tasks.analyse_limit` (default 30) from `.groove/index.md`. If `none`, no-op with a friendly message.
+- Open tasks: `"${CLAUDE_PLUGIN_ROOT}/skills/task-list/scripts/list-tasks-by-priority.sh" <LIMIT>`.
+- Done tasks: `backlog task list -s Done --json`; for each one updated in the period (`updatedAt`), read its Final Summary with `backlog task view <id> --plain` (or from the file).
+- Progress for containers: count children by `parentTaskId`.
+- If a Done task has no Final Summary, say it is missing — don't omit the task.
+- Without the CLI, read the task files (format in `${CLAUDE_PLUGIN_ROOT}/skills/task-create/format.md`).
+- Scannable markdown: a header per group, a bullet per task.

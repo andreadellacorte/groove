@@ -1,8 +1,8 @@
 ---
 name: admin-install
-description: "Set up this repo for groove: create .groove/index.md, install the task backend, create the memory folders, and turn the plugin on in the repo's project settings. Run once per repo, after installing the groove plugin."
+description: "Set up this repo for groove: create .groove/index.md, set up the task store (Backlog.md), create the memory folders, and turn the plugin on in the repo's project settings. Run once per repo, after installing the groove plugin."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(mkdir:*) AskUserQuestion
+allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(backlog:*) Bash(mkdir:*) AskUserQuestion
 metadata:
   author: andreadellacorte
 ---
@@ -11,12 +11,12 @@ metadata:
 
 ## Outcome
 
-The repo is ready for groove: `.groove/index.md` exists, the task backend and memory folders are in place, and the repo's committed `.claude/settings.json` turns the groove plugin on, so teammates who clone it are told to install it. groove's skills and hooks come from the plugin; nothing is copied into the repo.
+The repo is ready for groove: `.groove/index.md` exists, the task store and memory folders are in place, and the repo's committed `.claude/settings.json` turns the groove plugin on, so teammates who clone it are told to install it. groove's skills and hooks come from the plugin; nothing is copied into the repo.
 
 ## Acceptance Criteria
 
 - `.groove/index.md` exists with every config key
-- The task backend is installed (or the failure is reported clearly)
+- The task store is set up (or the failure is reported clearly)
 - `.groove/memory/` and its folders exist; `.groove/hooks/` exists for the optional markdown hooks
 - `.claude/settings.json` has the groove marketplace and `"groove@groove": true` under `enabledPlugins`, and every other setting in it is unchanged
 - The user sees a summary and the optional next steps
@@ -24,7 +24,7 @@ The repo is ready for groove: `.groove/index.md` exists, the task backend and me
 ## Steps
 
 1. If `.groove/index.md` does not exist, run `/groove:admin-config --defaults`.
-2. Run `/groove:task-install` for the configured backend.
+2. Run `/groove:task-install`.
 3. Run `/groove:memory-install`.
 4. Create `.groove/hooks/` and `.groove/.cache/` if missing. `.groove/.cache/` holds hook scratch files; make sure `.groove/.gitignore` ignores it.
 5. Project settings. Read `.claude/settings.json` (default `{}`), add the entries below if they are missing, and write it back without touching anything else. If the plugin was installed with `--scope project`, Claude Code has usually written them already.
@@ -43,11 +43,11 @@ The repo is ready for groove: `.groove/index.md` exists, the task backend and me
 7. Report:
    ```
    ✓ config: .groove/index.md
-   ✓ task backend (<backend>)
+   ✓ tasks (<backlog | none>)
    ✓ memory folders
    ✓ project settings: groove plugin on for this repo
    ```
-   Then the optional extras, one line each: the worklog gate (`worklog.gate: on` or `strict` in `.groove/index.md`), the relationship graph (`/groove:graph-install`), and `/groove:admin-doctor` for a full check.
+   Then the optional extras, one line each: herdr sessions (`herdr.enabled: on`, see `/groove:session-start`), the worklog gate (`worklog.gate: on` or `strict` in `.groove/index.md`), the relationship graph (`/groove:graph-install`), and `/groove:admin-doctor` for a full check.
 
 ## Constraints
 

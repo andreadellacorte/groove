@@ -2,7 +2,7 @@
 
 <p align="center"><img src="groove.png" alt="groove" /></p>
 
-a daily work loop for claude code — daily logs, task tracking, memory, an optional relationship graph, and hooks that keep the record as you work.
+a daily work loop for claude code — daily logs, task tracking with [backlog.md](https://github.com/MrLesk/Backlog.md), memory, an optional relationship graph, optional [herdr](https://github.com/herdrdev/herdr) task sessions, and hooks that keep the record as you work.
 
 groove is a claude code plugin. its skills and hooks live in the plugin; each repo that uses it keeps only its own state in `.groove/`.
 
@@ -23,9 +23,13 @@ restart claude code, then set the repo up:
 /groove:admin-install
 ```
 
-that creates `.groove/index.md`, installs the task backend, creates the memory folders, and turns the plugin on in the repo's `.claude/settings.json`. commit that file: teammates who clone the repo are told to install the plugin, and each of them runs the `claude plugin install … --scope project` line once.
+that creates `.groove/index.md`, sets up the task store (`backlog.config.yml` at the root, tasks in `.groove/tasks/`), creates the memory folders, and turns the plugin on in the repo's `.claude/settings.json`. commit that file: teammates who clone the repo are told to install the plugin, and each of them runs the `claude plugin install … --scope project` line once.
 
 you don't need to remember the commands. say what you want ("start my day", "plan the auth refactor", "log what we did") and claude picks the matching skill. every command is `/groove:<name>`.
+
+### upgrading from 1.x
+
+groove 2.0 keeps tasks only in backlog.md; beans, linear and github are gone. after the plugin updates, run `/groove:admin-update`. its migration does a dry run first, then converts every bean in `.groove/tasks/` to a backlog.md task with the same id, status, priority, parent and body, writes `backlog.config.yml` and removes `.beans.yml`. with `linear` or `github` it imports nothing and sets `tasks.storage: none`; see [the migration](migrations/1.0.0-to-2.0.0.md) for a manual import.
 
 ### upgrading from 0.x
 
@@ -68,11 +72,11 @@ its one migration removes the copied skills, links and hook scripts (and their e
 | `/groove:task-list` | list active tasks |
 | `/groove:task-create` | create a task |
 | `/groove:task-update` | update a task |
-| `/groove:task-archive` | archive a completed task |
+| `/groove:task-archive` | archive done tasks |
 | `/groove:task-analyse` | analyse task status |
-| `/groove:task-install` | set up task backend |
-| `/groove:task-config` | configure task backend |
-| `/groove:task-doctor` | health check task backend |
+| `/groove:task-install` | set up the backlog.md task store |
+| `/groove:task-config` | turn tasks on (`backlog`) or off (`none`) |
+| `/groove:task-doctor` | health check the task store |
 
 **memory**
 
@@ -97,6 +101,14 @@ its one migration removes the copied skills, links and hook scripts (and their e
 | `/groove:graph-node` | add or update a node and its edges |
 | `/groove:graph-render [id\|type:\|tag:]` | draw part of the graph as mermaid |
 
+**herdr sessions** (optional — requires `herdr.enabled: on`)
+
+| skill | purpose |
+|---|---|
+| `/groove:session-start <task-id\|new>` | open (or focus) a herdr workspace, worktree and worker for a task, and hand it the brief |
+| `/groove:session-park <task-id>` | check the worker's report against the task, log it, set the status, close the workspace |
+| `/groove:session-list` | tasks next to herdr workspaces and agent states, with mismatches flagged |
+
 **session**
 
 | skill | purpose |
@@ -109,7 +121,7 @@ its one migration removes the copied skills, links and hook scripts (and their e
 
 | skill | purpose |
 |---|---|
-| `/groove:admin-install` | set this repo up: config, task backend, memory folders, project settings |
+| `/groove:admin-install` | set this repo up: config, task store, memory folders, project settings |
 | `/groove:admin-config` | create or update `.groove/index.md` |
 | `/groove:admin-update` | apply migrations after the plugin updates (including the move from 0.x) |
 | `/groove:admin-help` | show all commands with live config |
@@ -141,10 +153,10 @@ settings live in `.groove/index.md` frontmatter, created by `/groove:admin-confi
 
 ```yaml
 ---
-groove-version: 1.0.0
+groove-version: 2.0.0
 groovebook: andreadellacorte/groovebook
 tasks:
-  storage: beans           # beans | linear | github | none
+  storage: backlog         # backlog | none
   list_limit: 15
   analyse_limit: 30
 memory:
@@ -157,14 +169,43 @@ worklog:
   gate: off                # off | on | strict
 graph:
   path: .groove/memory/graph   # only when the graph is on
+herdr:                     # only when herdr sessions are on
+  enabled: on              # on | off (default off)
+  max_active: 3            # open task workspaces allowed
+  worktree_root: ../       # where task worktrees go, relative to each repo
 ---
 ```
 
-memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not configurable). the `git.*` keys control what gets committed and what `.groove/.gitignore` ignores.
+memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not configurable). tasks live in `.groove/tasks/` as backlog.md files, configured by `backlog.config.yml` at the repo root (backlog.md reads a custom folder only from there). the `git.*` keys control what gets committed and what `.groove/.gitignore` ignores.
 
 **identity file**: create `.groove/IDENTITY.md` with free-form context (who you are, your role, goals, active projects). groove adds it to every session, or you can import it from `CLAUDE.md` yourself.
 
 **AGENTS.md**: `/groove:memory-graduate` writes lessons there. claude code reads `AGENTS.md` by itself only when the repo has no `CLAUDE.md`; if yours has one, add a line `@AGENTS.md` to it. `/groove:admin-doctor` checks this.
+
+## tasks
+
+tasks are [backlog.md](https://github.com/MrLesk/Backlog.md) markdown files: frontmatter (id, title, status, priority, type, labels, parent, dependencies) and sections for the description, acceptance criteria, notes and a final summary. the skills use the `backlog` cli where it helps, but groove depends on the file format, not the cli: the session hook and `/groove:stats` read the files directly, and the other skills fall back to them when the cli is missing. nothing is synced to an issue tracker; a task can carry a `link:` to an external issue.
+
+statuses are `To Do`, `In Progress` and `Done`; scrapped work is `Done` with the label `scrapped`. priorities are `critical`, `high`, `normal`, `low`, `deferred`. groove adds a few keys of its own, which backlog.md keeps: `kind` (`ship` delivers code, `scout` produces a report), `repo`, `worktree` and `link`.
+
+you also get backlog.md's own tools for free: `backlog board` (a terminal kanban), `backlog browser` (a web board) and `backlog task list --json --watch`.
+
+## herdr sessions (optional)
+
+[herdr](https://github.com/herdrdev/herdr) runs coding agents in terminal workspaces. groove knows *what* the work is; herdr knows *where* agents run. with `herdr.enabled: on`, a groove task is the key for both: the task id is the herdr workspace label and the worktree and branch name.
+
+the repo with `.groove/` is the hub. a lead session there runs `/groove:session-start GRV-0042`, which creates a worktree of the target repo, opens a herdr workspace labelled `GRV-0042`, starts a worker agent and hands it the brief (the task, rendered to `.groove/handoffs/GRV-0042.brief.md`). workers don't need groove. when the worker is done it writes a report to `.groove/handoffs/GRV-0042.md`, once; `/groove:session-park GRV-0042` refuses to park without one, checks it against the task's acceptance criteria, logs it in today's daily log, sets the task's status and closes the workspace. `herdr.max_active` caps how many task workspaces are open, and `/groove:daily-start` and `/groove:daily-end` offer to resume or park what's still open.
+
+the brief and report templates (in `skills/task-create/templates/`) are useful without herdr: hand any agent the brief and ask for the report.
+
+install herdr itself (see its readme), then:
+
+```bash
+npx skills add herdrdev/herdr --skill herdr -g    # herdr's own skill, so claude knows the cli
+herdr integration install claude                   # session restore
+```
+
+and set `herdr.enabled: on` with `/groove:admin-config`. optionally, `npx skills add arronKler/herdr-skills --skill herdr-dispatch` lets a lead inside one task fan parts out to more workers; groove itself opens task sessions with herdr's own commands, because herdr-dispatch places workers in the lead's workspace.
 
 ## hooks
 
@@ -208,7 +249,8 @@ they follow the `git.hooks` strategy: `commit-all` shares them with the team, `i
 - claude code
 - git
 - bash and python 3.9 or later (the hooks use them), so macos or linux; windows isn't supported yet
-- the beans cli on the path claude code runs with, if you use the beans task backend
+- the [backlog.md](https://github.com/MrLesk/Backlog.md) cli (`backlog`) on the path claude code runs with, if you track tasks (skills fall back to the files without it)
+- [herdr](https://github.com/herdrdev/herdr), only for the optional herdr sessions
 
 ## development
 

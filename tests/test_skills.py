@@ -110,6 +110,34 @@ class CommandReferences(unittest.TestCase):
                 self.assertNotIn("cursor", p.read_text().lower())
 
 
+class TaskStore(unittest.TestCase):
+    """groove 2.0 keeps tasks only in Backlog.md: nothing shipped may still use beans, Linear or gh."""
+
+    def shipped(self):
+        paths = [p for p in SKILLS.rglob("*") if p.is_file()] + [p for p in (ROOT / "hooks").glob("*")]
+        paths += list((ROOT / "instructions").glob("*.md"))
+        return [p for p in paths if not p.relative_to(SKILLS if SKILLS in p.parents else ROOT).parts[0].startswith("groovebook")]
+
+    def test_no_beans_linear_or_gh(self):
+        for p in self.shipped():
+            if p.suffix == ".pyc":
+                continue
+            text = p.read_text()
+            with self.subTest(file=str(p.relative_to(ROOT))):
+                self.assertIsNone(re.search(r"\bbeans\b", text, re.I), "beans was replaced by Backlog.md")
+                self.assertIsNone(re.search(r"\blinear\b", text, re.I), "the linear task store is gone")
+                self.assertIsNone(re.search(r"(^|[\s`(])gh\s", text, re.M), "only the groovebook skills use gh")
+
+    def test_allowed_tools(self):
+        for d in skill_dirs():
+            tools = frontmatter(d / "SKILL.md").get("allowed-tools", "")
+            with self.subTest(skill=d.name):
+                for gone in ("Bash(beans:", "Bash(linear:"):
+                    self.assertNotIn(gone, tools)
+                if not d.name.startswith("groovebook"):
+                    self.assertNotIn("Bash(gh:", tools)
+
+
 class Migrations(unittest.TestCase):
     def setUp(self):
         text = (MIGRATIONS / "index.md").read_text()

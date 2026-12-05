@@ -1,8 +1,8 @@
 ---
 name: task-install
-description: "Set up task backend and configuration."
+description: "Set up the Backlog.md task store: check the backlog CLI and write backlog.config.yml."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(npx:*) AskUserQuestion
+allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(backlog:*) Bash(mkdir:*) AskUserQuestion
 metadata:
   author: andreadellacorte
 ---
@@ -11,27 +11,25 @@ metadata:
 
 ## Outcome
 
-The configured task backend is installed and verified reachable. User is informed of what was installed and how to use it.
+The Backlog.md task store is ready: `backlog.config.yml` at the git root points Backlog.md at `.groove/tasks/`, the folders exist, and the `backlog` CLI is on PATH (or the user knows how to install it). No-op if `tasks.storage: none`.
 
 ## Acceptance Criteria
 
-- Backend CLI is available in PATH after install
-- User is shown a confirmation with the installed version or a reachability check
+- `backlog.config.yml` exists at the git root with `backlog_directory: ".groove/tasks"` and groove's statuses, priorities and types
+- `.groove/tasks/tasks/` and `.groove/tasks/archive/tasks/` exist
+- The user sees the `backlog --version` output, or the install link if it isn't installed
 - No-op if `tasks.storage: none`
 
 ## Constraints
 
-- Read `tasks.storage` from `.groove/index.md` to determine backend (if the key is still named `tasks.backend` from an older config, treat it as the storage value). If the key is missing or invalid, you may pause and use **`AskUserQuestion`** so the user can choose a backend (`beans`, `linear`, `github`, or `none`); then ensure `.groove/index.md` is updated accordingly (via `/groove:admin-config` or an equivalent edit) before continuing.
-- If `tasks.storage: none`, print friendly no-op message and exit
-- **Installation source of truth:** Do **not** embed OS-specific install commands in this skill. You **must** follow the **official installation instructions** from the upstream project for the user’s OS (read that page and run what it specifies). Link only:
-  - **`beans`:** [hmans/beans](https://github.com/hmans/beans) — Installation section
-  - **`linear`:** [schpet/linear-cli](https://github.com/schpet/linear-cli) — install section (third-party CLI; not Linear’s hosted docs)
-  - **`github`:** [GitHub CLI](https://cli.github.com)
-- After the CLI is on PATH per those instructions, run a reachability check (`beans version`, `linear --version` / `linear --help`, or `gh version` / `gh auth status` as appropriate)
-- If the CLI is already installed before you start, report current version and skip fetching install instructions
-- If `tasks.storage: beans` and `.beans.yml` does not exist at git root:
-  - Run `beans init` to initialise the task store and generate `.beans.yml` with beans defaults
-  - Derive `[PROJECT_PREFIX]` from the git repo name (last path component of `git remote get-url origin`, stripped of `.git`, uppercased, non-alphanumeric stripped) — e.g. `groove` → `GRV`; fall back to the directory name if no remote
-  - Update the `prefix:` field in the generated `.beans.yml` to the derived prefix (e.g. `GRV-`)
-  - Set `path:` in `.beans.yml` to `.groove/tasks` so the task store lives under groove (aligned with `git.tasks` and `.groove/.gitignore`). Create `.groove/tasks` if it does not exist. If the default `.beans` directory was created and is non-empty, move its contents into `.groove/tasks` and remove the empty `.beans` directory.
-  - Report the path written and the prefix used
+- Read `tasks.storage` from `.groove/index.md`. Valid values are `backlog` and `none`. If it is missing or invalid, ask with **`AskUserQuestion`** (`backlog` or `none`) and update `.groove/index.md` before continuing. If it holds any other value (a groove 1.x task store), stop: the repo is behind, run `/groove:admin-update`.
+- If `tasks.storage: none`, print a friendly no-op message and exit.
+- **Config:** if `backlog.config.yml` does not exist at the git root, write it from `${CLAUDE_PLUGIN_ROOT}/skills/task-install/templates/backlog.config.yml`, without its comment lines:
+  - `[PROJECT_NAME]`: the repo name (last path component of `git remote get-url origin`, without `.git`; else the folder name)
+  - `[PREFIX]`: letters only, uppercase. Propose a short form of the repo name (e.g. `groove` → `GRV`) and let the user change it. Backlog.md refuses digits and dashes in the prefix.
+  - Don't run `backlog init`: it prompts, and it can write agent instruction files groove doesn't want. groove writes the config itself.
+- If `backlog.config.yml` exists, check `backlog_directory` is `.groove/tasks`; if not, report it and ask before changing it (tasks may already live elsewhere).
+- Create `.groove/tasks/tasks/` and `.groove/tasks/archive/tasks/` if missing.
+- **CLI:** groove depends on Backlog.md's file format, not its CLI, but skills use `backlog` where it helps. Check with `backlog --version`. If it's missing, don't embed install commands: point to the official instructions at [MrLesk/Backlog.md](https://github.com/MrLesk/Backlog.md) (npm `backlog.md` or Homebrew) and say that skills fall back to reading and writing the task files directly until it's installed.
+- Hooks and skills run with Claude Code's PATH, not a project shell's.
+- Report the config path, the prefix, and the CLI version.

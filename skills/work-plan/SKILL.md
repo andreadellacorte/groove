@@ -19,11 +19,11 @@ The codebase is researched for relevant patterns and constraints. A concrete imp
 - Steps are ordered and specific enough to execute without ambiguity
 - File paths and function names are named where known
 - Edge cases are identified and handling is specified
-- Stage task created in backend: `YYYY-MM-DD, Plan`
+- Stage task created in Backlog.md: `YYYY-MM-DD, Plan`
 
 ## Constraints
 
-- Read `tasks.storage` (legacy key: `tasks.backend`) from `.groove/index.md` to determine backend
+- Read `tasks.storage` from `.groove/index.md`
 - Use an Explore agent for codebase research before writing the plan; the plan itself is written in the main conversation, where scope was agreed
 - Use template at `${CLAUDE_SKILL_DIR}/templates/plan-doc.md` for doc output
 - Warn if no prior brainstorm exists — ask user to confirm scope before proceeding

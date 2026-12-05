@@ -32,7 +32,7 @@ The graph has one node for the thing described, with its typed edges, in the for
 
 ## Constraints
 
-- Tasks go in the task backend, not the graph; link them with `tasks: [ID]`.
+- Tasks go in the task store, not the graph; link them with `tasks: [ID]`.
 - Drop empty edge keys. One fact per edge; nuance in the body.
 - Never guess between two people with the same name; ask, or note the doubt in the body.
 - Keep notes about people factual. The graph may be committed and read by others.

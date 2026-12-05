@@ -1,6 +1,6 @@
 ---
 name: memory-doctor
-description: "Check memory backend health and configuration."
+description: "Check the memory folders and configuration."
 license: MIT
 allowed-tools: Read Write Edit Glob Grep Bash(git:*) AskUserQuestion
 metadata:

@@ -42,8 +42,9 @@ Run `tests/run.sh` before opening a PR. It needs bash, git and python3 (standard
 
 - **Static** (`tests/test_skills.py`): manifests, skill frontmatter and forked-skill fields, no old `/groove-` commands, every `/groove:<name>` resolves to a skill, the README and admin-help tables list exactly the skills that exist, bundled files referenced through the plugin variables, the migrations index, the changelog.
 - **Hooks** (`tests/test_hooks.py`): each hook file runs against fixture repos the way Claude Code calls it; every hook is silent outside groove repos; the worklog gate in its modes.
-- **Session context** (`tests/test_prime.py`): JSON and text output, survival when any config key is missing, the keep-track rule only when the gate is on, the identity file loaded once, the 0.x and beans notices, the size budget, no network.
-- **Migration** (`tests/test_migration.py`): the 0.x → 1.0 script against a real 0.23.1 layout, including the second run doing nothing.
+- **Session context** (`tests/test_prime.py`): JSON and text output, survival when any config key is missing, the keep-track rule only when the gate is on, the identity file loaded once, the 0.x notice, task counts read from the Backlog.md files, the notice for a removed task store, the size budget, no network.
+- **Migration** (`tests/test_migration.py`): the 0.x → 1.0 script against a real 0.23.1 layout, and the 1.x → 2.0 script against a beans store covering every status, priority and type, the Groove Memory tree, blocking, order, archived beans and body sections; both include the second run doing nothing.
+- **Task store** (`tests/test_skills.py`): no shipped skill, hook or instruction uses beans, Linear or `gh` (the groovebook skills excepted).
 - **Shell**: `bash -n` on every script, plus `shellcheck -S error` when shellcheck is installed.
 
 Skill instructions can only be checked by running them in Claude Code; do that by hand (headless `claude -p --plugin-dir …` works) for any skill you change.

@@ -2,7 +2,7 @@
 name: stats
 description: "Quantified compound-loop dashboard: lessons captured vs graduated, adherence streaks, and task velocity. Use to see whether the workflow is actually compounding."
 license: MIT
-allowed-tools: Read Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(jq:*) Bash(python3:*) Bash(chmod:*) Bash("${CLAUDE_SKILL_DIR}/scripts/stats.sh" *) AskUserQuestion
+allowed-tools: Read Glob Grep Bash(git:*) Bash(python3:*) Bash(chmod:*) Bash("${CLAUDE_SKILL_DIR}/scripts/stats.sh" *) AskUserQuestion
 metadata:
   author: andreadellacorte
   bash: true
@@ -20,7 +20,7 @@ This skill has a bash script at `scripts/stats.sh`. Run it directly for faster, 
 "${CLAUDE_SKILL_DIR}/scripts/stats.sh" week
 ```
 
-(Pass `week`, `month`, or `all` to match $ARGUMENTS.) If the script exits 0, report its stdout and stop — do not continue with the steps below. If it exits non-zero, continue with the markdown steps (exit 3 means it printed the local metrics but the `linear`/`github` task counts still need to be computed below; exit 1 means no `.groove/`).
+(Pass `week`, `month`, or `all` to match $ARGUMENTS.) If the script exits 0, report its stdout and stop — do not continue with the steps below. If it exits non-zero, continue with the markdown steps (exit 1 means no `.groove/`).
 
 ## Outcome
 
@@ -30,7 +30,7 @@ A read-only dashboard is printed to the conversation quantifying compound-loop h
 
 - Compound funnel shown: lessons captured (total + in period), graduated (total + in period), graduation rate
 - Adherence shown: daily-log coverage over the last `memory.review_days` business days, current streak, weekly/monthly rollup freshness, ratings count + average
-- Velocity shown: task open/closed counts (if a task backend is configured) and commit count in the period
+- Velocity shown: task open/closed counts (if `tasks.storage: backlog`) and commit count in the period
 - Output goes to the conversation only; nothing is written
 - Absent data sources are skipped with sensible "n/a"/"NA" placeholders rather than errors
 
@@ -40,7 +40,7 @@ A read-only dashboard is printed to the conversation quantifying compound-loop h
 
 1. Memory path is always `.groove/memory/`. If `.groove/` is absent, stop with an install hint.
 
-2. Read `.groove/index.md` frontmatter: `tasks.storage` (backend; legacy key `tasks.backend`) and `memory.review_days` (default 5).
+2. Read `.groove/index.md` frontmatter: `tasks.storage` and `memory.review_days` (default 5).
 
 3. Determine date range from $ARGUMENTS: `week` = last 7 days, `month` = last 30 days, `all` = everything. Call the start `<since>`.
 
@@ -58,9 +58,7 @@ A read-only dashboard is printed to the conversation quantifying compound-loop h
 6. **Velocity**:
    - Commits: `git log --oneline --since=<since>` count.
    - Tasks, by `tasks.storage`:
-     - `beans`: open = `beans list --json --no-status completed --no-status scrapped | jq length`; closed = `--status completed` + `--status scrapped`; best-effort open mistakes/promises = count of non-terminal children under the "Mistakes"/"Promises" epics.
-     - `linear`: via the linear CLI/MCP — assigned issues grouped into open vs done.
-     - `github`: `gh issue list --assignee @me --state all` grouped into open vs closed.
+     - `backlog`: read the frontmatter of `.groove/tasks/tasks/*.md` and `.groove/tasks/archive/tasks/*.md`. Open = not `Done` (board only); closed = `Done` (board and archive); open mistakes/promises = non-Done tasks whose `parent_task_id` is the epic titled "Mistakes"/"Promises".
      - `none`: omit task counts (show commits only).
 
 7. Print the dashboard in the **Output format** below.

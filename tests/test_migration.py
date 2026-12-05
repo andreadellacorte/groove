@@ -1,6 +1,7 @@
-"""The 0.x to 1.0 migration script against a real 0.23.1 layout."""
+"""The migration scripts: 0.x → 1.0 against a real 0.23.1 layout, 1.x → 2.0 against a beans store."""
 import json
 import os
+import re
 import subprocess
 import unittest
 
@@ -128,6 +129,185 @@ class ProjectSettings(unittest.TestCase):
         self.settings_path(repo).write_text(mine)
         self.assertNotIn("settings", migrate(repo))
         self.assertEqual(self.settings_path(repo).read_text(), mine)
+
+
+# ---- 1.x → 2.0: beans to Backlog.md ------------------------------------------------------------
+
+SCRIPT_2 = MIGRATIONS / "scripts" / "to-2.0.0.py"
+INDEX_1 = INDEX.replace("storage: none", "storage: beans").replace(
+    "git:", "graph:\n  path: graph/\ngit:")
+
+
+def bean(repo, name, fm, body="", folder=".groove/tasks"):
+    """A bean file the way beans' Render() writes it: an ID comment, then yaml.v3 front matter."""
+    bean_id = name.split("--")[0]
+    path = repo / folder / (name + ".md")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("---\n# {}\n{}---\n{}".format(bean_id, fm, "\n" + body if body else "\n"))
+    return path
+
+
+def beans_repo(prefix="GRV-", index=INDEX_1):
+    repo = make_repo(index, commit=False)
+    (repo / ".beans.yml").write_text(
+        "beans:\n    path: .groove/tasks\n    prefix: {}\n    id_length: 4\n    default_status: todo\n".format(prefix))
+    P = prefix
+    # the Groove Memory tree: milestone → epics → a promise and an incident
+    bean(repo, P + "m0m0--groove-memory", "title: Groove Memory\nstatus: todo\ntype: milestone\npriority: normal\n"
+         "created_at: 2026-01-02T10:00:00Z\n")
+    bean(repo, P + "pr0m--promises", "title: Promises\nstatus: todo\ntype: epic\nparent: {}m0m0\n"
+         "created_at: 2026-01-02T10:00:00.123456789+02:00\n".format(P))
+    bean(repo, P + "m1st--mistakes", "title: Mistakes\nstatus: todo\ntype: epic\nparent: {}m0m0\n".format(P))
+    bean(repo, P + "a1b2--come-back-to-retries", "title: Come back to retries\nstatus: todo\ntype: task\n"
+         "priority: deferred\nparent: {}pr0m\norder: V\n".format(P), "Said in standup.\n")
+    bean(repo, P + "b2c3--wrong-branch", "title: 'Pushed to the wrong branch: main'\nstatus: in-progress\ntype: bug\n"
+         "priority: critical\nparent: {}m1st\ntags:\n    - git\n    - ops\norder: a\n"
+         "blocked_by:\n    - {}c3d4\n".format(P, P))
+    bean(repo, P + "c3d4--add-guard", "title: Add a guard\nstatus: completed\ntype: feature\npriority: high\n"
+         "blocking:\n    - {}d4e5\nupdated_at: 2026-02-03T04:05:06Z\n".format(P),
+         "## Context\n\nThe hook let it through.\n\n## Acceptance Criteria\n\n- [x] guard exists\n- [ ] documented\n"
+         "plain line\n\n## Progress\n\n- 2026-02-01: started\n\n## Summary of Changes\n\nAdded the guard, see {}b2c3.\n".format(P))
+    bean(repo, P + "d4e5--drop-it", "title: Drop it\nstatus: scrapped\ntype: task\npriority: low\n",
+         "## Reasons for Scrapping\n\nNot needed.\n")
+    bean(repo, P + "e5f6--sketch", "title: \"Sketch \\\"quoted\\\" idea\"\nstatus: draft\n",
+         "```\n## not a heading\n```\n")
+    bean(repo, P + "f6g7--old-work", "title: Old work\nstatus: completed\ntype: task\npriority: normal\n",
+         folder=".groove/tasks/archive")
+    daily = repo / ".groove" / "memory" / "daily"
+    daily.mkdir(parents=True)
+    (daily / "2026-02-01.md").write_text("Worked on {}b2c3 and {}c3d4.\n".format(P, P))
+    (repo / "graph").mkdir()
+    (repo / "graph" / "ops.md").write_text("tasks: [{}b2c3]\n".format(P))
+    return repo
+
+
+def migrate_2(repo, apply=True):
+    args = ["python3", str(SCRIPT_2), "--repo", str(repo)] + (["--apply"] if apply else [])
+    return subprocess.run(args, capture_output=True, text=True, check=True).stdout
+
+
+def task_files(repo, folder="tasks"):
+    d = repo / ".groove" / "tasks" / folder
+    return {p.name.split(" - ")[0].upper(): p.read_text() for p in d.glob("*.md")} if d.is_dir() else {}
+
+
+def field(text, key):
+    m = re.search(r"^" + key + r":[ \t]*(.*)$", text.split("\n---\n", 1)[0], re.M)
+    return m.group(1) if m else None
+
+
+class BeansToBacklog(unittest.TestCase):
+    def setUp(self):
+        self.repo = beans_repo()
+        self.report = migrate_2(self.repo)
+        self.tasks = task_files(self.repo)
+
+    def test_every_bean_becomes_a_task_with_its_id(self):
+        self.assertEqual(set(self.tasks), {"GRV-M0M0", "GRV-PR0M", "GRV-M1ST", "GRV-A1B2", "GRV-B2C3",
+                                           "GRV-C3D4", "GRV-D4E5", "GRV-E5F6"})
+        self.assertEqual(set(task_files(self.repo, "archive/tasks")), {"GRV-F6G7"})
+        self.assertEqual(field(self.tasks["GRV-A1B2"], "id"), "GRV-a1b2", "the ID is kept as beans wrote it")
+
+    def test_status_priority_type_and_labels(self):
+        expect = {"GRV-A1B2": ("To Do", "deferred", "task"), "GRV-B2C3": ("In Progress", "critical", "bug"),
+                  "GRV-C3D4": ("Done", "high", "feature"), "GRV-D4E5": ("Done", "low", "task"),
+                  "GRV-M0M0": ("To Do", "normal", "milestone"), "GRV-E5F6": ("To Do", None, None)}
+        for tid, (status, priority, kind) in expect.items():
+            with self.subTest(task=tid):
+                t = self.tasks[tid]
+                self.assertEqual((field(t, "status"), field(t, "priority"), field(t, "type")), (status, priority, kind))
+        self.assertIn("  - 'scrapped'", self.tasks["GRV-D4E5"])
+        self.assertIn("  - 'draft'", self.tasks["GRV-E5F6"])
+        self.assertIn("  - 'git'\n  - 'ops'", self.tasks["GRV-B2C3"])
+
+    def test_tree_dependencies_order_and_dates(self):
+        self.assertEqual(field(self.tasks["GRV-PR0M"], "parent_task_id"), "GRV-m0m0")
+        self.assertEqual(field(self.tasks["GRV-A1B2"], "parent_task_id"), "GRV-pr0m")
+        self.assertEqual(field(self.tasks["GRV-B2C3"], "parent_task_id"), "GRV-m1st")
+        self.assertIn("dependencies:\n  - 'GRV-c3d4'", self.tasks["GRV-B2C3"], "blocked_by")
+        self.assertIn("dependencies:\n  - 'GRV-c3d4'", self.tasks["GRV-D4E5"], "blocking on the other side")
+        self.assertEqual(field(self.tasks["GRV-A1B2"], "ordinal"), "1000", "beans' order keys sort as ASCII")
+        self.assertEqual(field(self.tasks["GRV-B2C3"], "ordinal"), "2000")
+        self.assertIsNone(field(self.tasks["GRV-C3D4"], "ordinal"))
+        self.assertEqual(field(self.tasks["GRV-PR0M"], "created_date"), "'2026-01-02T08:00:00Z'")
+        self.assertEqual(field(self.tasks["GRV-C3D4"], "updated_date"), "'2026-02-03T04:05:06Z'")
+        self.assertEqual(field(self.tasks["GRV-B2C3"], "title"), "'Pushed to the wrong branch: main'")
+        self.assertEqual(field(self.tasks["GRV-E5F6"], "title"), "'Sketch \"quoted\" idea'")
+
+    def test_body_sections(self):
+        t = self.tasks["GRV-C3D4"]
+        self.assertIn("<!-- SECTION:DESCRIPTION:BEGIN -->\n## Context\n\nThe hook let it through.\n<!-- SECTION:DESCRIPTION:END -->", t)
+        self.assertIn("<!-- AC:BEGIN -->\n- [x] #1 guard exists\n- [ ] #2 documented\n- [ ] #3 plain line\n<!-- AC:END -->", t)
+        self.assertIn("<!-- SECTION:NOTES:BEGIN -->\n- 2026-02-01: started\n<!-- SECTION:NOTES:END -->", t)
+        self.assertIn("<!-- SECTION:FINAL_SUMMARY:BEGIN -->\nAdded the guard, see GRV-b2c3.\n", t)
+        self.assertIn("**Reasons for Scrapping**\n\nNot needed.", self.tasks["GRV-D4E5"])
+        self.assertIn("```\n## not a heading\n```", self.tasks["GRV-E5F6"], "headings in code fences stay put")
+        self.assertNotIn("## ", self.tasks["GRV-M1ST"].split("---", 2)[2], "no empty sections")
+
+    def test_config_and_cleanup(self):
+        index = (self.repo / ".groove" / "index.md").read_text()
+        self.assertIn("storage: backlog", index)
+        config = (self.repo / "backlog.config.yml").read_text()
+        self.assertIn('backlog_directory: ".groove/tasks"', config)
+        self.assertIn('task_prefix: "GRV"', config)
+        self.assertNotIn("#", config)
+        self.assertFalse((self.repo / ".beans.yml").exists())
+        leftovers = [p for p in (self.repo / ".groove" / "tasks").rglob("*.md") if "--" in p.name]
+        self.assertEqual(leftovers, [])
+        self.assertEqual((self.repo / ".groove" / "memory" / "daily" / "2026-02-01.md").read_text(),
+                         "Worked on GRV-b2c3 and GRV-c3d4.\n", "IDs were kept, so memory is untouched")
+        self.assertFalse((self.repo / ".groove" / "memory" / "migrations").exists())
+
+    def test_second_run_changes_nothing(self):
+        self.assertIn("converted 9 beans", self.report)
+        self.assertEqual(migrate_2(self.repo).strip(), "✓ nothing to migrate")
+
+
+class BeansToBacklogEdges(unittest.TestCase):
+    def test_dry_run_changes_nothing(self):
+        repo = beans_repo()
+        before = sorted(str(p) for p in repo.rglob("*") if ".git" not in p.parts)
+        report = migrate_2(repo, apply=False)
+        self.assertIn("Dry run", report)
+        self.assertIn("would: converted 9 beans", report)
+        self.assertEqual(sorted(str(p) for p in repo.rglob("*") if ".git" not in p.parts), before)
+
+    def test_ids_without_a_letter_prefix_are_mapped_and_rewritten(self):
+        repo = beans_repo(prefix="", index=INDEX_1)
+        report = migrate_2(repo)
+        self.assertIn("new IDs", report)
+        tasks = task_files(repo)
+        prefix = re.sub(r"[^A-Za-z]", "", repo.name).upper()
+        self.assertIn(prefix + "-B2C3", tasks)
+        self.assertEqual(field(tasks[prefix + "-B2C3"], "parent_task_id"), prefix + "-m1st")
+        self.assertIn("| b2c3 | {}-b2c3 |".format(prefix),
+                      (repo / ".groove" / "memory" / "migrations" / "beans-to-backlog.md").read_text())
+        self.assertEqual((repo / ".groove" / "memory" / "daily" / "2026-02-01.md").read_text(),
+                         "Worked on {0}-b2c3 and {0}-c3d4.\n".format(prefix))
+        self.assertEqual((repo / "graph" / "ops.md").read_text(), "tasks: [{}-b2c3]\n".format(prefix))
+        self.assertEqual(migrate_2(repo).strip(), "✓ nothing to migrate")
+
+    def test_linear_and_github_stop_with_a_note(self):
+        for storage in ("linear", "github"):
+            with self.subTest(storage=storage):
+                repo = make_repo(INDEX.replace("storage: none", "storage: " + storage))
+                report = migrate_2(repo)
+                self.assertIn("⚠ groove 2.0 keeps tasks only in Backlog.md", report)
+                self.assertIn("storage: none", (repo / ".groove" / "index.md").read_text())
+                self.assertFalse((repo / "backlog.config.yml").exists())
+
+    def test_handoffs_follow_the_task_git_strategy(self):
+        repo = make_repo(INDEX.replace("storage: none", "storage: backlog"))
+        (repo / ".groove" / ".gitignore").write_text("memory/\ntasks/\n.cache/*\n")
+        self.assertIn("handoffs/", migrate_2(repo))
+        self.assertEqual((repo / ".groove" / ".gitignore").read_text(), "memory/\ntasks/\nhandoffs/\n.cache/*\n")
+        self.assertEqual(migrate_2(repo).strip(), "✓ nothing to migrate")
+
+    def test_none_and_backlog_need_nothing(self):
+        for storage in ("none", "backlog"):
+            with self.subTest(storage=storage):
+                repo = make_repo(INDEX.replace("storage: none", "storage: " + storage))
+                self.assertEqual(migrate_2(repo).strip(), "✓ nothing to migrate")
 
 
 if __name__ == "__main__":

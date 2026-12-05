@@ -5,10 +5,8 @@
 #
 # Usage: stats.sh [week|month|all]   (default: week)
 # Exit codes:
-#   0  dashboard printed in full (beans/none backends, or no task backend)
+#   0  dashboard printed in full
 #   1  no .groove/ — not a groove project
-#   3  task metrics need the model (linear/github backend) — local metrics still printed;
-#      SKILL.md model fallback should take over to add task counts
 
 set -euo pipefail
 
@@ -33,8 +31,7 @@ extract() { # <key> <default>  — reads a frontmatter key from .groove/index.md
   [ -f "$INDEX" ] && val=$(sed -n '/^---$/,/^---$/p' "$INDEX" | grep "$key:" | head -1 | sed "s/.*${key}:[[:space:]]*//" | tr -d '[:space:]')
   echo "${val:-$default}"
 }
-backend=$(extract "storage" "")
-[ -n "$backend" ] || backend=$(extract "backend" "none")   # legacy key fallback
+backend=$(extract "storage" "none")
 review_days=$(extract "review_days" "5")
 [[ "$review_days" =~ ^[0-9]+$ ]] || review_days=5
 
@@ -42,35 +39,44 @@ review_days=$(extract "review_days" "5")
 case "$period" in week) days=7;; month) days=30;; all) days=100000;; esac
 since=$(python3 -c "import datetime,sys;print((datetime.date.today()-datetime.timedelta(days=int(sys.argv[1]))).isoformat())" "$days")
 
-# ---- velocity: git + task backend ------------------------------------------
+# ---- velocity: git + tasks ------------------------------------------
 git_commits="NA"
 if command -v git >/dev/null && git rev-parse --git-dir >/dev/null 2>&1; then
-  git_commits=$(git log --oneline --since="$since" 2>/dev/null | wc -l | tr -d ' ')
+  git_commits=$( (git log --oneline --since="$since" 2>/dev/null || true) | wc -l | tr -d ' ')
 fi
 
 tasks_open="NA"; tasks_closed="NA"; mistakes_open="NA"; promises_open="NA"
-needs_model=0
-case "$backend" in
-  beans)
-    if command -v beans >/dev/null && command -v jq >/dev/null; then
-      tasks_open=$(beans list --json --no-status completed --no-status scrapped 2>/dev/null | jq 'length' 2>/dev/null || echo NA)
-      c=$(beans list --json --status completed 2>/dev/null | jq 'length' 2>/dev/null || echo 0)
-      s=$(beans list --json --status scrapped  2>/dev/null | jq 'length' 2>/dev/null || echo 0)
-      [[ "$c" =~ ^[0-9]+$ ]] || c=0; [[ "$s" =~ ^[0-9]+$ ]] || s=0
-      tasks_closed=$((c + s))
-      # best-effort: open items under the "Mistakes"/"Promises" epics
-      epics=$(beans list --json -t epic 2>/dev/null || echo '[]')
-      for kind in Mistakes Promises; do
-        eid=$(echo "$epics" | jq -r --arg k "$kind" 'map(select(.title|test($k;"i")))|.[0].id // empty' 2>/dev/null || echo "")
-        cnt="NA"
-        [ -n "$eid" ] && cnt=$(beans list --json --parent "$eid" --no-status completed --no-status scrapped 2>/dev/null | jq 'length' 2>/dev/null || echo NA)
-        [ "$kind" = "Mistakes" ] && mistakes_open="$cnt" || promises_open="$cnt"
-      done
-    fi
-    ;;
-  none|"") ;;                       # no task backend — omit task counts
-  linear|github) needs_model=1 ;;   # local metrics only; model adds task counts
-esac
+if [ "$backend" = "backlog" ]; then
+  # Read the Backlog.md task files directly: no CLI needed.
+  read -r tasks_open tasks_closed mistakes_open promises_open < <(python3 - <<'PY'
+import glob, os, re
+def fm(path):
+    try:
+        text = open(path, encoding="utf-8").read()
+    except Exception:
+        return {}
+    m = re.match(r"---\n(.*?)\n---", text, re.S)
+    if not m:
+        return {}
+    out = {}
+    for k, v in re.findall(r"^(\w+):[ \t]*(.*)$", m.group(1), re.M):
+        v = v.strip()
+        out[k] = v[1:-1].replace("''", "'") if v.startswith("'") and v.endswith("'") else v.strip('"')
+    return out
+base = ".groove/tasks"
+live = [fm(p) for p in glob.glob(os.path.join(base, "tasks", "*.md"))]
+archived = [fm(p) for p in glob.glob(os.path.join(base, "archive", "tasks", "*.md"))]
+done = lambda t: t.get("status", "").lower() == "done"
+open_ = sum(1 for t in live if not done(t))
+closed = sum(1 for t in live + archived if done(t))
+counts = []
+for title in ("Mistakes", "Promises"):
+    epic = [t.get("id", "").lower() for t in live if t.get("type") == "epic" and t.get("title") == title]
+    counts.append(str(sum(1 for t in live if t.get("parent_task_id", "").lower() in epic and not done(t))) if epic else "NA")
+print(open_, closed, *counts)
+PY
+  )
+fi
 
 # ---- compute + render (local metrics in python) -----------------------------
 GROOVE="$GROOVE" PERIOD="$period" SINCE="$since" REVIEW_DAYS="$review_days" BACKEND="$backend" \
@@ -183,9 +189,3 @@ else:
     print(f"Open: {na(os.environ['MISTAKES_OPEN'])} mistakes, {na(os.environ['PROMISES_OPEN'])} promises")
 print("\n_For qualitative patterns and learnings, run `/groove:memory-retrospective`._")
 PY
-
-if [ "$needs_model" -eq 1 ]; then
-  echo
-  echo "stats: task metrics for '$backend' backend need the model — re-running via the skill steps" >&2
-  exit 3
-fi

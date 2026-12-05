@@ -67,10 +67,19 @@ class SessionStart(unittest.TestCase):
         (repo / ".agents" / "skills" / "groove-daily-start").mkdir(parents=True)
         self.assertIn("/groove:admin-update", context(repo))
 
-    def test_beans_missing_from_path_is_said(self):
-        repo = make_repo(INDEX.replace("storage: none", "storage: beans"))
-        text = context(repo, {"PATH": "/usr/bin:/bin"})
-        self.assertIn("beans isn't on PATH", text)
+    def test_task_counts_come_from_the_files(self):
+        repo = make_repo(INDEX.replace("storage: none", "storage: backlog"))
+        tasks = repo / ".groove" / "tasks" / "tasks"
+        tasks.mkdir(parents=True)
+        for i, status in enumerate(["In Progress", "To Do", "To Do", "Done"]):
+            (tasks / "grv-000{} - t.md".format(i)).write_text("---\nid: GRV-000{}\nstatus: {}\n---\n".format(i, status))
+        self.assertIn("Tasks: 1 In Progress, 2 To Do", context(repo, {"PATH": "/usr/bin:/bin"}))
+
+    def test_removed_task_stores_point_to_the_migration(self):
+        for storage in ("beans", "linear", "github"):
+            with self.subTest(storage=storage):
+                repo = make_repo(INDEX.replace("storage: none", "storage: " + storage))
+                self.assertIn("isn't supported since groove 2.0", context(repo))
 
     def test_groove_text_stays_within_budget(self):
         index = with_section(with_section(INDEX, "worklog:\n  gate: strict"), "graph:\n  path: graph/")

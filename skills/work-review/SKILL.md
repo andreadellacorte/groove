@@ -20,7 +20,7 @@ The artifact is reviewed for correctness, quality, and fit to plan. Lessons are 
 - Accept or rework decision is stated with rationale
 - Lessons are noted for `/groove:work-compound`
 - Review notes appended to stage task body
-- Stage task created in backend: `YYYY-MM-DD, Review`
+- Stage task created in Backlog.md: `YYYY-MM-DD, Review`
 
 ## Steps
 
@@ -47,7 +47,7 @@ The artifact is reviewed for correctness, quality, and fit to plan. Lessons are 
 
 ## Constraints
 
-- Read `tasks.storage` (legacy key: `tasks.backend`) from `.groove/index.md` to determine backend
+- Read `tasks.storage` from `.groove/index.md`
 - Be thorough — 80% of compound loop value is here and in plan
 - If rework: note specific gaps and link back to which plan step was missed or unclear
 - If accept: still note what worked well and what could be improved next time

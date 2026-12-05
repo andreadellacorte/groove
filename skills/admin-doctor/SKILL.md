@@ -1,8 +1,8 @@
 ---
 name: admin-doctor
-description: "Run groove's health checks for this repo: plugin and repo versions, leftovers of a 0.x setup, config, task and memory backends, project settings, the worklog gate, the graph, and whether AGENTS.md and the identity file load."
+description: "Run groove's health checks for this repo: plugin and repo versions, leftovers of a 0.x setup, config, the task store and memory folders, project settings, the worklog gate, the graph, and whether AGENTS.md and the identity file load."
 license: MIT
-allowed-tools: Read Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(python3:*) Bash(command:*)
+allowed-tools: Read Glob Grep Bash(git:*) Bash(backlog:*) Bash(herdr:*) Bash(python3:*) Bash(command:*)
 metadata:
   author: andreadellacorte
 ---
@@ -19,15 +19,16 @@ Every check below is run and reported in one summary. Each `✗` comes with the 
 groove doctor
 ─────────────────────────────────────
 versions
-  ✓ plugin 1.0.0, repo 1.0.0
+  ✓ plugin 2.0.0, repo 2.0.0
 setup
   ✓ no groove 0.x leftovers
 config
   ✓ .groove/index.md has tasks.storage, git.memory, git.tasks, git.hooks
-backends
-  ✓ task backend (beans) — via /groove:task-doctor
+stores
+  ✓ tasks (backlog) — via /groove:task-doctor
   ✓ memory folders — via /groove:memory-doctor
-  ✓ beans on PATH for Claude Code
+  ✓ backlog on PATH for Claude Code
+  ℹ herdr: off
 project
   ✓ .claude/settings.json turns the groove plugin on
   ℹ worklog gate: strict
@@ -48,9 +49,11 @@ All checks passed.
   - Found: `✗ groove 0.x setup still present (<what>) — run: /groove:admin-update`
 - **Config:** `.groove/index.md` exists and has `tasks.storage`, `git.memory`, `git.tasks`, `git.hooks`.
   - Missing file: `✗ no .groove/index.md — run: /groove:admin-install`; missing keys: `✗ missing <keys> — run: /groove:admin-config`
-- **Backends:** run `/groove:task-doctor` and `/groove:memory-doctor` and include their lines.
-- **beans on PATH** (only when `tasks.storage` is `beans`): `command -v beans`. Hooks and skills run with Claude Code's PATH, not a project shell's.
-  - Missing: `✗ beans isn't on PATH for Claude Code — install it where Claude Code can see it (for a nix project, add it to your user profile or start Claude Code from the project shell)`
+- **Stores:** run `/groove:task-doctor` and `/groove:memory-doctor` and include their lines.
+- **backlog on PATH** (only when `tasks.storage` is `backlog`): `command -v backlog`. Hooks and skills run with Claude Code's PATH, not a project shell's.
+  - Missing: `ℹ backlog isn't on PATH for Claude Code — skills fall back to the task files; install it where Claude Code can see it (/groove:task-install links the instructions)`
+- **Removed task stores:** `tasks.storage` is anything but `backlog` or `none`: `✗ groove 2.0 keeps tasks in Backlog.md — run: /groove:admin-update`
+- **herdr:** report `herdr.enabled` as `ℹ`. When on: `command -v herdr` (`✗ herdr isn't on PATH — see the herdr section of the README`), and `herdr workspace list` works (`✗ herdr isn't running`).
 - **Project settings:** `.claude/settings.json` (or `.claude/settings.local.json`) has `"groove@groove": true` under `enabledPlugins`.
   - Missing: `ℹ the groove plugin isn't turned on in this repo's settings, so teammates won't be told to install it — run: /groove:admin-install`
 - **Worklog gate:** report `worklog.gate` (`off`, `on` or `strict`) as `ℹ`.

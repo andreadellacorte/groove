@@ -6,6 +6,41 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+groove 2.0 keeps tasks in [Backlog.md](https://github.com/MrLesk/Backlog.md) and adds optional [herdr](https://github.com/herdrdev/herdr) task sessions.
+
+**Upgrading from 1.x:** after the plugin updates, run `/groove:admin-update`. It does a dry run of the migration first and asks before converting.
+
+### ⚠️ Breaking Changes
+
+- **Backlog.md is the only task store.** `tasks.storage` is `backlog | none` (default `backlog`). `beans`, `linear` and `github` are removed: groove tracks your own work, and an external issue is at most a `link:` on a task, never synced. beans had stalled, and Backlog.md has the same model (markdown files in the repo) plus acceptance criteria, dependencies, a terminal and web board, and versioned JSON output.
+- **Tasks keep living in `.groove/tasks/`,** in Backlog.md's layout (`tasks/`, `archive/tasks/`), with `backlog.config.yml` at the repo root in place of `.beans.yml`. Backlog.md reads a custom folder only from a root config file.
+- **New statuses:** `To Do`, `In Progress`, `Done`. Scrapped work is `Done` with the label `scrapped`. Done needs a Final Summary (Backlog.md's section) instead of a "Summary of Changes" in the body; progress notes go in Implementation Notes.
+- **Migration `1.0.0 → 2.0.0`** (`migrations/scripts/to-2.0.0.py`, dry run unless `--apply`) converts every bean, keeping its ID, status, priority, type, tags, parent (the Groove Memory → Promises / Mistakes tree included), blocking (as dependencies), order and dates. The body's Acceptance Criteria, Progress and Summary of Changes / Reasons for Scrapping sections move into Backlog.md's sections. Archived beans go to the archive. When the beans prefix isn't letters plus a dash, IDs get a prefix, the map is written to `.groove/memory/migrations/beans-to-backlog.md`, and memory and graph files are rewritten. `.beans.yml` and the bean files are removed only after every task was written. With `linear` or `github`, nothing is imported: storage becomes `none` and the migration explains a manual import.
+
+### ✨ New
+
+- **herdr sessions** (optional, `herdr.enabled: on`, off by default, so no migration needed). A task ID is also the herdr workspace label and the worktree and branch name:
+  - `/groove:session-start <task-id | new>` focuses the task's workspace if it has one. Otherwise it enforces `herdr.max_active`, creates a worktree and branch for `ship` tasks under `herdr.worktree_root`, opens a herdr workspace with a worker agent, and hands it the brief.
+  - `/groove:session-park <task-id>` refuses to park without the worker's report. It checks the report against the acceptance criteria, logs it in today's daily log, offers its Lessons to `/groove:work-compound`, sets the task Done or back to To Do, and closes the workspace. The worktree stays until merged.
+  - `/groove:session-list` joins tasks, workspaces and agent states, and flags workspaces with no task and In Progress tasks with no workspace.
+  - `/groove:daily-start` offers to resume, park or kill open sessions; `/groove:daily-end` offers to park them.
+  - `/groove:memory-retrospective` reads Lessons from the reports.
+- **Brief and report templates** (`skills/task-create/templates/`), useful without herdr. A task is its own brief (Goal, Constraints, Acceptance criteria, Kind, Repo/worktree). The worker writes its report once to `.groove/handoffs/<task-id>.md`: Outcome, What changed, Evidence, Open questions, Decisions + reasons, Lessons.
+- **groove task fields,** which Backlog.md keeps on edit: `kind` (`ship` delivers code, `scout` produces a report), `repo`, `worktree`, `link`. Backlog.md has its own `type` field, which keeps beans' types (task, bug, feature, epic, milestone), so groove's ship/scout is `kind`.
+- **The task file format is documented** (`skills/task-create/format.md`). Skills use the `backlog` CLI where it helps and fall back to the files without it.
+
+### 🔧 Changes
+
+- The session-start hook and `/groove:stats` count tasks from the files, with no CLI call.
+- `/groove:task-archive` archives Done tasks one by one with `backlog task archive`, keeping the Groove Memory containers.
+- `.groove/handoffs/` follows `git.tasks`. The migration adds it to `.groove/.gitignore` next to `tasks/`.
+- `allowed-tools`: `Bash(beans:*)`, `Bash(linear:*)` and `Bash(gh:*)` (outside groovebook) are gone; task skills allow `Bash(backlog:*)`, session skills `Bash(herdr:*)`.
+- A test checks that no shipped skill, hook or instruction mentions beans, Linear or `gh`, except the groovebook skills.
+
+### 🐞 Fixes
+
+- `/groove:stats`'s script no longer exits 128 in a repo with no commits yet.
+
 ## [1.0.2] - 2026-12-04
 
 ### 🐞 Fixes

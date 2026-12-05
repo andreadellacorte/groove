@@ -22,8 +22,8 @@ A period retrospective is output to the conversation: session rating trend, recu
 ## Acceptance Criteria
 
 - Session ratings trend shown (if `learned/signals.md` has data)
-- Mistake patterns summarised (from resolved incidents in task backend)
-- Top learnings listed by topic (from `learned/*.md` dated entries)
+- Mistake patterns summarised (from resolved incidents in task store)
+- Top learnings listed by topic (from `learned/*.md` dated entries, plus Lessons from session reports in `.groove/handoffs/`)
 - Workflow health summary: one sentence on overall trend
 - All output goes to conversation only
 
@@ -42,11 +42,12 @@ A period retrospective is output to the conversation: session rating trend, recu
    - Compute: count, average rating, trend (last 3 vs first 3 if enough data)
    - If no data: note "No session ratings recorded yet"
 
-4. **Mistakes** — query the task backend for resolved incidents under "Groove Memory" → "Mistakes":
-   - `beans list --parent <mistakes-epic-id> -t bug -s completed` for resolved; `-s in-progress` for open
+4. **Mistakes** — read resolved incidents under "Groove Memory" → "Mistakes" from the Backlog.md task files (`.groove/tasks/tasks/*.md` and `.groove/tasks/archive/tasks/*.md`; format in `${CLAUDE_PLUGIN_ROOT}/skills/task-create/format.md`):
+   - find the task with `type: epic` and `title: 'Mistakes'`; its incidents are the tasks whose `parent_task_id` is that ID
+   - resolved = `status: Done` (use `updated_date` for the period), open = `In Progress`; the Final Summary says what was fixed
    - Group by title keywords to identify recurring patterns
    - Count total resolved vs open incidents
-   - If no task backend or no data: note "No incidents recorded yet"
+   - If `tasks.storage: none` or no data: note "No incidents recorded yet"
 
 5. **Learnings** — glob `.groove/memory/learned/*.md` (exclude `signals.md`):
    - For each file: read and collect dated entries (`## YYYY-MM-DD` headings) within the date range
@@ -54,9 +55,11 @@ A period retrospective is output to the conversation: session rating trend, recu
    - Count entries per topic; show the most recent bullet per topic as a sample
    - If no files: note "No learnings captured yet"
 
-6. **Git activity** — run `git log --oneline --since="<start-date>"` to count commits in the period as a proxy for work volume
+6. **Session lessons** — read the reports in `.groove/handoffs/*.md` (written by herdr sessions, see `/groove:session-park`) whose date falls in the range; collect the bullets under `## Lessons` and group them with the learnings above. Skip quietly if the folder doesn't exist.
 
-7. Output retrospective to conversation in this format:
+7. **Git activity** — run `git log --oneline --since="<start-date>"` to count commits in the period as a proxy for work volume
+
+8. Output retrospective to conversation in this format:
 
 ```
 ## Groove Retrospective — <period> (<start-date> to <today>)

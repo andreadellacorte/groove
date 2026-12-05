@@ -1,8 +1,8 @@
 ---
 name: task-list
-description: "List active tasks in the configured backend. Use to see current task status."
+description: "List open tasks from Backlog.md. Use to see current task status."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash("${CLAUDE_SKILL_DIR}/scripts/list-tasks-by-priority.sh" *) AskUserQuestion
+allowed-tools: Read Glob Grep Bash(git:*) Bash(backlog:*) Bash("${CLAUDE_SKILL_DIR}/scripts/list-tasks-by-priority.sh" *)
 metadata:
   author: andreadellacorte
 ---
@@ -11,22 +11,19 @@ metadata:
 
 ## Outcome
 
-A consolidated view of active, ready tasks from the configured backend is displayed to the user. Blocked and in-progress tasks are clearly distinguished. Output is suitable for daily start context.
+A view of open tasks is shown: in progress first, then ready, then blocked. Output suits daily start.
 
 ## Acceptance Criteria
 
-- Tasks are shown grouped by status (in-progress, ready/todo, blocked)
-- Blocked tasks show what they are waiting on
+- Tasks are grouped: In Progress, ready (To Do with nothing to wait on), blocked
+- Blocked tasks show what they wait on
 - In-progress tasks are listed first
-- Output is concise enough to scan at a glance
+- Concise enough to scan at a glance
 
 ## Constraints
 
-- Read `.groove/index.md` frontmatter to determine `tasks.storage` (legacy key: `tasks.backend`) and `tasks.list_limit` (default 15)
-- If `tasks.storage: none`, print a friendly no-op message and exit
-- Backend mappings:
-  - `beans`: run `"${CLAUDE_SKILL_DIR}/scripts/list-tasks-by-priority.sh" [LIMIT]` with LIMIT from `tasks.list_limit` (or 15), then parse and format output (group by status: in-progress, todo, blocked)
-  - `linear`: use linear CLI or MCP to fetch assigned, active issues
-  - `github`: run `gh issue list --assignee @me --state open`
-- If backend CLI is not installed or unreachable, error clearly with install hint (see `/groove:task-install`)
-- Do not modify any tasks during list
+- Read `tasks.storage` and `tasks.list_limit` (default 15) from `.groove/index.md`. If storage is `none`, print a friendly no-op message and exit.
+- Run `"${CLAUDE_SKILL_DIR}/scripts/list-tasks-by-priority.sh" <LIMIT>`. Each task in its JSON has `id`, `title`, `status`, `priority`, `type`, `labels`, `parentTaskId`, `dependencies` and `isReady` (all dependencies Done). Blocked = `isReady: false`; name the dependencies.
+- Show tasks with the `draft` label separately, after the rest, and leave out the Groove Memory tree (`milestone`/`epic` containers and the promises under "Promises"; `/groove:memory-promises --list` shows those).
+- If the script exits 127 (no CLI), read `.groove/tasks/tasks/*.md` frontmatter instead (format in `${CLAUDE_PLUGIN_ROOT}/skills/task-create/format.md`) and say the CLI is missing (`/groove:task-install`).
+- Do not modify any tasks.

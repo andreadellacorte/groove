@@ -1,3 +1,4 @@
 .DS_Store
 *.local
 .claude/worktrees/
+__pycache__/

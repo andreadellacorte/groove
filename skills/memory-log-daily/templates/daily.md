@@ -7,7 +7,7 @@
 [summary of commits and changed files]
 
 ## Tasks
-[beans/task summary by status]
+[task summary by status]
 
 ## Learnings
 - [what was learned]

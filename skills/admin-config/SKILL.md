@@ -2,7 +2,7 @@
 name: admin-config
 description: "Create or update .groove/index.md config interactively. Run before groove install."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(npx:*) Bash(mkdir:*) AskUserQuestion
+allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(mkdir:*) AskUserQuestion
 metadata:
   author: andreadellacorte
 ---
@@ -30,7 +30,7 @@ Otherwise, walk the user through each config key in order. For each key: show th
 
 | Key | Default | Options | Question to ask |
 |---|---|---|---|
-| `tasks.storage` | `beans` | `beans \| linear \| github \| none` | "Which task backend? beans tracks tasks as markdown files in your repo." |
+| `tasks.storage` | `backlog` | `backlog \| none` | "Track tasks? backlog keeps them as Backlog.md markdown files in .groove/tasks/; none turns the task skills off." |
 | `tasks.list_limit` | `15` | positive integer | "Max tasks shown by task-list? (default: 15)" |
 | `tasks.analyse_limit` | `30` | positive integer | "Max tasks shown by task-analyse? (default: 30)" |
 | `memory.review_days` | `5` | positive integer | "How many recent business days to review at daily start? (default: 5)" |
@@ -39,6 +39,9 @@ Otherwise, walk the user through each config key in order. For each key: show th
 | `git.hooks` | `commit-all` | `ignore-all \| commit-all` | "Git strategy for hooks (.groove/hooks/)? commit-all shares hooks with the team, ignore-all keeps them local." |
 | `worklog.gate` | `off` | `off \| on \| strict` | "Turn on the worklog gate? When on, a turn that ends with work untracked (no Work log entry from the session, or uncommitted groove files) is sent back once with close-out steps. strict also counts any uncommitted file in the repo, which suits notes repos and is noisy in code repos." |
 | `graph.path` | _(blank: off)_ | a folder path, or blank | "Keep a relationship graph of people, teams, products and resources? Give a folder (suggested: `.groove/memory/graph`) or leave blank to keep it off. You can turn it on later with /groove:graph-install." |
+| `herdr.enabled` | `off` | `on \| off` | "Run task sessions in herdr? on adds /groove:session-start, -park and -list, which open a herdr workspace and git worktree per task. Needs herdr; see the herdr section of the README." |
+| `herdr.max_active` | `3` | positive integer | (only when herdr is on) "How many task workspaces may be open at once? (default: 3)" |
+| `herdr.worktree_root` | `../` | a path relative to each repo | (only when herdr is on) "Where should task worktrees go, relative to the repo? (default: ../)" |
 | `groovebook` | `andreadellacorte/groovebook` | `<owner>/<repo>` or blank | "Groovebook repo for sharing learnings? Default: andreadellacorte/groovebook. Leave blank to disable." |
 
 After all keys are confirmed:
@@ -46,16 +49,17 @@ After all keys are confirmed:
 1. Write `.groove/index.md` with confirmed values and `groove-version: <installed version>`
 2. Apply git strategy — write `.groove/.gitignore` (see constraints)
 3. Show summary of written config
-4. Tell user: "Run `/groove:admin-install` to install backends."
+4. Tell user: "Run `/groove:admin-install` to set up the task store and memory folders."
 
 ## Constraints
 
 - If `.groove/index.md` already exists, pre-fill each question with the current value
 - Always write `groovebook:` (default `andreadellacorte/groovebook`; blank = disabled). Memory path (`.groove/memory/`) and specs path (`.groove/memory/specs/`) are hardcoded — do not prompt for them.
 - If `--defaults` is passed, apply all defaults without any prompting — used by `admin-install` for zero-friction first-time setup
-- If other arguments are provided (e.g. `tasks=linear git.memory=hybrid`), apply them without prompting and use defaults for any unspecified keys
+- If other arguments are provided (e.g. `tasks=none git.memory=hybrid`), apply them without prompting and use defaults for any unspecified keys
 - Always write `groove-version:` matching the installed plugin's `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`
 - Write `worklog.gate` only when it isn't `off`, as a `worklog:` section with `gate: <value>`.
+- Write the `herdr:` section (`enabled`, `max_active`, `worktree_root`) only when herdr is on.
 - Write `graph.path` only when it has a value, and keep an existing value when the user doesn't change it. If a path is newly set, run `/groove:graph-install <path>` afterwards to create the folders
 
 ### Git strategy → `.groove/.gitignore`
@@ -67,7 +71,7 @@ After writing `.groove/index.md`, generate `.groove/.gitignore` from the `git.*`
 | `git.memory` | `ignore-all` | `memory/` |
 | `git.memory` | `hybrid` | `memory/sessions/` |
 | `git.memory` | `commit-all` | _(none)_ |
-| `git.tasks` | `ignore-all` | `tasks/` |
+| `git.tasks` | `ignore-all` | `tasks/` and `handoffs/` (herdr session briefs and reports) |
 | `git.tasks` | `commit-all` | _(none)_ |
 | `git.hooks` | `ignore-all` | `hooks/` |
 | `git.hooks` | `commit-all` | _(none)_ |

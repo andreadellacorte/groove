@@ -1,0 +1,16 @@
+# groove's Backlog.md config. task-install and the 1.x → 2.0 migration write it to the repo root as
+# backlog.config.yml, replacing [PROJECT_NAME] and [PREFIX] (letters only, e.g. GRV).
+# Backlog.md reads a custom task folder only from a root config file.
+project_name: "[PROJECT_NAME]"
+backlog_directory: ".groove/tasks"
+task_prefix: "[PREFIX]"
+zero_padded_ids: 4
+default_status: "To Do"
+statuses: ["To Do", "In Progress", "Done"]
+priorities: ["critical", "high", "normal", "low", "deferred"]
+types: ["task", "bug", "feature", "epic", "milestone"]
+labels: []
+filesystem_only: true
+auto_commit: false
+remote_operations: false
+check_active_branches: false

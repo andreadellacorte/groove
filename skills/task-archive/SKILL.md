@@ -1,8 +1,8 @@
 ---
 name: task-archive
-description: "Archive a completed task in the configured backend."
+description: "Archive Done tasks in Backlog.md, moving them off the board into .groove/tasks/archive/."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(beans:*) Bash(gh:*) Bash(linear:*) Bash(npx:*) AskUserQuestion
+allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(backlog:*) AskUserQuestion
 metadata:
   author: andreadellacorte
 ---
@@ -11,22 +11,21 @@ metadata:
 
 ## Outcome
 
-All completed and scrapped tasks are archived in the configured backend. The count of archived tasks is reported to the user.
+Done tasks (finished and scrapped) are archived: moved to `.groove/tasks/archive/tasks/`, keeping their IDs and links. The count is reported.
 
 ## Acceptance Criteria
 
-- All completed/scrapped tasks are moved to archived state in backend
-- User is shown the scope of what will be archived and confirms before running
-- Count of archived tasks is reported after completion
+- Every selected Done task is archived
+- User sees what will be archived and confirms first
+- Count of archived tasks is reported
 
 ## Constraints
 
-- Read `tasks.storage` (legacy key: `tasks.backend`) from `.groove/index.md` to determine backend
-- If `tasks.storage: none`, no-op with friendly message
-- Always show user what will be archived and ask for confirmation before proceeding
-- Never run automatically during daily end — only when user explicitly requests
-- Backend mappings:
-  - `beans`: `beans archive` (archives all completed/scrapped — no single-task option)
-  - `linear`: mark filtered issues as archived via linear CLI or MCP
-  - `github`: close resolved issues via `gh issue close`
-- Report count of archived tasks after completion
+- Read `tasks.storage` from `.groove/index.md`. If `none`, no-op with a friendly message.
+- List candidates with `backlog task list -s Done --json`. With arguments (task IDs, or e.g. `scrapped`), archive only those.
+- Leave out the Groove Memory containers (the "Groove Memory" milestone and its "Promises" and "Mistakes" epics) even if Done.
+- Show the list (ID, title, `scrapped` or not) and ask for confirmation before archiving.
+- Archive one by one: `backlog task archive <id>`. (`backlog cleanup` needs an interactive terminal; don't use it.)
+- Without the CLI: move each file from `.groove/tasks/tasks/` to `.groove/tasks/archive/tasks/`.
+- Never run automatically during daily end — only when the user asks.
+- Report the count archived.

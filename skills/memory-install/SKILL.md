@@ -1,6 +1,6 @@
 ---
 name: memory-install
-description: "Set up memory backend and configuration."
+description: "Set up the memory folders and configuration."
 license: MIT
 allowed-tools: Read Write Edit Glob Grep Bash(git:*) AskUserQuestion
 metadata:

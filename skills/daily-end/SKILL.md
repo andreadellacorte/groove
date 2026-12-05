@@ -23,7 +23,7 @@ The workday is wrapped up: git changes are analysed, memory files are written in
 
 ## Constraints
 
-- Read `.groove/index.md` for `tasks.storage` (legacy key: `tasks.backend`) and `git.*` config; memory path is always `.groove/memory/`
+- Read `.groove/index.md` for `tasks.storage` and `git.*` config; memory path is always `.groove/memory/`
 - Call `/groove:task-analyse` to get task summary for daily memory population
 - Memory population order (must follow this sequence):
   1. `/groove:memory-log-git`
@@ -31,7 +31,8 @@ The workday is wrapped up: git changes are analysed, memory files are written in
   3. `/groove:memory-log-weekly` (only if last weekday of week, or explicit request)
   4. `/groove:memory-log-monthly` (only if last weekday of month, or explicit request)
 - Last weekday detection: use local calendar date; handle gracefully if run on weekend
-- Do NOT modify tasks during end
+- **herdr sessions** (only when `herdr.enabled: on`): before the memory steps, list the task workspaces still open (`/groove:session-list`) and offer to park each one with `/groove:session-park <id>`. Workspaces left open are named in the daily memory as still running.
+- Do NOT modify tasks during end, except through a park the user chose above
 - **Spec health check**: after all memory steps and before the end hook, check the specs directory at `.groove/memory/specs/`:
   - Glob all `*.md` files in the specs directory (including subdirectories)
   - For each spec file, check if it has been modified in the last 30 days: run `find .groove/memory/specs/ -name "*.md" -mtime +30` — any files returned are stale candidates

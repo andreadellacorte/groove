@@ -1,0 +1,55 @@
+# groove task file format (Backlog.md)
+
+groove depends on this format, not on the `backlog` CLI. When the CLI is missing, read and write these files directly.
+
+- Config: `backlog.config.yml` at the git root (`backlog_directory: ".groove/tasks"`, `task_prefix`, statuses, priorities, types).
+- Open tasks: `.groove/tasks/tasks/<id lowercase> - <Title-slug>.md`. Archived: `.groove/tasks/archive/tasks/`.
+- A new ID is the prefix, a dash and the next number after the highest numeric ID, zero-padded to `zero_padded_ids` (e.g. `GRV-0043`). A subtask made with `backlog task create -p GRV-0042` gets `GRV-0042.01`; a hand-written child can keep its own ID and set `parent_task_id`.
+
+```markdown
+---
+id: GRV-0042
+title: 'Add the retry guard'
+status: In Progress            # To Do | In Progress | Done
+assignee: []
+created_date: '2026-12-05T10:00:00Z'
+updated_date: '2026-12-05T11:00:00Z'
+labels: []                     # groove uses scrapped, draft
+dependencies: []               # task IDs this one waits on
+parent_task_id: GRV-0040       # optional
+type: feature                  # task | bug | feature | epic | milestone
+priority: normal               # critical | high | normal | low | deferred
+kind: ship                     # groove: ship (delivers code) | scout (produces a report); optional
+repo: ../api                   # groove: where the work happens; optional
+worktree: ../worktrees/GRV-0042-retry-guard   # groove; optional
+link: https://github.com/org/api/issues/12    # groove: external issue, never synced; optional
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+## Goal
+...
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 the guard rejects a retry after 3 attempts
+<!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-05: progress note
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+What changed and why.
+<!-- SECTION:FINAL_SUMMARY:END -->
+```
+
+Backlog.md keeps keys it doesn't know (`kind`, `repo`, `worktree`, `link`) when it edits a task. Leave out empty sections. Quote titles with single quotes, doubling any `'` inside.
+
+Scrapped work is `Done` with the label `scrapped` and a Final Summary that gives the reasons.
