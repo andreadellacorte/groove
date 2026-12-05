@@ -2,9 +2,12 @@
 """After a herdr restart: did the Claude agents herdr resumed get groove's context again?
 
 For every Claude agent herdr lists (`herdr agent list`), it finds the agent's transcript from its session id
-and looks for a SessionStart hook entry written after the restart that carries groove's context. Results are
-grouped by groovespace. An agent that hasn't been resumed yet, or whose groove doesn't add its context on
-resume (groove before the #30 fix), shows as "no fresh context".
+and sorts the agent into one of three groups, per groovespace:
+  fresh       a SessionStart entry written since the restart carries groove's context
+  no turn yet nothing in the transcript since the restart: Claude Code writes a resumed session's hook
+              entries with its next turn, so this can't be known until the session is used
+  stale       it had a turn since the restart without groove's context (groove before the #30 fix, which
+              doesn't add its context on resume): /clear it, or upgrade groove and restart again
 
 Usage: check_resume.py [--since UNIX_TIME] [--agents FILE] [--json]
 --since defaults to the time restart_herdr.py recorded. --agents reads saved `herdr agent list` output.
@@ -29,19 +32,22 @@ def transcript(claude_dir, session_id):
     return hits[0] if hits else None
 
 
-def fresh_context(path, since):
-    """True when the transcript has a SessionStart entry with groove's context written after `since`."""
+def classify(path, since):
+    """'fresh', 'no turn yet' or 'stale' for one transcript (see the module docstring)."""
+    turn = False
     for line in read(path).splitlines():
-        if "SessionStart" not in line or MARKER not in line:
-            continue
         try:
             d = json.loads(line)
             ts = datetime.fromisoformat(d.get("timestamp", "").replace("Z", "+00:00")).timestamp()
         except Exception:
             continue
-        if ts >= since:
-            return True
-    return False
+        if ts < since:
+            continue
+        if "SessionStart" in line and MARKER in line:
+            return "fresh"
+        if d.get("type") in ("user", "assistant", "attachment"):
+            turn = True
+    return "stale" if turn else "no turn yet"
 
 
 def main():
@@ -69,21 +75,23 @@ def main():
         root = groovespace_of(ag.get("foreground_cwd") or ag.get("cwd")) or "(no groovespace)"
         sid = (ag.get("agent_session") or {}).get("value")
         path = transcript(a.claude_dir, sid) if sid else None
-        ok = bool(path and fresh_context(path, since))
-        entry = by_space.setdefault(root, {"fresh": 0, "stale": []})
-        if ok:
+        state = classify(path, since) if path else "no turn yet"
+        entry = by_space.setdefault(root, {"fresh": 0, "no_turn_yet": [], "stale": []})
+        name = ag.get("name") or ag.get("pane_id")
+        if state == "fresh":
             entry["fresh"] += 1
         else:
-            entry["stale"].append(ag.get("name") or ag.get("pane_id"))
+            entry["stale" if state == "stale" else "no_turn_yet"].append(name)
     if a.json:
         print(json.dumps({"since": since, "groovespaces": by_space}, indent=2))
         return
     print("Claude agents since the restart at {}:".format(datetime.fromtimestamp(since).strftime("%H:%M:%S")))
     for root, e in sorted(by_space.items()):
-        stale = e["stale"]
-        print("  {}: {} with fresh groove context, {} without{}".format(
-            os.path.basename(root) if root.startswith("/") else root, e["fresh"], len(stale),
-            " ({})".format(", ".join(stale[:8])) if stale else ""))
+        name = os.path.basename(root) if root.startswith("/") else root
+        line = "  {}: {} fresh, {} no turn yet".format(name, e["fresh"], len(e["no_turn_yet"]))
+        if e["stale"]:
+            line += ", {} STALE ({})".format(len(e["stale"]), ", ".join(e["stale"][:8]))
+        print(line)
 
 
 if __name__ == "__main__":

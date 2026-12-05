@@ -32,7 +32,7 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
 6. **Migrate the repo state** in a fresh pane, so the new plugin's skills run:
    - open the pane next to this one: `herdr pane split --current --direction down --cwd <path> --no-focus`, and note the pane ID it returns;
    - start Claude there: `herdr agent start upgrade-<name> --kind claude --pane <pane id>`, using the name in lowercase, letters, digits and dashes only;
-   - run `herdr agent prompt upgrade-<name> "/groove:admin-update" --wait --timeout 900000`.
+   - run `herdr agent prompt upgrade-<name> "/groove:admin-update" --wait --timeout 900000`. Whenever you wait for this agent again, wait for both finished states: `herdr agent wait upgrade-<name> --until idle --until done --until blocked --timeout 900000`. `done` and `idle` both mean it has finished; waiting for `idle` alone never returns once it is `done`.
    - When it comes back `blocked`, read the question (`herdr agent read upgrade-<name> --source recent-unwrapped --lines 60`). If it's admin-update asking to apply the migration the user approved in step 4, choose the option that applies it with `herdr agent send-keys` (arrow keys, then `enter`) and wait again. Any other question goes to the user.
    - When it is idle, read its last report. It must say every pending migration was applied.
 7. **Check and commit.**
@@ -49,7 +49,7 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
 9. **`verify`**, after the restart:
    - `herdr status`: the server is the version expected;
    - groovespaces.py: `needs_upgrade` is empty for the groovespace;
-   - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_resume.py"`: how many of its Claude agents got groove's context again. Agents without it haven't been resumed yet (they resume when focused) or need `/clear`; list them.
+   - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_resume.py"`: its Claude agents are `fresh` (groove's new context arrived on resume), `no turn yet`, or `stale`. A resumed session writes its hook entries only with its next turn, so `no turn yet` is normal. `stale` means it worked since the restart without the new context; list those and suggest `/clear` in each.
 
 ## Constraints
 

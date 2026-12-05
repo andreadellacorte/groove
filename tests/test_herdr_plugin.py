@@ -175,11 +175,14 @@ class CheckResume(unittest.TestCase):
         entry = {"type": "attachment", "attachment": {"hookName": "SessionStart:resume",
                  "content": "This repo uses groove"}, "timestamp": stamp}
         (proj / "a1.jsonl").write_text(json.dumps(entry) + "\n")
-        stale = dict(entry, timestamp=old)
-        (proj / "a2.jsonl").write_text(json.dumps(stale) + "\n")
+        before = dict(entry, timestamp=old)
+        (proj / "a2.jsonl").write_text(json.dumps(before) + "\n")
+        turn = {"type": "user", "message": {"content": "hi"}, "timestamp": stamp}
+        (proj / "a3.jsonl").write_text(json.dumps(before) + "\n" + json.dumps(turn) + "\n")
         agents = {"result": {"agents": [
             {"agent": "claude", "name": "fresh", "cwd": str(t / "hub"), "agent_session": {"value": "a1"}},
-            {"agent": "claude", "name": "stale", "cwd": str(t / "hub"), "agent_session": {"value": "a2"}},
+            {"agent": "claude", "name": "waiting", "cwd": str(t / "hub"), "agent_session": {"value": "a2"}},
+            {"agent": "claude", "name": "stale", "cwd": str(t / "hub"), "agent_session": {"value": "a3"}},
         ]}}
         (t / "agents.json").write_text(json.dumps(agents))
         p = subprocess.run([sys.executable, str(SCRIPTS / "check_resume.py"), "--json", "--since", str(since),
@@ -188,7 +191,8 @@ class CheckResume(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         result = json.loads(p.stdout)["groovespaces"][str((t / "hub").resolve())]
         self.assertEqual(result["fresh"], 1)
-        self.assertEqual(result["stale"], ["stale"])
+        self.assertEqual(result["no_turn_yet"], ["waiting"], "no entry since the restart: not known yet")
+        self.assertEqual(result["stale"], ["stale"], "a turn since the restart without groove's context")
 
 
 class RestartHerdr(unittest.TestCase):
