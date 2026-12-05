@@ -1,6 +1,6 @@
 # Changelog: grooveherdr
 
-grooveherdr is the optional second plugin in the groove repo (`herdr/`). Its version lives in `herdr/.claude-plugin/plugin.json` and `herdr/herdr-plugin.toml`, and they must match.
+grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). Its version lives in `grooveherdr/.claude-plugin/plugin.json` and `grooveherdr/herdr-plugin.toml`, and they must match.
 
 ## [Unreleased]
 
