@@ -35,10 +35,10 @@ One table joins tasks, herdr workspaces and agent states, with problems flagged.
    ⚠ GRV-0048 is In Progress with a worktree but no workspace — /groove:session-start GRV-0048 to resume, or park it
    ```
 
-   An `idle`/`done` agent with a report is ready for `/groove:session-park`; a `blocked` one needs an answer in its pane.
+   Say what the list means and which command deals with it, without running it: an `idle`/`done` agent with a report is ready for `/groove:session-park <id>`; a `blocked` one needs an answer in its pane (`herdr agent focus <pane>`).
 5. Over `herdr.max_active`: say so and suggest which to park (oldest idle first).
 
 ## Constraints
 
-- Read only.
+- Read only: never park, start, close or change anything, and don't offer to (no question with an action in it). To act on what the list shows, tell the user which command to run.
 - Don't run bare `herdr`: it opens the TUI.

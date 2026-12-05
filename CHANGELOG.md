@@ -6,6 +6,15 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.1.3] - 2026-12-05
+
+### 🐞 Fixes
+
+- **`/groove:session-list`'s script reads herdr 0.9's JSON** (#24). herdr wraps its lists in `"result"` and calls the state `agent_status`, so the script found no workspaces and wrongly warned that every In Progress task had none. A test now uses herdr 0.9.5's real output.
+- **`/groove:session-park` changes nothing until you answer** (#25). It asks with a question dialog every time it runs; a repeated park is no longer taken as agreement. It sets the status before it updates the daily log or closes the workspace, so the log can't say "parked" for a task that's still In Progress.
+- **`/groove:session-park` no longer asks for a command herdr doesn't have** (#26). Closing the task's workspace ends its agent. Send `/exit` first to save the worker's session for a resume.
+- **`/groove:session-list` stays read-only** (#27). It says which command deals with what it shows, and never parks, starts or closes anything, or offers to.
+
 ## [2.1.2] - 2026-12-05
 
 ### 🐞 Fixes
