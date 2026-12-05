@@ -121,7 +121,7 @@ some skills only read files and summarise them, so they run in a forked subagent
 
 ## session context
 
-at the start of every session, after `/clear` and after compaction, groove adds:
+at the start of every session, when a session is resumed or forked, after `/clear` and after compaction, groove adds:
 
 1. **its rules** — a short description of how groove works in this repo, plus the "keep track as you go" rule when the worklog gate is on. a test keeps groove's text under 3,000 characters.
 2. **status lines** — repo behind the plugin version, today's log, an unsaved session capture, task counts, the graph.
@@ -188,7 +188,7 @@ these come with the plugin and run outside the model. every one of them does not
 
 | hook | event | what it does |
 |---|---|---|
-| `session-start` | `SessionStart` (start, clear, compact) | adds groove's session context (see above) |
+| `session-start` | `SessionStart` (start, resume, clear, compact, fork) | adds groove's session context (see above) |
 | `session-capture` | `Stop` | stages a capture draft from the day's commits and uncommitted changes to `.groove/.cache/pending-capture.md` for next-session review |
 | `daily-end-reminder` | `Stop` | reminds about `/groove:daily-end` during work hours (16–21h) |
 | `worklog-gate` | `Stop` | off unless `worklog.gate` is `on` or `strict`. sends the turn back once when work isn't tracked (no Work log entry from this session, or uncommitted groove files git tracks; with `strict`, any uncommitted file) and tells claude to log the thread, update the task and commit. it doesn't check tasks |

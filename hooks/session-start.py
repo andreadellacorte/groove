@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """groove SessionStart hook (--text prints the context as plain text, for tests and debugging).
 
-Adds groove's context at session start, after /clear and after compaction:
+Adds groove's context at session start, on resume and fork, after /clear and after compaction:
   1. groove's rules (instructions/*.md in the plugin), budget-tested in tests/
   2. a few status lines computed from the repo (each one fails on its own, silently)
   3. .groove/IDENTITY.md, unless the repo's CLAUDE.md already imports it
