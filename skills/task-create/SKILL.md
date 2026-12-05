@@ -33,7 +33,8 @@ A task is created with a title, type, status, optional parent, and (for non-triv
 - **Type:** `task`, `bug`, `feature`, `epic` or `milestone`. Stage and bookend tasks ("YYYY-MM-DD, Compound — topic") use `task`.
 - **groove fields** (frontmatter keys Backlog.md keeps; set them by editing the file after creating it):
   - `kind: ship | scout` — `ship` delivers code (a PR or a local merge), `scout` produces a report. Set it for work dispatched to a session (`/groove:session-start`); plain tasks don't need it.
-  - `repo`, `worktree` — where the work happens. `/groove:session-start` sets them.
+  - `repo` — where the work happens; `/groove:session-start` asks for it.
+  - `worktree` — leave it out and a session runs in the repo itself. `true` asks `/groove:session-start` for a git worktree, for parallel code changes that need isolating; it then records the worktree's path.
   - `link` — URL of an external issue. groove never syncs it.
 - **Briefs:** a task that will go to a worker (`kind` set, or `/groove:session-start`) is its brief: its description needs **Goal**, **Constraints** and **Context**, and its acceptance criteria must be checkable from a report. Layout in `${CLAUDE_PLUGIN_ROOT}/skills/task-create/templates/brief.md`; the worker's report follows `${CLAUDE_PLUGIN_ROOT}/skills/task-create/templates/report.md`. Both work without herdr: any agent can be handed the brief and asked for the report.
 - **Hierarchy:** set the parent when the task is part of a larger unit. If the caller gives none, infer it when possible.

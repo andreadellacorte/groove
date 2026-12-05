@@ -21,7 +21,7 @@ type: feature                  # task | bug | feature | epic | milestone
 priority: normal               # critical | high | normal | low | deferred
 kind: ship                     # groove: ship (delivers code) | scout (produces a report); optional
 repo: ../api                   # groove: where the work happens; optional
-worktree: ../worktrees/GRV-0042-retry-guard   # groove; optional
+worktree: /code/GRV-0042-retry-guard   # groove: true asks /groove:session-start for one, which then records its absolute path; empty: the repo itself; optional
 link: https://github.com/org/api/issues/12    # groove: external issue, never synced; optional
 ---
 

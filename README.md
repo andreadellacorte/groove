@@ -96,9 +96,9 @@ change a task with `backlog task edit` (or its file): `skills/task-create/format
 
 | skill | purpose |
 |---|---|
-| `/groove:session-start <task-id\|new>` | open (or focus) a herdr workspace, worktree and worker for a task, and hand it the brief |
-| `/groove:session-park <task-id>` | check the worker's report against the task, log it, set the status, close the workspace |
-| `/groove:session-list` | tasks next to herdr workspaces and agent states, with mismatches flagged |
+| `/groove:session-start <task-id\|new> [space]` | open (or focus) a herdr tab and worker for a task in the current space, and hand it the brief; a worktree only when the task asks for one |
+| `/groove:session-park <task-id>` | check the worker's report against the task, log it, set the status, close the tab |
+| `/groove:session-list` | tasks next to herdr tabs and agent states, with mismatches flagged |
 
 **admin**
 
@@ -143,7 +143,7 @@ graph:
   path: .groove/memory/graph   # only when the graph is on
 herdr:                     # only when herdr sessions are on
   enabled: on              # on | off (default off)
-  max_active: 3            # open task workspaces allowed
+  max_active: 3            # open task tabs allowed
 ---
 ```
 
@@ -159,15 +159,17 @@ memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not conf
 
 groove always tracks tasks, and there's one way to do it: [backlog.md](https://github.com/MrLesk/Backlog.md) markdown files in `.groove/tasks/`. they have frontmatter (id, title, status, priority, type, labels, parent, dependencies) and sections for the description, acceptance criteria, notes and a final summary. the skills use the `backlog` cli where it helps, but groove depends on the file format, not the cli: the session hook and `/groove:memory-retrospective` read the files directly, and the other skills fall back to them when the cli is missing. nothing is synced to an issue tracker; a task can carry a `link:` to an external issue.
 
-statuses are `To Do`, `In Progress` and `Done`; scrapped work is `Done` with the label `scrapped`. priorities are `critical`, `high`, `normal`, `low`, `deferred`. groove adds a few keys of its own, which backlog.md keeps: `kind` (`ship` delivers code, `scout` produces a report), `repo`, `worktree` and `link`.
+statuses are `To Do`, `In Progress` and `Done`; scrapped work is `Done` with the label `scrapped`. priorities are `critical`, `high`, `normal`, `low`, `deferred`. groove adds a few keys of its own, which backlog.md keeps: `kind` (`ship` delivers code, `scout` produces a report), `repo`, `worktree` (`true` asks a session for a git worktree; it then holds the path) and `link`.
 
 you also get backlog.md's own tools for free: `backlog board` (a terminal kanban), `backlog browser` (a web board) and `backlog task list --json --watch`.
 
 ## herdr sessions (optional)
 
-[herdr](https://github.com/herdrdev/herdr) runs coding agents in terminal workspaces. groove knows *what* the work is; herdr knows *where* agents run. with `herdr.enabled: on`, a groove task is the key for both: the task id is the herdr workspace label and the worktree and branch name.
+[herdr](https://github.com/herdrdev/herdr) runs coding agents in terminal spaces and tabs. groove knows *what* the work is; herdr knows *where* agents run. with `herdr.enabled: on`, a groove task is the key for both: the task id is the label of the herdr tab its worker runs in.
 
-the repo with `.groove/` is the hub. a lead session there runs `/groove:session-start GRV-0042`, which creates a worktree of the target repo, opens a herdr workspace labelled `GRV-0042`, starts a worker agent and hands it the brief (the task, rendered to `.groove/handoffs/GRV-0042.brief.md`). workers don't need groove. when the worker is done it writes a report to `.groove/handoffs/GRV-0042.md`, once; `/groove:session-park GRV-0042` refuses to park without one, checks it against the task's acceptance criteria, logs it in today's daily log, sets the task's status and closes the workspace. `herdr.max_active` caps how many task workspaces are open, and `/groove:daily-start` and `/groove:daily-end` offer to resume or park what's still open.
+the repo with `.groove/` is the hub. a lead session there runs `/groove:session-start GRV-0042`, which opens a tab labelled `GRV-0042` in the lead's current space (or a space you name; it never creates one), starts a worker agent in the task's repo and hands it the brief (the task, rendered to `.groove/handoffs/GRV-0042.brief.md`). a worker in a groove repo's own checkout is an ordinary groove session there, logging like any other thread; it stays on the current branch, since other sessions share the checkout. when the worker is done it writes a report to `.groove/handoffs/GRV-0042.md`, once; `/groove:session-park GRV-0042` refuses to park without one, checks it against the task's acceptance criteria, logs it in today's daily log, sets the task's status and closes the tab. `herdr.max_active` caps how many task tabs are open, and `/groove:daily-start` and `/groove:daily-end` offer to resume or park what's still open.
+
+worktrees are opt-in, per task. a task with `worktree: true` gets a git worktree beside its repo, `../GRV-0042-<slug>` on a branch of the same name, and the task records its path. the coordinator (the grooveherdr, or the lead) sets it for parallel code changes that need isolating, such as a branch of their own or a PR. notes repos and single-threaded work stay in the checkout.
 
 the brief and report templates (in `skills/task-create/templates/`) are useful without herdr: hand any agent the brief and ask for the report.
 
@@ -178,7 +180,7 @@ npx skills add herdrdev/herdr --skill herdr -g    # herdr's own skill, so claude
 herdr integration install claude                   # session restore
 ```
 
-and set `herdr.enabled: on` with `/groove:admin-config`. optionally, `npx skills add arronKler/herdr-skills --skill herdr-dispatch` lets a lead inside one task fan parts out to more workers; groove itself opens task sessions with herdr's own commands, because herdr-dispatch places workers in the lead's workspace.
+and set `herdr.enabled: on` with `/groove:admin-config`. optionally, `npx skills add arronKler/herdr-skills --skill herdr-dispatch` lets a lead inside one task fan parts out to more workers; groove itself opens task sessions with herdr's own commands, because herdr-dispatch doesn't label workers with their task.
 
 ## grooveherdr (optional)
 

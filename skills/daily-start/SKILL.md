@@ -40,7 +40,7 @@ The workday is prepared: recent days are reviewed, today's daily memory file is 
 - After the recent-days review, check for open mistake incidents via `/groove:memory-mistakes --list`:
   - If open incidents: show inline warning: `⚠ N open incident(s) — resolve at next /groove:work-compound`
   - If none: skip silently
-- **herdr sessions** (only when `herdr.enabled: on` in `.groove/index.md`): run `/groove:session-list` and show its table. For each task workspace, ask once whether to resume it (leave it), park it (`/groove:session-park <id>`) or kill it (close the workspace without parking; the task goes back to To Do with a note that it has no report). Warn if the count is over `herdr.max_active`. If herdr isn't running, say so in one line and move on.
+- **herdr sessions** (only when `herdr.enabled: on` in `.groove/index.md`): run `/groove:session-list` and show its table. For each task tab, ask once whether to resume it (leave it), park it (`/groove:session-park <id>`) or kill it (close the tab without parking; the task goes back to To Do with a note that it has no report). Warn if the count is over `herdr.max_active`. If herdr isn't running, say so in one line and move on.
 - Do NOT modify tasks during start, except through a park or kill the user chose above
 - Present task list in a scannable format before the user begins
 - After all standard steps: check if `.groove/hooks/start.md` exists
