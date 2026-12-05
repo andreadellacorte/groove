@@ -27,7 +27,7 @@ The user hears about what changed since the last check, once, and only what need
    - `pr-ready`, `pr-failing`, `pr-new`, `pr-closed`: the pull request and what it means. Merging is the user's call.
    - `board`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board` starts it again; run it.
    - `gone`: one line.
-4. **A ⚠ line about more than one loop:** tell the user, and keep one. Your scheduled tasks are listed by CronList; delete the extra one with CronDelete.
+4. **A ⚠ line about more than one loop:** list your scheduled tasks with CronList. Only if more than one runs `/grooveherdr:watch`, delete the extras with CronDelete and say so in one line. Otherwise the checks came close together for another reason, such as checks run by hand: say nothing about it.
 5. **`config`**: pass the flags to `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" config` and show the result. `--follow <folder>` watches agents outside any groovespace whose folder is under it; `--repo <owner/name>` watches that repository's pull requests (needs `gh`); `--off` stops `ensure-loop` and `/grooveherdr:status` from starting the loop. Folders and repositories stay in the user's own config folder.
 
 ## Constraints
