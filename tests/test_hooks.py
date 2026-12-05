@@ -95,7 +95,9 @@ class WorklogGate(unittest.TestCase):
         self.assertIsNone(self.gate({"transcript_path": self.tx}))
 
     def test_long_session_without_a_log_is_sent_back(self):
-        self.assertIn("no daily log", self.gate({"transcript_path": self.tx}))
+        reason = self.gate({"transcript_path": self.tx})
+        self.assertIn("no daily log", reason)
+        self.assertIn("`### <thread>` entry", reason, "the close-out asks for the heading the status line counts")
 
     def test_loop_guard(self):
         self.assertIsNone(self.gate({"stop_hook_active": True, "transcript_path": self.tx}))
