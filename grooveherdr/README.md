@@ -50,8 +50,8 @@ They're also usable on their own, in Python 3.9 with the standard library:
 
 - `scripts/groovespaces.py [--json | --line]` finds groovespaces in herdr's live panes, herdr's saved session, Claude Code's history and its registry (`~/.local/state/grooveherdr/groovespaces.json`). Repos under the system temp folders are skipped unless `--include-temp`; `--forget <path>` drops one.
 - `scripts/board.py [--once]`: the board. `--once` prints it as text.
-- `scripts/space.py open | config | layout` keeps the grooveherdr space. herdr's `layout.apply` builds it, and running it again never duplicates it.
+- `scripts/space.py open | board | config | layout` keeps the grooveherdr space. herdr's `layout.apply` builds it, and running it again never duplicates it. `board [--wait SECONDS]` only starts the board again if it isn't running: it never touches the chat or creates the space, so it's safe while herdr is still restoring.
 - `scripts/runner.py` writes `run` into grooveherdr's config folder: `run <script.py> [args]` runs a script from wherever herdr installed the plugin now.
 - `scripts/setup.py show | install | remove` writes the herdr settings above. They're checked with `herdr config check` before anything is written.
-- `scripts/restart_herdr.py [--dry-run]` restarts the herdr server it runs in, from inside it. It detaches, stops the server and starts it headless, and herdr's restore resumes the panes. Attached windows close; run `herdr` to attach again.
+- `scripts/restart_herdr.py [--no-board] [--dry-run]` restarts the herdr server it runs in, from inside it. It detaches, stops the server and starts it headless, and herdr's restore resumes the panes. herdr re-runs only agents, so it then starts the board again (`space.py board`, on the restarted session). Attached windows close; run `herdr` to attach again.
 - `scripts/check_resume.py` runs after a restart and sorts each groovespace's Claude agents into `fresh` (groove's context arrived on resume), `no turn yet` (Claude Code writes a resumed session's hook entries with its next turn) or `stale`. Getting `fresh` needs groove 2.1.1 or later.

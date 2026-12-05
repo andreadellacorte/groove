@@ -7,9 +7,13 @@ waits a few seconds so the caller can finish its turn, stops the server, waits u
 starts it again as a headless server. Attached herdr windows close when the server stops: run `herdr`
 again to attach to the restored session.
 
+herdr's restore re-runs agents but no other pane commands, so the grooveherdr board would come back as a bare
+shell. Once the server runs again, this starts the board again (`space.py board`, which leaves the chat alone),
+on the restarted session's socket. --no-board skips that.
+
 It records the restart time in <state dir>/last-restart.json, for check_resume.py.
 
-Usage: restart_herdr.py [--delay SECONDS] [--dry-run]
+Usage: restart_herdr.py [--delay SECONDS] [--no-board] [--dry-run]
 Python 3.9, standard library only.
 """
 import argparse
@@ -47,29 +51,59 @@ def session_name(env):
     return None
 
 
-def running(name, env):
+def session_info(name, env):
+    """herdr's `session list` entry for the session (None: the default one), or {}."""
     try:
         out = subprocess.run(["herdr", "session", "list", "--json"], capture_output=True, text=True,
                              env=env, timeout=10).stdout
         for s in json.loads(out).get("sessions", []):
             if (s.get("default") if name is None else s.get("name") == name):
-                return bool(s.get("running"))
+                return s
     except Exception:
         pass
-    return False
+    return {}
+
+
+def running(name, env):
+    return bool(session_info(name, env).get("running"))
+
+
+def board_env(name, env):
+    """The environment for space.py after the restart: the restarted session's socket, so a named session's
+    board isn't looked for in the default one, and grooveherdr's config folder, which clean_env() drops."""
+    out = dict(env)
+    socket = session_info(name, env).get("socket_path")
+    if socket:
+        out["HERDR_SOCKET_PATH"] = socket
+    if os.environ.get("HERDR_PLUGIN_CONFIG_DIR"):
+        out["HERDR_PLUGIN_CONFIG_DIR"] = os.environ["HERDR_PLUGIN_CONFIG_DIR"]
+    return out
+
+
+def restart_board(name, env, say, wait=60):
+    """Start the grooveherdr board again once herdr has restored its pane (space.py board retries until then)."""
+    space = os.path.join(os.path.dirname(os.path.abspath(__file__)), "space.py")
+    try:
+        p = subprocess.run([sys.executable, space, "board", "--wait", str(wait)], capture_output=True, text=True,
+                           env=board_env(name, env), timeout=wait + 30)
+        say("board: " + ((p.stdout or "").strip() or (p.stderr or "").strip() or "no answer from space.py"))
+    except Exception as e:
+        say("board: couldn't run space.py board ({})".format(e))
 
 
 def main():
     ap = argparse.ArgumentParser(description="Restart the herdr server this pane runs in.")
     ap.add_argument("--delay", type=float, default=5.0)
+    ap.add_argument("--no-board", action="store_true", help="don't start the grooveherdr board again afterwards")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     env = clean_env()
     name = session_name(env)
     prefix = ["herdr"] + (["--session", name] if name else [])
     log_path = os.path.join(state_dir(), "restart.log")
-    plan = "stop {0} and start it again with `{1} server`; log: {2}".format(
-        "session " + name if name else "the default session", " ".join(prefix), log_path)
+    plan = "stop {0} and start it again with `{1} server`{3}; log: {2}".format(
+        "session " + name if name else "the default session", " ".join(prefix), log_path,
+        "" if a.no_board else ", then start the grooveherdr board again")
     if a.dry_run:
         print("would " + plan)
         return
@@ -112,6 +146,9 @@ def main():
         time.sleep(0.5)
     else:
         say("the server didn't come back within 30s: start herdr by hand")
+        os._exit(1)
+    if not a.no_board:
+        restart_board(name, env, say)
     os._exit(0)
 
 
