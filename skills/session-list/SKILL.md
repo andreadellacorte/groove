@@ -2,7 +2,7 @@
 name: session-list
 description: "Show groove tasks next to their herdr workspaces and agent states, and flag the mismatches: workspaces with no task, In Progress tasks with no workspace. Needs herdr.enabled: on."
 license: MIT
-allowed-tools: Read Glob Grep Bash(git:*) Bash(herdr:*) Bash(backlog:*)
+allowed-tools: Read Glob Grep Bash(herdr:*) Bash(mktemp:*) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/session_list.py" *)
 metadata:
   author: andreadellacorte
 ---
@@ -23,9 +23,9 @@ One table joins tasks, herdr workspaces and agent states, with problems flagged.
 ## Steps
 
 1. If `herdr.enabled` isn't `on`, say so and stop.
-2. `herdr workspace list` and `herdr agent list` (both JSON). A task workspace is one whose label matches a task ID (the `task_prefix` in `backlog.config.yml`, a dash, then the ID); its agent is the one in that workspace.
-3. Open tasks: `backlog task list --exclude-status Done --json`, plus `kind`, `repo` and `worktree` from each task file's frontmatter.
-4. Print:
+2. Save `herdr workspace list` and `herdr agent list` (both JSON) to two temp files, then run `python3 "${CLAUDE_SKILL_DIR}/scripts/session_list.py" --workspaces <ws.json> --agents <agents.json>`. It joins them with the task files: a task workspace is one whose label is a task ID, and its agent is the one in that workspace. If herdr's syntax differs from these commands, check `herdr --help` (never bare `herdr`) and adapt; the script only needs the JSON.
+3. If the script exits 2 (it couldn't read herdr's JSON), build the table by hand from the same sources.
+4. Show its output, which looks like:
 
    ```
    Sessions (2 of 3 open)

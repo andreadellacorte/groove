@@ -54,6 +54,12 @@ This release keeps tasks in [Backlog.md](https://github.com/MrLesk/Backlog.md), 
 - Session briefs and reports go to `.groove/handoffs/`. If `.groove/.gitignore` ignores `tasks/` but not `handoffs/`, the migration says so and leaves the file alone.
 - `allowed-tools`: `Bash(beans:*)`, `Bash(linear:*)` and `Bash(gh:*)` (outside groovebook) are gone; task skills allow `Bash(backlog:*)`, session skills `Bash(herdr:*)`.
 - `/groove:work-audit` files large findings as tasks instead of issues.
+- **Scripts do the deterministic parts of four skills**, so they give the same answer every run and are tested:
+  - `/groove:admin-install` → `install.py`: folders, the one-time `.groove/.gitignore`, `backlog.config.yml` (with a proposed prefix the user confirms), a default `.groove/index.md`, and the `.claude/settings.json` merge, which never touches other keys or a file that isn't valid JSON. `--dry-run` shows what it would write.
+  - `/groove:admin-doctor` → `doctor.py`: every check, grouped, with its fix; it also runs `backlog doctor`.
+  - `/groove:session-list` → `session_list.py`: joins herdr's workspace and agent JSON (which the skill fetches) with the task files and flags the mismatches.
+  - `/groove:graph-render` → `graph_render.py`: the Mermaid diagram around a node, by type or by tag.
+- `/groove:admin-update` now moves `groove-version` up to the plugin's version after its migrations, not only when none were pending.
 - **`lib/groove.py`** holds the config and task-file readers the hooks and skill scripts share, so each reads `.groove/index.md` and the Backlog.md files the same way. The session-start and worklog-gate hooks use it, and `stats.sh` is now `stats.py` on top of it.
 - The session context expands `${CLAUDE_PLUGIN_ROOT}` in groove's rules, so they can point at bundled files.
 - A test checks that no shipped skill, hook or instruction mentions beans, Linear or `gh`, except the groovebook skills.

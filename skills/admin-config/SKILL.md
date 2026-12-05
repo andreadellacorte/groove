@@ -11,7 +11,7 @@ metadata:
 
 ## Outcome
 
-`.groove/index.md` is created or updated with values confirmed by the user. User is ready to run `/groove:admin-install`.
+`.groove/index.md` is created or updated with values confirmed by the user. In a repo groove isn't set up in yet, the user is told to run `/groove:admin-install`.
 
 ## Acceptance Criteria
 
@@ -45,7 +45,7 @@ After all keys are confirmed:
 
 - If `.groove/index.md` already exists, pre-fill each question with the current value
 - Write `groovebook:` only when it has a value. Memory path (`.groove/memory/`) and specs path (`.groove/memory/specs/`) are hardcoded — do not prompt for them.
-- If `--defaults` is passed, apply all defaults without any prompting — used by `admin-install` for zero-friction first-time setup
+- If `--defaults` is passed, apply all defaults without any prompting (`/groove:admin-install` already writes a default config when there is none)
 - If other arguments are provided (e.g. `worklog.gate=on graph.path=.groove/memory/graph`), apply them without prompting and use defaults for any unspecified keys
 - Always write `groove-version:` matching the installed plugin's `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`
 - Write `worklog.gate` only when it isn't `off`, as a `worklog:` section with `gate: <value>`.

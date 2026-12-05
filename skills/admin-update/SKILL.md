@@ -27,7 +27,7 @@ The plugin's own files (skills, hooks) are updated by Claude Code, not by this s
    c. Set `groove-version:` in `.groove/index.md` to its `To` version
    d. Report "✓ <from> → <to> applied"
 6. Leftovers: if the repo still has any part of a groove 0.x setup (`.agents/skills/groove*`, `.claude/skills/groove*`, a `.claude/settings.json` hook command mentioning `.groove/hooks/claude/` or `.agents/skills/groove`, or files in `.groove/hooks/claude/`), run `python3 "${CLAUDE_PLUGIN_ROOT}/migrations/scripts/to-1.0.0.py"` again, even when no migration was pending, and show its report. Older versions of the script could leave hook entries behind.
-7. If nothing was pending but the versions differ, set `groove-version:` to the installed version and report that no state changes were needed.
+7. If `groove-version:` is still below the installed version once the pending migrations are done (or none were pending), set it to the installed version: the releases in between changed no repo state. Say so.
 8. Report the result. If any migration changed `.claude/settings.json` or removed hooks, tell the user to restart Claude Code.
 
 ## Constraints
