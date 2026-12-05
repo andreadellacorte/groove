@@ -19,6 +19,7 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
   - **The confirmation names what closes:** the session, or every tab in the space.
   - **Saved sessions:** idle and done sessions get `/exit` first, so they're saved. Their `claude --resume <id>` is shown and logged in `closed-sessions.log`.
   - **Working sessions, and those waiting for you,** need you to type `close`.
+  - **Spaces stay:** herdr closes a space with its last tab, so when a session is all that's left in its space, the board opens an empty shell tab there first.
   - **Never closed:** the grooveherdr's own space, chat and board.
 
 ### 🔧 Changes

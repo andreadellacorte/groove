@@ -54,6 +54,7 @@ Keys: `↑↓` select, `enter` go to the session, `p` peek at its last lines, `m
 - **Idle or done sessions** get `/exit` first, so Claude saves them. The confirmation shows the `claude --resume <id>` that brings one back, and `closed-sessions.log` in grooveherdr's state folder keeps it.
 - **A working session, or one waiting for you,** closes only after you type `close`.
 - **A task's tab** (labelled with a task ID): closing it here skips `/groove:session-park`, and the confirmation says so.
+- **The last tab in a space:** herdr closes a space with its last tab. So when a session is all that's in its space, the board opens an empty shell tab there first, and the space stays.
 - **Never closed:** the grooveherdr's own space, its chat and its board.
 
 ## Commands (in the grooveherdr session)

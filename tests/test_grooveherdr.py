@@ -484,6 +484,7 @@ class BoardClose(unittest.TestCase):
         self.assertIn("claude --resume sess-42` in /repo", text)
         self.assertIn("skips /groove:session-park", text, "a task's tab")
         self.assertIsNone(plan["word"], "idle: one key confirms")
+        self.assertNotIn("last tab", text, "the space has another tab")
         busy = dict(self.session, mark="working", state="working")
         self.assertEqual(self.board.session_plan(busy, protected)["word"], "close", "working: type close")
         waiting = dict(self.session, mark="waiting", state="blocked")
@@ -503,6 +504,18 @@ class BoardClose(unittest.TestCase):
         self.assertLess(calls.index("agent prompt w1:p1 /exit"), calls.index("pane close w1:p1"))
         log = (self.t / "state" / "closed-sessions.log").read_text()
         self.assertIn("Area one · GRV-0042 · claude --resume sess-42 · /repo", log)
+
+    def test_the_last_tab_in_a_space_leaves_the_space_standing(self):
+        """herdr closes a space with its last tab (seen in a real run): an empty shell tab takes the session's place."""
+        world = json.loads((self.t / "bin" / "world.json").read_text())
+        world["panes"] = [p for p in world["panes"] if p["pane_id"] == "w1:p1"]
+        (self.t / "bin" / "world.json").write_text(json.dumps(world))
+        plan = self.board.session_plan(self.session, self.board.protected_spaces())
+        self.assertIn("It's the last tab in Area one: an empty shell tab takes its place, so the space stays.", plan["lines"])
+        self.board.close_session(self.session, "sess-42", sleep=lambda s: None)
+        calls = self.calls()
+        made = next(i for i, c in enumerate(calls) if c.startswith("tab create --workspace w1"))
+        self.assertLess(made, calls.index("pane close w1:p1"))
 
     def test_a_working_session_gets_no_exit(self):
         """/exit would go into its turn (or a blocked session's dialog): close the pane; Claude keeps the session."""

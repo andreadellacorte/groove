@@ -13,8 +13,9 @@ Marks:  ? waiting for you   blocked on a question, or finished since you last lo
 
 Keys:  ↑↓ (or k j) select    enter  go to the session    p  peek at its last lines    m  send it a message
        x  close the session  X      close its space      g  go to the grooveherdr      r  refresh    q  quit
-Closing asks first and names everything that will close. An idle or done session gets `/exit` first, so it's
-saved; the board shows and logs (<state dir>/closed-sessions.log) the `claude --resume <id>` that brings it back.
+Closing asks first and names everything that will close. herdr closes a space with its last tab, so when a session
+is the last thing in its space, the board leaves an empty shell tab there and the space stays. An idle or done
+session gets `/exit` first, so it's saved; the board shows and logs (<state dir>/closed-sessions.log) the `claude --resume <id>` that brings it back.
 A working session, or one waiting for you, closes only after you type `close`. The grooveherdr's own space, chat
 and board are never closed. Apart from closing and `m`, the board never types into anything.
 
@@ -305,6 +306,12 @@ def session_id(pane):
     return ((herdr_json("agent", "get", pane).get("agent") or {}).get("agent_session") or {}).get("value") or ""
 
 
+def last_in_space(s):
+    """True when the session's pane is the only pane left in its space (closing it would close the space)."""
+    panes = herdr_json("pane", "list", "--workspace", s.get("workspace_id") or "").get("panes", [])
+    return bool(panes) and all(p.get("pane_id") == s.get("pane_id") for p in panes)
+
+
 def session_plan(s, protected):
     """What closing a session means, before asking: {"refuse": why} or {"lines": [...], "word": "close"|None, "id": sid}."""
     if s.get("agent_name") == COORDINATOR or s.get("workspace_id") in protected \
@@ -317,6 +324,8 @@ def session_plan(s, protected):
             sid, " in {}".format(s["cwd"]) if s.get("cwd") else ""))
     if TASK_ID.match(s.get("tab") or ""):
         lines.append("This is task {}'s tab: closing it here skips /groove:session-park.".format(s["tab"]))
+    if last_in_space(s):
+        lines.append("It's the last tab in {}: an empty shell tab takes its place, so the space stays.".format(s["space"]))
     word = None
     if s["mark"] in ("working", "waiting"):
         lines.append("It's {} right now.".format("working" if s["mark"] == "working" else "waiting for you"))
@@ -349,7 +358,11 @@ def exit_session(pane, state, wait=15.0, sleep=time.sleep):
 
 
 def close_session(s, sid, sleep=time.sleep):
+    keep_space = last_in_space(s)  # herdr would close the space with its last tab
     exit_session(s["pane_id"], s["state"], sleep=sleep)
+    if keep_space:
+        herdr("tab", "create", "--workspace", s["workspace_id"], "--cwd", s.get("cwd") or os.path.expanduser("~"),
+              "--no-focus")
     code, out = herdr("pane", "close", s["pane_id"])
     log_closed(s["space"], s["name"], sid, s.get("cwd"))
     if code != 0 and "not found" not in out:
@@ -542,8 +555,8 @@ def draw(scr, curses, model, sel, colors, message):
             if chosen:
                 # a quiet bar with a marker, not reverse video: on herdr, reversed basic red is a solid #cd0000 block
                 attr = selected.get(item.get("mark", "idle"), curses.A_BOLD) | curses.A_BOLD
-                if i == 0 and text.startswith(" "):
-                    text = "›" + text[1:]
+                if i == 0:
+                    text = "›" + text[1:] if text.startswith(" ") else "› " + text  # an empty space's row too
             try:
                 scr.addnstr(y, x, text, w - 1 - x, attr)
             except curses.error:
