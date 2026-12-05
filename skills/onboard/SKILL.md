@@ -52,7 +52,7 @@ claude plugin install groove@groove --scope project
 /groove:admin-install
 ```
 
-groove adds its context at the start of every session by itself; `/groove:prime` shows it again.
+groove adds its context at the start of every session, and again after `/clear` and compaction.
 
 ## Daily workflow
 

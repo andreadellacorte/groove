@@ -23,7 +23,7 @@ The workday is prepared: recent days are reviewed, today's daily memory file is 
 ## Constraints
 
 - Memory path is always `.groove/memory/`
-- Call `/groove:task-analyse` to get current task state
+- Run `/groove:task-list` for the board
 - **Delegate the reading:** run the recent-days review below in a general-purpose agent with `model: haiku` (via the Agent tool) and ask it for the per-day lines only; present them and the task list in the main conversation
 - **Review recent days:** If `.groove/memory/daily/` is empty (no files exist), skip this step entirely and note "Fresh install — no prior logs." Otherwise, review the days since the last day that has a log, counting back from yesterday and at most a week (after a holiday, the week before is history, not a catch-up list). For each date that was a working day (or has a log or commits):
   - Check `.groove/memory/daily/YYYY-MM-DD.md`:

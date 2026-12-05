@@ -33,7 +33,7 @@ if "--repo" in sys.argv:
     repo = sys.argv[sys.argv.index("--repo") + 1]
 APPLY = "--apply" in sys.argv
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TEMPLATE = os.path.join(PLUGIN_ROOT, "skills", "task-install", "templates", "backlog.config.yml")
+TEMPLATE = os.path.join(PLUGIN_ROOT, "skills", "admin-install", "templates", "backlog.config.yml")
 TASKS_DIR = ".groove/tasks"
 BACKLOG_DIRS = {"tasks", "drafts", "docs", "decisions", "milestones"}  # Backlog.md's own folders
 STATUS = {"todo": ("To Do", None), "in-progress": ("In Progress", None), "completed": ("Done", None),

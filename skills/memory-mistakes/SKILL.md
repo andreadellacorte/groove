@@ -23,7 +23,7 @@ The workflow mistake is logged, its root cause is fixed in the relevant memory o
 
 ## Task store
 
-Incidents are tasks in Backlog.md. If `backlog.config.yml` is missing at the git root, run `/groove:task-install` first.
+Incidents are tasks in Backlog.md. If `backlog.config.yml` is missing at the git root, run `/groove:admin-install` first.
 
 Incidents are stored as bugs under a shared "Groove Memory" milestone → "Mistakes" epic.
 

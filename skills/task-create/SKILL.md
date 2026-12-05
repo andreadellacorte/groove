@@ -22,7 +22,7 @@ A task is created with a title, type, status, optional parent, and (for non-triv
 
 ## Constraints
 
-- If `backlog.config.yml` is missing at the git root, run `/groove:task-install` first.
+- If `backlog.config.yml` is missing at the git root, run `/groove:admin-install` first.
 - If title not provided in arguments, ask for title and type before proceeding.
 - Infer the parent from context (open tasks, recent work) and confirm with the user if ambiguous.
 - Default status is `In Progress` (not `To Do`): tasks are created when work is being done. Promises and parked work use `To Do`.

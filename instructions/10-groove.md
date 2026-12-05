@@ -4,6 +4,6 @@ This repo uses groove, which keeps the record of the work in `.groove/`: config 
 
 - Day: `/groove:daily-start` in the morning, `/groove:daily-end` to close the day.
 - Work: brainstorm, plan, exec, review, compound (`/groove:work-*`). On real work, don't skip plan and review; that's where most of the value is.
-- Tasks: create and change them with the `/groove:task-*` skills. Mark a task Done only with a Final Summary of what changed. Stage tasks are titled "YYYY-MM-DD, <Stage>". Archive only when the user asks.
-- Memory: `.groove/memory/daily/YYYY-MM-DD.md` (one per working day), `weekly/`, `monthly/`, `git/`, `specs/`, `docs/`, `learned/`. Lessons that should apply to every session are graduated into AGENTS.md with `/groove:memory-graduate`.
+- Tasks: `/groove:task-create` and `/groove:task-list`; change them with `backlog task edit` (see `${CLAUDE_PLUGIN_ROOT}/skills/task-create/format.md`). Mark a task Done only with a Final Summary of what changed, and only once the user confirms. Stage tasks are titled "YYYY-MM-DD, <Stage>". Archive only when the user asks.
+- Memory: `.groove/memory/daily/YYYY-MM-DD.md` (one per working day), `weekly/`, `monthly/`, `specs/`, `docs/`, `learned/`. Lessons that should apply to every session are graduated into AGENTS.md with `/groove:memory-graduate`.
 - Ask before anything that leaves this machine: pushing, opening a PR, publishing.

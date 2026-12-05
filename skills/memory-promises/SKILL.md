@@ -25,7 +25,7 @@ Deferred items from a session are captured before they are forgotten, or existin
 
 ## Task store
 
-Promises are tasks in Backlog.md. If `backlog.config.yml` is missing at the git root, run `/groove:task-install` first.
+Promises are tasks in Backlog.md. If `backlog.config.yml` is missing at the git root, run `/groove:admin-install` first.
 
 Promises are stored as tasks under a shared "Groove Memory" milestone → "Promises" epic hierarchy. This keeps them organised and out of the main work task list.
 

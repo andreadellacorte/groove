@@ -69,27 +69,19 @@ its one migration removes the copied skills, links and hook scripts (and their e
 
 | skill | purpose |
 |---|---|
-| `/groove:task-list` | list active tasks |
+| `/groove:task-list [today\|week\|date]` | the board: in progress, ready next, blocked; with a period, also what got done |
 | `/groove:task-create` | create a task |
-| `/groove:task-update` | update a task |
-| `/groove:task-archive` | archive done tasks |
-| `/groove:task-analyse` | analyse task status |
-| `/groove:task-install` | set up the backlog.md task store |
-| `/groove:task-doctor` | health check the task store |
+
+change a task with `backlog task edit` (or its file): `skills/task-create/format.md` has the cheat sheet, and claude knows it. groove's one rule: a task is Done only with a final summary, once you confirm.
 
 **memory**
 
 | skill | purpose |
 |---|---|
-| `/groove:memory-log-daily` | write daily memory log |
-| `/groove:memory-log-weekly` | roll up weekly log from daily entries |
-| `/groove:memory-log-monthly` | roll up monthly log from weekly entries |
-| `/groove:memory-log-git` | record git activity in memory |
-| `/groove:memory-install` | set up memory folders |
-| `/groove:memory-doctor` | health check memory folders |
+| `/groove:memory-rollup week\|month` | roll the daily logs up into a weekly or monthly log (daily-end runs it when due) |
 | `/groove:memory-mistakes` | log and resolve workflow mistakes |
 | `/groove:memory-promises` | capture and resolve deferred items |
-| `/groove:memory-retrospective [week\|month\|all]` | analyse ratings, mistakes, and learnings |
+| `/groove:memory-retrospective [week\|month\|all] [--stats]` | is the loop compounding: the numbers, then the mistakes and learnings behind them |
 | `/groove:memory-graduate [topic]` | promote a stable lesson to AGENTS.md permanently |
 
 **graph** (optional)
@@ -108,14 +100,6 @@ its one migration removes the copied skills, links and hook scripts (and their e
 | `/groove:session-park <task-id>` | check the worker's report against the task, log it, set the status, close the workspace |
 | `/groove:session-list` | tasks next to herdr workspaces and agent states, with mismatches flagged |
 
-**session**
-
-| skill | purpose |
-|---|---|
-| `/groove:prime` | show groove's session context again |
-| `/groove:stats` | compound-loop metrics dashboard |
-| `/groove:onboard` | generate a GROOVE.md onboarding guide for contributors |
-
 **admin**
 
 | skill | purpose |
@@ -123,9 +107,8 @@ its one migration removes the copied skills, links and hook scripts (and their e
 | `/groove:admin-install` | set this repo up: config, task store, memory folders, project settings |
 | `/groove:admin-config` | create or update `.groove/index.md` |
 | `/groove:admin-update` | apply migrations after the plugin updates (including the move from 0.x) |
-| `/groove:admin-help` | show all commands with live config |
 | `/groove:admin-doctor` | run all health checks |
-| `/groove:admin-statusline` | install a claude code statusline into `~/.claude/` (model, git, tokens, usage limits) |
+| `/groove:onboard` | generate a GROOVE.md onboarding guide for contributors |
 
 **groovebook** *(opt-in — requires `groovebook:` in config)*
 
@@ -134,7 +117,7 @@ its one migration removes the copied skills, links and hook scripts (and their e
 | `/groove:groovebook-publish` | publish a workflow learning to the shared commons |
 | `/groove:groovebook-review` | browse and review open learning prs |
 
-some skills only read files and summarise them, so they run in a forked subagent on a cheaper model and hand back the result: `memory-log-git` and `task-analyse` on haiku, `memory-log-weekly`, `memory-log-monthly` and `memory-retrospective` on sonnet. skills that talk with you, or need this session's history, stay in the main conversation; `daily-start`, `work-audit`, `work-doc` and `work-plan` hand only their reading step to an agent.
+some skills only read files and summarise them, so they run in a forked subagent on a cheaper model and hand back the result: `memory-rollup` and `memory-retrospective` on sonnet. skills that talk with you, or need this session's history, stay in the main conversation; `daily-start`, `work-audit`, `work-doc` and `work-plan` hand only their reading step to an agent.
 
 ## session context
 
@@ -144,7 +127,7 @@ at the start of every session, after `/clear` and after compaction, groove adds:
 2. **status lines** — repo behind the plugin version, today's log, an unsaved session capture, task counts, the graph.
 3. **your identity file** — `.groove/IDENTITY.md`, unless your `CLAUDE.md` already imports it with `@.groove/IDENTITY.md` (then claude code loads it and groove skips it).
 
-it makes no network calls, and each part fails on its own without breaking the rest. `/groove:prime` shows the same context on demand.
+it makes no network calls, and each part fails on its own without breaking the rest.
 
 ## config
 
@@ -174,7 +157,7 @@ memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not conf
 
 ## tasks
 
-groove always tracks tasks, and there's one way to do it: [backlog.md](https://github.com/MrLesk/Backlog.md) markdown files in `.groove/tasks/`. they have frontmatter (id, title, status, priority, type, labels, parent, dependencies) and sections for the description, acceptance criteria, notes and a final summary. the skills use the `backlog` cli where it helps, but groove depends on the file format, not the cli: the session hook and `/groove:stats` read the files directly, and the other skills fall back to them when the cli is missing. nothing is synced to an issue tracker; a task can carry a `link:` to an external issue.
+groove always tracks tasks, and there's one way to do it: [backlog.md](https://github.com/MrLesk/Backlog.md) markdown files in `.groove/tasks/`. they have frontmatter (id, title, status, priority, type, labels, parent, dependencies) and sections for the description, acceptance criteria, notes and a final summary. the skills use the `backlog` cli where it helps, but groove depends on the file format, not the cli: the session hook and `/groove:memory-retrospective` read the files directly, and the other skills fall back to them when the cli is missing. nothing is synced to an issue tracker; a task can carry a `link:` to an external issue.
 
 statuses are `To Do`, `In Progress` and `Done`; scrapped work is `Done` with the label `scrapped`. priorities are `critical`, `high`, `normal`, `low`, `deferred`. groove adds a few keys of its own, which backlog.md keeps: `kind` (`ship` delivers code, `scout` produces a report), `repo`, `worktree` and `link`.
 

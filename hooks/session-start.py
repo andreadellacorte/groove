@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""groove SessionStart hook (also run by /groove:prime with --text).
+"""groove SessionStart hook (--text prints the context as plain text, for tests and debugging).
 
 Adds groove's context at session start, after /clear and after compaction:
   1. groove's rules (instructions/*.md in the plugin), budget-tested in tests/
@@ -57,7 +57,7 @@ def rules(cfg):
     for name in sorted(os.listdir(os.path.join(PLUGIN_ROOT, "instructions"))):
         if not name.endswith(".md"):
             continue
-        text = read(os.path.join(PLUGIN_ROOT, "instructions", name)).strip()
+        text = read(os.path.join(PLUGIN_ROOT, "instructions", name)).strip().replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN_ROOT)
         if name.endswith("keep-track.md"):
             gate = section_key(cfg, "worklog", "gate", "off")
             if gate not in ("on", "strict"):
@@ -112,12 +112,12 @@ def status_lines(cfg):
         if not text.strip():
             return ""
         m = re.search(r"^# Pending capture — (.*)$", text, re.M)
-        return "Unsaved session capture from {}: review it with `/groove:memory-log-daily` or `/groove:work-compound`.".format(
+        return "Unsaved session capture from {}: review it with `/groove:daily-end` or `/groove:work-compound`.".format(
             m.group(1) if m else "a previous session")
 
     def tasks():
         if not os.path.exists(os.path.join(ROOT, "backlog.config.yml")):
-            return "Tasks: not set up yet (`/groove:task-install`)."
+            return "Tasks: not set up yet (`/groove:admin-install`)."
         # Read Backlog.md's task files directly: fast, and no CLI needed.
         folder = os.path.join(ROOT, ".groove", "tasks", "tasks")
         counts = {}

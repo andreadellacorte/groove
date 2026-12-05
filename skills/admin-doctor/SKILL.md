@@ -25,8 +25,8 @@ setup
 config
   ✓ .groove/index.md has groove-version, no 1.x keys
 stores
-  ✓ task store — via /groove:task-doctor
-  ✓ memory folders — via /groove:memory-doctor
+  ✓ task store (backlog.config.yml, .groove/tasks/)
+  ✓ memory folders
   ✓ backlog on PATH for Claude Code
   ℹ herdr: off
 project
@@ -50,9 +50,11 @@ All checks passed.
 - **Config:** `.groove/index.md` exists and has `groove-version:`.
   - Missing file: `✗ no .groove/index.md — run: /groove:admin-install`
   - Keys 2.0 dropped still present (`tasks.*`, `memory.review_days`, `git.*`, `herdr.worktree_root`): `✗ leftover 1.x settings (<keys>) — run: /groove:admin-update`
-- **Stores:** run `/groove:task-doctor` and `/groove:memory-doctor` and include their lines.
+- **Task store:** `backlog.config.yml` at the git root with `backlog_directory: ".groove/tasks"`, and `.groove/tasks/tasks/` exists (else `✗ task store not set up — run: /groove:admin-install`). No 1.x bean files (`*--*.md`) directly in `.groove/tasks/` (else `✗ 1.x task files left — run: /groove:admin-update`).
 - **backlog on PATH:** `command -v backlog`. Hooks and skills run with Claude Code's PATH, not a project shell's.
-  - Missing: `ℹ backlog isn't on PATH for Claude Code — skills fall back to the task files; install it where Claude Code can see it (/groove:task-install links the instructions)`
+  - Missing: `ℹ backlog isn't on PATH for Claude Code — skills fall back to the task files; see github.com/MrLesk/Backlog.md to install it`
+  - Present: `backlog doctor` reports no duplicate IDs or dependency cycles (else `✗ <what> — run: backlog doctor --fix, after reading what it would change`).
+- **Memory folders:** `.groove/memory/` has `daily/`, `weekly/`, `monthly/`, `specs/`, `learned/` (else `✗ missing <folders> — run: /groove:admin-install`).
 - **herdr:** report `herdr.enabled` as `ℹ`. When on: `command -v herdr` (`✗ herdr isn't on PATH — see the herdr section of the README`), and `herdr workspace list` works (`✗ herdr isn't running`).
 - **Project settings:** `.claude/settings.json` (or `.claude/settings.local.json`) has `"groove@groove": true` under `enabledPlugins`.
   - Missing: `ℹ the groove plugin isn't turned on in this repo's settings, so teammates won't be told to install it — run: /groove:admin-install`

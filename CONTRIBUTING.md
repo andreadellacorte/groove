@@ -40,7 +40,7 @@ To try a change in Claude Code without installing it, start a session in any tes
 
 Run `tests/run.sh` before opening a PR. It needs bash, git and python3 (standard library). CI (`.github/workflows/ci.yml`) runs it on Ubuntu and macOS, again on Python 3.9, and runs `claude plugin validate .`.
 
-- **Static** (`tests/test_skills.py`): manifests, skill frontmatter and forked-skill fields, no old `/groove-` commands, every `/groove:<name>` resolves to a skill, the README and admin-help tables list exactly the skills that exist, bundled files referenced through the plugin variables, the migrations index, the changelog.
+- **Static** (`tests/test_skills.py`): manifests, skill frontmatter and forked-skill fields, no old `/groove-` commands, every `/groove:<name>` resolves to a skill, the README tables list exactly the skills that exist, bundled files referenced through the plugin variables, the migrations index, the changelog.
 - **Hooks** (`tests/test_hooks.py`): each hook file runs against fixture repos the way Claude Code calls it; every hook is silent outside groove repos; the worklog gate in its modes.
 - **Session context** (`tests/test_prime.py`): JSON and text output, survival when any config key is missing, the keep-track rule only when the gate is on, the identity file loaded once, the 0.x notice, task counts read from the Backlog.md files, the notice for a removed task store, the size budget, no network.
 - **Migration** (`tests/test_migration.py`): the 0.x → 1.0 script against a real 0.23.1 layout, and the 1.x → 2.0 script against a beans store covering every status, priority and type, the Groove Memory tree, blocking, order, archived beans and body sections; both include the second run doing nothing.

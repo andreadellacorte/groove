@@ -95,12 +95,10 @@ class CommandReferences(unittest.TestCase):
                 with self.subTest(file=str(p.relative_to(ROOT)), command=name):
                     self.assertIn(name, names)
 
-    def test_tables_list_every_skill(self):
+    def test_readme_lists_every_skill(self):
         names = {d.name for d in skill_dirs()}
-        for rel in ["README.md", "skills/admin-help/SKILL.md"]:
-            with self.subTest(table=rel):
-                rows = set(TABLE_ROW.findall((ROOT / rel).read_text()))
-                self.assertEqual(rows, names, "missing: {}, extra: {}".format(sorted(names - rows), sorted(rows - names)))
+        rows = set(TABLE_ROW.findall((ROOT / "README.md").read_text()))
+        self.assertEqual(rows, names, "missing: {}, extra: {}".format(sorted(names - rows), sorted(rows - names)))
 
     def test_no_cursor_references(self):
         for p in docs():

@@ -53,3 +53,20 @@ What changed and why.
 Backlog.md keeps keys it doesn't know (`kind`, `repo`, `worktree`, `link`) when it edits a task. Leave out empty sections. Quote titles with single quotes, doubling any `'` inside.
 
 Scrapped work is `Done` with the label `scrapped` and a Final Summary that gives the reasons.
+
+## Changing a task
+
+With the CLI, `backlog task edit <id> … --plain`:
+
+- status: `-s "To Do" | "In Progress" | "Done"`
+- progress: `--append-notes "YYYY-MM-DD: <note>"`, one dated line per note; never overwrite earlier notes
+- acceptance criteria: `--check-ac <n>`, `--ac "<new criterion>"`
+- finishing: `--final-summary "<what changed and why>" -s Done`
+- scrapping: `--final-summary "Scrapped: <reasons>" --add-label scrapped -s Done`
+- labels and dependencies: `--add-label`, `--remove-label`, `--dep <ids>`
+
+Never mark a task Done without a Final Summary, and not before the user confirms. Backlog.md has no flags for groove's fields (`kind`, `repo`, `worktree`, `link`): edit them in the file. Without the CLI, edit the file and set `updated_date`.
+
+## Archiving
+
+Only when the user asks, never as part of the day's close. Archive Done tasks one by one with `backlog task archive <id>` (`backlog cleanup` needs an interactive terminal), or move the file to `.groove/tasks/archive/tasks/`. Keep the Groove Memory containers (the "Groove Memory" milestone and its "Promises" and "Mistakes" epics) on the board.

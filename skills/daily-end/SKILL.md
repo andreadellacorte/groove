@@ -1,8 +1,8 @@
 ---
 name: daily-end
-description: "End the workday: write memory, analyse tasks, run end hook. Use when wrapping up the day."
+description: "End the workday: write the daily log (and the weekly or monthly roll-up when due), review tasks, run the end hook. Use when wrapping up the day, or to write or update today's log."
 license: MIT
-allowed-tools: Bash(git:*) Bash(find:*) Read Write Edit Glob AskUserQuestion
+allowed-tools: Bash(git:*) Bash(find:*) Bash(rm:*) Bash(backlog:*) Read Write Edit Glob Grep AskUserQuestion
 metadata:
   author: andreadellacorte
 ---
@@ -15,7 +15,6 @@ The workday is wrapped up: git changes are analysed, memory files are written in
 
 ## Acceptance Criteria
 
-- Git memory file written at `.groove/memory/git/YYYY-MM-DD-GIT-N.md`
 - Daily memory file written at `.groove/memory/daily/YYYY-MM-DD.md`
 - Weekly memory file written if today is the last weekday of the week
 - Monthly memory file written if today is the last weekday of the month
@@ -24,12 +23,16 @@ The workday is wrapped up: git changes are analysed, memory files are written in
 ## Constraints
 
 - Memory path is always `.groove/memory/`
-- Call `/groove:task-analyse` to get task summary for daily memory population
-- Memory population order (must follow this sequence):
-  1. `/groove:memory-log-git`
-  2. `/groove:memory-log-daily`
-  3. `/groove:memory-log-weekly` (only if last weekday of week, or explicit request)
-  4. `/groove:memory-log-monthly` (only if last weekday of month, or explicit request)
+- Run `/groove:task-list today` for the board and what got done today
+- Memory, in this order:
+  1. The daily log (below)
+  2. `/groove:memory-rollup week` on the last weekday of the week, or when asked
+  3. `/groove:memory-rollup month` on the last weekday of the month, or when asked
+- **Daily log** at `.groove/memory/daily/YYYY-MM-DD.md`. It may exist from daily start: append the closeout sections from `${CLAUDE_SKILL_DIR}/templates/daily.md` after what's there, never overwrite.
+  - The `## Work log` entries written during the day are the main source for "Done today": summarise them, and use the day's Done tasks and `git log --since=midnight` / `git diff --stat` to catch what they missed. Never rewrite or delete Work log entries.
+  - If `.groove/.cache/pending-capture.md` exists (staged by the session-capture hook), use it as the draft for "Done today" and "Git", and delete it once the log is written.
+  - A Done task with no Final Summary: ask for one before writing its bullet. A vague entry ("worked on stuff"): ask before writing it.
+  - Fill Learnings and Open / Next; they are what the next daily start reads.
 - Last weekday detection: use local calendar date; handle gracefully if run on weekend
 - **herdr sessions** (only when `herdr.enabled: on`): before the memory steps, list the task workspaces still open (`/groove:session-list`) and offer to park each one with `/groove:session-park <id>`. Workspaces left open are named in the daily memory as still running.
 - Do NOT modify tasks during end, except through a park the user chose above

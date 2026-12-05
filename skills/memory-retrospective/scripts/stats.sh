@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# stats — bash fast-path implementation
+# memory-retrospective's numbers (also run alone with --stats)
 # Read-only compound-loop dashboard: funnel (captured vs graduated),
 # adherence (daily logs, streak, rollups, ratings), velocity (tasks, commits).
 #

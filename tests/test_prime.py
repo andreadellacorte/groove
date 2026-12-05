@@ -1,4 +1,4 @@
-"""The SessionStart hook (also /groove:prime --text) in fixture repos."""
+"""The SessionStart hook (and its --text mode) in fixture repos."""
 import json
 import os
 import re

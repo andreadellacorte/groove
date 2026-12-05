@@ -1,6 +1,6 @@
 ---
 name: work-audit
-description: "Review current branch for blindspots; fix now / needs spec / create issues."
+description: "Review current branch for blindspots; fix now / needs spec / create tasks."
 license: MIT
 allowed-tools: Read Write Edit Glob Grep Bash(git:*) AskUserQuestion
 metadata:
@@ -18,7 +18,7 @@ Blindspots and gaps are identified, actionable improvements are offered.
 Findings are categorized by action:
 - **Fix Now**: Trivial effort, fix immediately
 - **Needs Spec**: Important, requires planning
-- **Create Issues**: Large effort or nice-to-have
+- **Create Tasks**: Large effort or nice-to-have, as tasks via `/groove:task-create`
 
 ## Constraints
 
@@ -28,7 +28,7 @@ Findings are categorized by action:
 - Run analysis in isolated context: a general-purpose agent with `model: sonnet`, given the diff and specs but not this conversation's conclusions, so the review isn't anchored on them
 - Fall back to direct review if subagent fails
 - Present findings with severity and effort estimates
-- Execute chosen action: fix directly, create spec via `/groove:work-spec <topic>`, or create issues
+- Execute chosen action: fix directly, create spec via `/groove:work-spec <topic>`, or create tasks via `/groove:task-create`
 
 ## Scope Options
 
