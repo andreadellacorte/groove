@@ -27,8 +27,10 @@ class HooksJson(unittest.TestCase):
                         rel = h["command"].split("${CLAUDE_PLUGIN_ROOT}/", 1)[1].split('"', 1)[0]
                         self.assertTrue((ROOT / rel).is_file(), rel)
 
-    def test_session_start_runs_on_start_clear_and_compact(self):
-        self.assertEqual(self.config["SessionStart"][0]["matcher"], "startup|clear|compact")
+    def test_session_start_runs_on_start_resume_clear_compact_and_fork(self):
+        # resume and fork matter: a resumed session (herdr restores panes with claude --resume) would
+        # otherwise keep the context of the groove version it started with
+        self.assertEqual(self.config["SessionStart"][0]["matcher"], "startup|resume|clear|compact|fork")
 
     def test_every_hook_file_is_registered(self):
         commands = json.dumps(self.config)
