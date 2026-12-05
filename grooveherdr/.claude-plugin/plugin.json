@@ -1,6 +1,6 @@
 {
   "name": "grooveherdr",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "groove across herdr: see every groovespace (a repo with .groove/) and the agents running in it, and the grooveherdr coordinating them, starting with upgrading a groovespace's groove.",
   "author": {
     "name": "Andrea Della Corte",
@@ -9,5 +9,10 @@
   "homepage": "https://github.com/andreadellacorte/groove/tree/main/grooveherdr",
   "repository": "https://github.com/andreadellacorte/groove",
   "license": "MIT",
-  "keywords": ["groove", "herdr", "coordinator", "workflow"]
+  "keywords": [
+    "groove",
+    "herdr",
+    "coordinator",
+    "workflow"
+  ]
 }

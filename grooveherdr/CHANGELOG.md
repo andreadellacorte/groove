@@ -4,7 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`herdr/`). Its ver
 
 ## [Unreleased]
 
-## [0.1.0] - unreleased
+## [0.1.1] - 2026-12-05
+
+### 🐞 Fixes
+
+- The board's colours. herdr redraws panes and pins the 8 basic colours to standard xterm values, so its red became a harsh `#cd0000` and the selected row a solid red bar. The board now uses 256-colour shades close to Catppuccin, which herdr passes through unchanged, and marks the selection with a subtle bar and `›`.
+- `space.py open` restarts the board after a herdr restart. herdr's restore brings the board pane back but re-runs only agents, so the board was left as a bare shell.
+
+## [0.1.0] - 2026-12-05
 
 ### ✨ New
 

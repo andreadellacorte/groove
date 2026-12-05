@@ -22,6 +22,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import groovespaces  # noqa: E402
 
 GLYPH = {"blocked": "?", "done": "✓", "working": "●", "idle": "○", "unknown": "·"}
+# herdr redraws panes and pins the 8 basic colours to standard xterm values (red becomes #cd0000), whatever the
+# terminal's theme. 256-colour indices pass through as they are, so the board uses ones close to Catppuccin.
+COLORS_256 = {"blocked": 211, "done": 151, "working": 223, "warn": 216, "idle": 245, "unknown": 245, "dim": 243}
+SELECTED_BG_256 = 237
+COLORS_8 = {"blocked": 1, "done": 2, "working": 3, "warn": 3, "idle": -1, "unknown": -1, "dim": -1}
 ORDER = {"blocked": 0, "done": 1, "working": 2, "idle": 3, "unknown": 4}
 COORDINATOR = "grooveherdr"
 
@@ -120,12 +125,20 @@ def run_ui(load, interval):
     def main(scr):
         curses.curs_set(0)
         curses.use_default_colors()
-        colors = {}
+        colors, selected = {}, {}
         if curses.has_colors():
-            for i, (state, fg) in enumerate([("blocked", curses.COLOR_RED), ("done", curses.COLOR_GREEN),
-                                             ("working", curses.COLOR_YELLOW), ("idle", -1), ("unknown", -1)], 1):
-                curses.init_pair(i, fg, -1)
-                colors[state] = curses.color_pair(i)
+            rich = curses.COLORS >= 256
+            table = COLORS_256 if rich else COLORS_8
+            sel_bg = SELECTED_BG_256 if rich else -1
+            n = 1
+            for key in list(table) + ["text"]:
+                fg = table.get(key, -1)
+                curses.init_pair(n, fg, -1)
+                colors[key] = curses.color_pair(n)
+                curses.init_pair(n + 1, fg, sel_bg)
+                selected[key] = curses.color_pair(n + 1) | (0 if rich else curses.A_BOLD)
+                n += 2
+        colors["_selected"] = selected
         scr.timeout(250)
         model, loaded, sel, message = load(full=True), time.time(), 0, ""
         full_at = time.time()
@@ -184,9 +197,9 @@ def draw(scr, curses, model, sel, colors, message):
         rows.append(("", 0, None))
         rows.append(("{}  {}".format(sec["name"], sec["summary"]).rstrip(), curses.A_BOLD, None))
         for f in sec["flags"]:
-            rows.append(("  ⚠ " + f, colors.get("blocked", 0), None))
+            rows.append(("  ⚠ " + f, colors.get("warn", 0), None))
         for sp in sec["spaces"]:
-            rows.append(("  " + sp["space"], curses.A_DIM, None))
+            rows.append(("  " + sp["space"], colors.get("dim", curses.A_DIM), None))
             for a in sp["agents"]:
                 if a in model["needs_you"]:
                     continue
@@ -196,9 +209,13 @@ def draw(scr, curses, model, sel, colors, message):
     current = order[sel] if order else None
     sel_row = next((i for i, r in enumerate(rows) if r[2] is current and current is not None), 0)
     top = max(0, sel_row - (h - 4) // 2)
+    selected = colors.get("_selected", {})
     for y, (text, attr, a) in enumerate(rows[top:top + h - 3]):
         if a is not None and a is current:
-            attr |= curses.A_REVERSE
+            # a quiet bar with a marker, not reverse video: on herdr, reversed basic red is a solid #cd0000 block
+            attr = selected.get(a["state"], curses.A_BOLD) | curses.A_BOLD
+            text = "›" + text[1:] if text.startswith(" ") else text
+            text = text.ljust(w - 1)
         try:
             scr.addnstr(y, 0, text, w - 1, attr)
         except curses.error:
