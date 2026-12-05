@@ -79,7 +79,8 @@ class Skills(unittest.TestCase):
                     self.assertTrue((ROOT / "skills" / name / "SKILL.md").is_file(), "/groove:" + name)
 
     def test_scripts_parse_on_python_39(self):
-        for f in sorted(SCRIPTS.glob("*.py")):
+        # grooveherdr's scripts, and the groove × herdr check (tests/herdr/run.py, run by hand, never by CI)
+        for f in sorted(SCRIPTS.glob("*.py")) + [ROOT / "tests" / "herdr" / "run.py"]:
             with self.subTest(script=f.name):
                 py_compile.compile(str(f), doraise=True)
                 if sys.version_info >= (3, 8):
