@@ -23,7 +23,7 @@ The workday is wrapped up: git changes are analysed, memory files are written in
 
 ## Constraints
 
-- Read `.groove/index.md` for `git.*` config; memory path is always `.groove/memory/`
+- Memory path is always `.groove/memory/`
 - Call `/groove:task-analyse` to get task summary for daily memory population
 - Memory population order (must follow this sequence):
   1. `/groove:memory-log-git`

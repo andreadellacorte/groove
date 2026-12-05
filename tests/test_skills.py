@@ -129,7 +129,7 @@ class TaskStore(unittest.TestCase):
                 self.assertIsNone(re.search(r"(^|[\s`(])gh\s", text, re.M), "only the groovebook skills use gh")
 
     def test_no_dropped_settings(self):
-        dropped = r"\bgit\.(memory|tasks|hooks)\b|list_limit|analyse_limit|review_days|worktree_root|git-activity-buffer"
+        dropped = r"\bgit\.(memory|tasks|hooks|\*)|list_limit|analyse_limit|review_days|worktree_root|git-activity-buffer"
         for p in self.shipped():
             if p.suffix == ".pyc" or p.name in ("admin-doctor", "SKILL.md") and p.parent.name in ("admin-doctor", "admin-config"):
                 continue  # these two name the 1.x keys to flag or skip them
