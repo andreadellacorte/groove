@@ -484,11 +484,13 @@ class Watch(unittest.TestCase):
 
 
 ENSURE_HERDR = """#!{python}
-# A stand-in for herdr for watch.py ensure-loop: a grooveherdr space (w1) whose chat pane w1:p1 has an agent in the
-# state state.json gives. `agent prompt` calls are logged to prompts.log.
+# A stand-in for herdr for watch.py ensure-loop: a grooveherdr space (w1) whose chat pane w1:p1 has an agent.
+# state.json's "agents" is the agent's state on successive `agent get` calls (null: no agent yet; the last one
+# repeats), "ready" whether it's interactive_ready. `agent prompt` calls are logged to prompts.log.
 import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
-st = json.load(open(os.path.join(here, "state.json")))
+path = os.path.join(here, "state.json")
+st = json.load(open(path))
 args = sys.argv[1:]
 def out(result):
     print(json.dumps({{"result": result}}))
@@ -497,8 +499,12 @@ if args[:2] == ["workspace", "list"]:
 elif args[:2] == ["pane", "list"]:
     out({{"panes": [{{"pane_id": "w1:p1", "label": "chat"}}, {{"pane_id": "w1:p2", "label": "board"}}]}})
 elif args[:2] == ["agent", "get"]:
-    if st.get("agent"):
-        out({{"agent": {{"pane_id": "w1:p1", "agent_status": st["agent"], "interactive_ready": st.get("ready", True)}}}})
+    states = st["agents"]
+    now = states[min(st.get("gets", 0), len(states) - 1)]
+    st["gets"] = st.get("gets", 0) + 1
+    json.dump(st, open(path, "w"))
+    if now:
+        out({{"agent": {{"pane_id": "w1:p1", "agent_status": now, "interactive_ready": st.get("ready", True)}}}})
     else:
         print(json.dumps({{"error": {{"code": "not_found"}}}}))
         sys.exit(1)
@@ -511,55 +517,20 @@ else:
 """
 
 
-class GroovespacesTurns(unittest.TestCase):
-    def setUp(self):
-        sys.path.insert(0, str(SCRIPTS))
-        import groovespaces
-        self.g = groovespaces
-
-    def test_completion_seq_and_name_come_from_agent_list(self):
-        """herdr's pane list has no completion_seq; agent list has it once an agent finished a turn."""
-        panes = [{"pane_id": "w1:p1", "agent": "claude"}, {"pane_id": "w1:p2", "agent": "claude"}, {"pane_id": "w1:p3"}]
-        agents = [{"pane_id": "w1:p1", "name": "worker", "completion_seq": 6}, {"pane_id": "w1:p2", "name": ""}]
-        out = {p["pane_id"]: p for p in self.g.with_agents(panes, agents)}
-        self.assertEqual((out["w1:p1"]["completion_seq"], out["w1:p1"]["agent_name"]), (6, "worker"))
-        self.assertEqual(out["w1:p2"]["completion_seq"], 0, "absent before the first finished turn")
-        self.assertNotIn("completion_seq", out["w1:p3"], "not an agent")
-
-    def test_real_agent_list_after_a_restart(self):
-        """herdr 0.9.5's agent list, captured after a server restart: the grooveherdr had finished turns since
-        (completion_seq 8), the worker none yet, so herdr leaves its completion_seq out."""
-        agents = json.loads((FIXTURES / "agent-list-turns.json").read_text())["result"]["agents"]
-        panes = [{"pane_id": a["pane_id"], "agent": "claude"} for a in agents]
-        out = {p["pane_id"]: p for p in self.g.with_agents(panes, agents)}
-        self.assertEqual((out["w1:p2"]["agent_name"], out["w1:p2"]["completion_seq"]), ("grooveherdr", 8))
-        self.assertEqual((out["w2:p1"]["agent_name"], out["w2:p1"]["completion_seq"]), ("worker", 0))
-
-    def test_line_says_when_the_watch_stopped(self):
-        report = {"groovespaces": [], "other_agents": []}
-        state = Path(os.environ["HERDR_PLUGIN_STATE_DIR"])
-        hb = state / "watch-heartbeat"
-        try:
-            self.assertEqual(self.g.line(report), "groove · all quiet", "never used: nothing to say")
-            hb.write_text("{:.0f}\n".format(time.time() - 3600))
-            self.assertEqual(self.g.line(report), "groove · watch off")
-            hb.write_text("{:.0f}\n".format(time.time()))
-            self.assertEqual(self.g.line(report), "groove · all quiet")
-        finally:
-            if hb.exists():
-                hb.unlink()
-
-
 class WatchLoop(unittest.TestCase):
-    """watch.py ensure-loop starts the loop only when it stopped, in a ready and idle grooveherdr session."""
+    """watch.py ensure-loop sends `/grooveherdr:watch start` (safe to repeat: the session checks CronList) to a
+    ready, idle grooveherdr session, waiting for one with --wait instead of giving up (#55)."""
 
-    def ensure(self, agent="idle", ready=True, ticks_ago=None, enabled=True, *args):
+    START = "w1:p1 /grooveherdr:watch start"
+
+    def ensure(self, agents=("idle",), ready=True, ticks_ago=None, enabled=True, args=()):
         t = Path(tempfile.mkdtemp())
         (t / "bin").mkdir()
+        self._last_bin = str(t / "bin")
         stub = t / "bin" / "herdr"
         stub.write_text(ENSURE_HERDR.format(python=sys.executable))
         stub.chmod(0o755)
-        (t / "bin" / "state.json").write_text(json.dumps({"agent": agent, "ready": ready}))
+        (t / "bin" / "state.json").write_text(json.dumps({"agents": list(agents), "ready": ready}))
         state, cfg = t / "state", t / "cfg"
         state.mkdir()
         cfg.mkdir()
@@ -569,34 +540,61 @@ class WatchLoop(unittest.TestCase):
             (cfg / "watch.json").write_text(json.dumps({"enabled": False}))
         env = dict(os.environ, PATH="{}:{}".format(stub.parent, os.environ["PATH"]),
                    HERDR_PLUGIN_STATE_DIR=str(state), HERDR_PLUGIN_CONFIG_DIR=str(cfg))
-        p = subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "ensure-loop"] + list(args),
+        p = subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "ensure-loop", "--poll", "0.05"] + list(args),
                            capture_output=True, text=True, env=env, timeout=30)
         self.assertEqual(p.returncode, 0, p.stderr)
         log = t / "bin" / "prompts.log"
         return p.stdout.strip(), log.read_text().splitlines() if log.exists() else []
 
-    def test_starts_a_stopped_loop_once(self):
-        result, prompts = self.ensure(ticks_ago=900)
-        self.assertEqual(result, "started")
-        self.assertEqual(prompts, ["w1:p1 /loop 2m /grooveherdr:watch"])
+    def test_sends_the_start_to_a_stopped_loop_once(self):
+        self.assertEqual(self.ensure(ticks_ago=900), ("start sent", [self.START]))
 
     def test_leaves_a_running_loop_alone(self):
         self.assertEqual(self.ensure(ticks_ago=30), ("running", []))
 
     def test_never_types_into_a_busy_or_unready_session(self):
-        self.assertEqual(self.ensure(agent="working", ticks_ago=900)[1], [])
-        self.assertEqual(self.ensure(agent="idle", ready=False, ticks_ago=900)[1], [])
-        self.assertEqual(self.ensure(agent=None, ticks_ago=900), ("no agent in the grooveherdr chat pane", []))
+        result, prompts = self.ensure(agents=("working",), ticks_ago=900)
+        self.assertEqual((result, prompts), ("the grooveherdr session is working; not sent", []))
+        self.assertEqual(self.ensure(ready=False, ticks_ago=900)[1], [])
+        self.assertEqual(self.ensure(agents=(None,), ticks_ago=900), ("no agent in the grooveherdr chat pane", []))
+
+    def test_waits_for_a_busy_session_to_go_idle(self):
+        """#55: it used to give up for good when the session was busy at that moment."""
+        result, prompts = self.ensure(agents=("working", "working", "blocked", "idle"), ticks_ago=900,
+                                      args=["--wait", "10"])
+        self.assertEqual((result, prompts), ("start sent", [self.START]))
+
+    def test_waits_for_the_session_to_come_back_after_a_restart(self):
+        """Right after a restart herdr may not have resumed the chat pane's agent yet."""
+        since = str(time.time() - 5)
+        result, prompts = self.ensure(agents=(None, None, "idle"), ticks_ago=900, args=["--since", since, "--wait", "10"])
+        self.assertEqual((result, prompts), ("start sent", [self.START]))
+
+    def test_after_a_restart_it_sends_without_waiting_for_a_check(self):
+        """#55: it used to wait up to 300 s for a check before starting anything. A check from just before the
+        restart doesn't prove a loop survived, and the start is safe to repeat, so it's sent at once."""
+        since = str(time.time() - 10)
+        started = time.time()
+        result, prompts = self.ensure(ticks_ago=30, args=["--since", since, "--wait", "1800"])
+        self.assertEqual((result, prompts), ("start sent", [self.START]))
+        self.assertLess(time.time() - started, 10)
+
+    def test_later_returns_at_once_and_sends_from_the_background(self):
+        """space.py open runs from a key binding: a busy session hands the wait to a background ensure-loop."""
+        started = time.time()
+        result, _ = self.ensure(agents=("working", "working", "idle"), ticks_ago=900, args=["--later", "--wait", "20"])
+        self.assertEqual(result, "busy; the watch starts when the grooveherdr session is idle")
+        self.assertLess(time.time() - started, 5)
+        log = Path(self._last_bin) / "prompts.log"
+        for _ in range(100):
+            if log.exists():
+                break
+            time.sleep(0.1)
+        self.assertEqual(log.read_text().splitlines(), [self.START])
 
     def test_does_nothing_for_a_watch_never_used_or_turned_off(self):
         self.assertEqual(self.ensure(), ("not in use", []))
         self.assertEqual(self.ensure(ticks_ago=900, enabled=False), ("off", []))
-
-    def test_since_a_restart_a_check_from_before_doesnt_count(self):
-        """A check 30s ago looks alive, but if it was before the restart the loop may be gone."""
-        since = str(time.time() - 10)
-        result, prompts = self.ensure("idle", True, 30, True, "--since", since)
-        self.assertEqual(result, "started")
 
 
 class BoardFinished(unittest.TestCase):

@@ -9,9 +9,9 @@ again to attach to the restored session.
 
 herdr's restore re-runs agents but no other pane commands, so the grooveherdr board would come back as a bare
 shell. Once the server runs again, this starts the board again (`space.py board`, which leaves the chat alone),
-on the restarted session's socket. --no-board skips that. Then it gives the grooveherdr's watch loop a few minutes
-to check in (a `/loop` usually survives the resume) and starts it again only if it doesn't (`watch.py ensure-loop`).
---no-watch skips that.
+on the restarted session's socket. --no-board skips that. Then, as soon as the resumed grooveherdr session is
+ready and idle (it waits up to 30 minutes while the session is busy), it sends `/grooveherdr:watch start`, which
+starts the watch loop unless one survived the resume (`watch.py ensure-loop`). --no-watch skips that.
 
 It records the restart time in <state dir>/last-restart.json, for check_resume.py.
 
@@ -93,9 +93,9 @@ def restart_board(name, env, say, wait=60):
         say("board: couldn't run space.py board ({})".format(e))
 
 
-def restart_watch(name, env, say, since, wait=300):
-    """Start the watch loop again if no check comes in after the restart (watch.py decides; it does nothing for a
-    watch that was never used, or one that's turned off)."""
+def restart_watch(name, env, say, since, wait=1800):
+    """Ask the resumed grooveherdr session to start the watch loop if it's missing, as soon as it's idle (watch.py
+    decides; it does nothing for a watch that was never used, or one that's turned off)."""
     watch = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.py")
     try:
         p = subprocess.run([sys.executable, watch, "ensure-loop", "--since", str(since), "--wait", str(wait)],

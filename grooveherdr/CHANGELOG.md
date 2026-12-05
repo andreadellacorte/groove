@@ -4,6 +4,18 @@ grooveherdr is the optional second plugin in the groove repo (`herdr/`). Its ver
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-05
+
+### 🐞 Fixes
+
+- **The watch comes back right after a herdr restart** (#55). `restart_herdr.py` used to wait up to 300 s for a check before starting the loop. That's because, from outside, it can't tell whether a `/loop` survived the resume.
+  - **New:** `/grooveherdr:watch start` asks the session itself. It looks at its scheduled tasks (CronList) and adds the loop only if none runs the watch, so it's safe to repeat.
+  - **After a restart:** `restart_herdr.py` sends it as soon as the resumed grooveherdr session is ready and idle.
+- **A busy grooveherdr session no longer stops the watch for good** (#55).
+  - `watch.py ensure-loop --wait` keeps looking until the session exists, is ready and is idle. `restart_herdr.py` waits up to 30 minutes.
+  - `space.py open` hands the wait to a background `ensure-loop` and returns at once.
+  - `/grooveherdr:status` starts the watch the same way.
+
 ## [0.2.0] - 2026-12-05
 
 ### ✨ New

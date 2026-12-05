@@ -9,9 +9,12 @@
                the board down. `/grooveherdr:watch` runs this under `/loop 2m /grooveherdr:watch`.
   status       whether the watch loop is running (a check in the last few minutes), and whether this pane is
                the grooveherdr session's.
-  ensure-loop  start the loop in the grooveherdr session if it has stopped: only when no check ran for a while
-               (or none since --since), the session is ready and idle, and the watch is on. Never types into a
-               shell, never starts a second loop on purpose. restart_herdr.py and `space.py open` run it.
+  ensure-loop  make sure the loop runs in the grooveherdr session: when no check ran for a while (always, with
+               --since, e.g. after a restart) and the watch is on, it sends the session `/grooveherdr:watch start`,
+               which looks at the session's own scheduled tasks (CronList) and starts the loop only if none runs the
+               watch. So a loop that survived a restart isn't doubled, and there's no need to wait and see. It sends
+               only to a ready, idle session, never into a shell; --wait SECONDS keeps polling until the session is
+               ready and idle, instead of giving up while it's busy. restart_herdr.py and `space.py open` run it.
   config       --follow DIR / --unfollow DIR: agents outside any groovespace to watch too, by folder (agents in
                groovespaces are always watched). --repo OWNER/NAME / --no-repo OWNER/NAME: repositories whose
                pull requests to watch (needs `gh`). --on / --off: the watch as a whole.
@@ -20,7 +23,7 @@ What it watches: every agent in a groovespace, and agents whose folder is under 
 grooveherdr session itself (its own checks would count as finished turns). After a herdr restart the sequence
 numbers start again, so an agent whose number went down is re-baselined, not reported.
 
-Usage: watch.py check [--notify] [--json] [--report FILE] | status [--json] | ensure-loop [--wait S] [--since UNIX]
+Usage: watch.py check [--notify] [--json] [--report FILE] | status [--json] | ensure-loop [--wait S] [--since UNIX] [--later]
        | config [--follow DIR] [--unfollow DIR] [--repo R] [--no-repo R] [--on | --off]
 State: <state dir>/watch.json and watch-heartbeat. Settings: <config dir>/watch.json. Python 3.9, standard library only.
 """
@@ -38,7 +41,8 @@ import groovespaces  # noqa: E402
 import runner  # noqa: E402
 
 COORDINATOR = "grooveherdr"
-LOOP_PROMPT = "/loop 2m /grooveherdr:watch"
+LOOP_PROMPT = "/grooveherdr:watch start"  # the session checks CronList and starts the loop only if it's missing
+POLL = 5.0  # seconds between looks at a busy or not yet resumed grooveherdr session
 NOTIFY = ("blocked", "behind", "pr-ready", "pr-failing", "board")
 
 
@@ -311,35 +315,53 @@ def cmd_status(a):
             out["loop"], age, "" if out["enabled"] else ", turned off", "" if out["here"] else "not "))
 
 
-def ensure_loop(wait=0.0, since=None, sleep=time.sleep):
-    """What happened: running, off, not in use, started, or why it wasn't started."""
+BUSY = "the grooveherdr session is "
+
+
+def ensure_loop(wait=0.0, since=None, sleep=time.sleep, poll=None):
+    """What happened: running, off, not in use, start sent, or why it wasn't sent (BUSY…, no session).
+
+    Without `since`, a recent check means the loop runs, and nothing is sent. With `since` (a restart), a check
+    from before doesn't count and the start is sent anyway: `/grooveherdr:watch start` is safe to repeat.
+    While the session is missing, not ready or busy, it keeps looking every `poll` seconds for up to `wait`."""
     if not settings()["enabled"]:
         return "off"
     if groovespaces.watch_state() == "never":
         return "not in use"  # nobody has run the watch here: don't start a loop that costs tokens unasked
+    if since is None and groovespaces.watch_state() == "running":
+        return "running"
+    poll = POLL if poll is None else poll
     deadline = time.time() + max(0.0, wait)
     while True:
-        ticks = groovespaces.watch_ticks()
-        if since is not None:
-            alive = bool(ticks) and ticks[-1] > since
+        why = None
+        pane = coordinator_pane()
+        if not pane:
+            why = "no grooveherdr session"
         else:
-            alive = groovespaces.watch_state() == "running"
-        if alive:
-            return "running"
+            code, data = herdr("agent", "get", pane)
+            agent = (data.get("result") or {}).get("agent") if code == 0 else None
+            if not agent:
+                why = "no agent in the grooveherdr chat pane"
+            elif not agent.get("interactive_ready") or agent.get("agent_status") not in ("idle", "done"):
+                why = BUSY + "{}; not sent".format(agent.get("agent_status") or "not ready")
+            else:
+                code, data = herdr("agent", "prompt", pane, LOOP_PROMPT)
+                return "start sent" if code == 0 else "couldn't send the start: {}".format(json.dumps(data)[:200])
         if time.time() >= deadline:
-            break
-        sleep(5)
-    pane = coordinator_pane()
-    if not pane:
-        return "no grooveherdr session"
-    code, data = herdr("agent", "get", pane)
-    agent = (data.get("result") or {}).get("agent") if code == 0 else None
-    if not agent:
-        return "no agent in the grooveherdr chat pane"
-    if not agent.get("interactive_ready") or agent.get("agent_status") not in ("idle", "done"):
-        return "the grooveherdr session is {}; not started".format(agent.get("agent_status") or "not ready")
-    code, data = herdr("agent", "prompt", pane, LOOP_PROMPT)
-    return "started" if code == 0 else "couldn't start it: {}".format(json.dumps(data)[:200])
+            return why
+        sleep(poll)
+
+
+def ensure_loop_later(wait=1800, poll=None):
+    """Hand the wait for a busy session to a background ensure-loop, so the caller (a key binding) returns now."""
+    try:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "ensure-loop", "--wait", str(wait),
+                          "--poll", str(POLL if poll is None else poll)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        return "busy; the watch starts when the grooveherdr session is idle"
+    except Exception as e:
+        return "busy, and couldn't wait in the background ({})".format(e)
 
 
 def cmd_config(a):
@@ -371,8 +393,13 @@ def main():
     s = sub.add_parser("status")
     s.add_argument("--json", action="store_true")
     e = sub.add_parser("ensure-loop")
-    e.add_argument("--wait", type=float, default=0.0, help="seconds to wait for a check before starting the loop")
-    e.add_argument("--since", type=float, help="count only checks after this time (unix seconds), e.g. a restart")
+    e.add_argument("--wait", type=float, default=0.0,
+                   help="seconds to keep waiting for the grooveherdr session to be ready and idle")
+    e.add_argument("--since", type=float,
+                   help="a restart time (unix seconds): checks from before don't count, and the start is sent anyway")
+    e.add_argument("--poll", type=float, default=POLL, help=argparse.SUPPRESS)
+    e.add_argument("--later", action="store_true",
+                   help="if the session is busy, keep waiting in the background (--wait, default 30 minutes)")
     g = sub.add_parser("config")
     g.add_argument("--follow", action="append", default=[])
     g.add_argument("--unfollow", action="append", default=[])
@@ -386,7 +413,11 @@ def main():
     elif a.cmd == "status":
         cmd_status(a)
     elif a.cmd == "ensure-loop":
-        print(ensure_loop(a.wait, a.since))
+        # with --later, try once now and leave any waiting to a background process
+        result = ensure_loop(0 if a.later else a.wait, a.since, poll=a.poll)
+        if a.later and result and result.startswith(BUSY):
+            result = ensure_loop_later(a.wait or 1800, a.poll)
+        print(result)
     else:
         cmd_config(a)
 

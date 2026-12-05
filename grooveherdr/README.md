@@ -71,7 +71,9 @@ python3 <plugin folder>/scripts/watch.py config --off               # don't star
 **Keeping the loop going.**
 - **New sessions:** `/grooveherdr:status` starts the loop in the grooveherdr session when it isn't running, so a new grooveherdr space has it from its first turn.
 - **Restarts and `/clear`:** a `/loop` survives both, since herdr's restore resumes the session with its scheduled tasks.
-- **When it stops anyway:** `restart_herdr.py` waits for the first check after a restart, and `space.py open` looks at the time of the last check. Either starts the loop again only when no check has come in, and only when the session is ready and idle. Neither ever types into a shell.
+- **Starting it is safe to repeat:** `/grooveherdr:watch start` looks at the session's scheduled tasks and adds the loop only if none runs the watch. Saying "start watching" to the grooveherdr does the same.
+- **After a restart:** `restart_herdr.py` sends that start as soon as the resumed grooveherdr session is ready and idle. If the session is busy, it waits up to 30 minutes.
+- **On `open`:** `space.py open` sends it when no check has run for a while. If the session is busy, it leaves the waiting to a background process and returns at once. Nothing ever types into a shell.
 - **More than one loop:** a check warns you.
 
 The tab bar and the board say `watch off` when no check has run for 6 minutes.
@@ -86,5 +88,5 @@ They're also usable on their own, in Python 3.9 with the standard library:
 - `scripts/space.py open | board | config | layout` keeps the grooveherdr space. herdr's `layout.apply` builds it, and running it again never duplicates it. `open` also starts the watch loop again if it stopped. `board [--wait SECONDS]` only starts the board again if it isn't running: it never touches the chat or creates the space, so it's safe while herdr is still restoring.
 - `scripts/runner.py` writes `run` into grooveherdr's config folder: `run <script.py> [args]` runs a script from wherever herdr installed the plugin now.
 - `scripts/setup.py show | install | remove` writes the herdr settings above. They're checked with `herdr config check` before anything is written.
-- `scripts/restart_herdr.py [--no-board] [--no-watch] [--dry-run]` restarts the herdr server it runs in, from inside it. It detaches, stops the server and starts it headless, and herdr's restore resumes the panes. herdr re-runs only agents, so it then starts the board again (`space.py board`, on the restarted session), and the watch loop if no check comes in within 5 minutes. Attached windows close; run `herdr` to attach again.
+- `scripts/restart_herdr.py [--no-board] [--no-watch] [--dry-run]` restarts the herdr server it runs in, from inside it. It detaches, stops the server and starts it headless, and herdr's restore resumes the panes. herdr re-runs only agents, so it then starts the board again (`space.py board`, on the restarted session). Once the grooveherdr session is ready and idle, it sends `/grooveherdr:watch start`. Attached windows close; run `herdr` to attach again.
 - `scripts/check_resume.py` runs after a restart and sorts each groovespace's Claude agents into `fresh` (groove's context arrived on resume), `no turn yet` (Claude Code writes a resumed session's hook entries with its next turn) or `stale`. Getting `fresh` needs groove 2.1.1 or later.
