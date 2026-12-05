@@ -1,0 +1,81 @@
+{
+  "id": "cli:pane:list",
+  "result": {
+    "panes": [
+      {
+        "agent": "claude",
+        "agent_session": {
+          "agent": "claude",
+          "kind": "id",
+          "source": "herdr:claude",
+          "value": "00000000-0000-0000-0000-000000000000"
+        },
+        "agent_status": "idle",
+        "cwd": "{OTHER}",
+        "focused": true,
+        "foreground_cwd": "{OTHER}",
+        "pane_id": "w1:p1",
+        "revision": 1,
+        "scroll": {
+          "max_offset_from_bottom": 0,
+          "offset_from_bottom": 0,
+          "viewport_rows": 40
+        },
+        "tab_id": "w1:t1",
+        "terminal_id": "term_0",
+        "terminal_title": "\u2733 Claude Code",
+        "terminal_title_stripped": "Claude Code",
+        "workspace_id": "w1"
+      },
+      {
+        "agent_status": "unknown",
+        "cwd": "{PLAIN}",
+        "focused": false,
+        "foreground_cwd": "{PLAIN}",
+        "pane_id": "w1:p2",
+        "revision": 0,
+        "scroll": {
+          "max_offset_from_bottom": 0,
+          "offset_from_bottom": 0,
+          "viewport_rows": 18
+        },
+        "tab_id": "w1:t1",
+        "terminal_id": "term_0",
+        "workspace_id": "w1"
+      },
+      {
+        "agent_status": "unknown",
+        "cwd": "{HUB}",
+        "focused": false,
+        "foreground_cwd": "{HUB}",
+        "pane_id": "w2:p1",
+        "revision": 0,
+        "scroll": {
+          "max_offset_from_bottom": 0,
+          "offset_from_bottom": 0,
+          "viewport_rows": 40
+        },
+        "tab_id": "w2:t1",
+        "terminal_id": "term_0",
+        "workspace_id": "w2"
+      },
+      {
+        "agent_status": "unknown",
+        "cwd": "{WORKTREE}",
+        "focused": false,
+        "foreground_cwd": "{WORKTREE}",
+        "pane_id": "w2:p2",
+        "revision": 0,
+        "scroll": {
+          "max_offset_from_bottom": 0,
+          "offset_from_bottom": 0,
+          "viewport_rows": 38
+        },
+        "tab_id": "w2:t1",
+        "terminal_id": "term_0",
+        "workspace_id": "w2"
+      }
+    ],
+    "type": "pane_list"
+  }
+}

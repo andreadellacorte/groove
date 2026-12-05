@@ -1,0 +1,38 @@
+---
+name: status
+description: "Coordinate every groovespace on this machine (each repo with .groove/) through herdr: what runs where, which agents are blocked or done, which repos are behind the installed groove, and what to do next. Also routes a message to an agent in any groovespace. Use for a status across groovespaces, or to tell another session something."
+license: MIT
+allowed-tools: Read Glob Grep Bash(python3:*) Bash(herdr:*) Bash(git:*) AskUserQuestion
+metadata:
+  author: andreadellacorte
+---
+
+# status
+
+Use $ARGUMENTS: empty for the status, `tell <agent> <message>` to route a message.
+
+## Outcome
+
+The user sees every groovespace (a repo with `.groove/`, with its worktrees) with its groove version, tasks, today's log and its herdr agents by state, then a short list of what needs them, each with the command that deals with it.
+
+## Steps
+
+1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --json`. It reads herdr's live panes, herdr's saved session, Claude Code's history and its own registry, and writes nothing else. If its notes say herdr isn't reachable, say that live agents are missing (this session may not be running inside herdr).
+2. Show one block per groovespace: name, groove version, task counts, herdr spaces and agents by state, today's log, uncommitted files.
+3. Then **Needs you**, most urgent first:
+   - `blocked` agents: where they are (space, title) and `herdr agent focus <pane>` to answer them. Never answer for the user.
+   - `done` agents: finished and waiting for a look.
+   - each `needs_upgrade` line: `/grooveherdr:upgrade <name>`.
+   - a groovespace with no daily log on a workday, or uncommitted groove files.
+4. **Tell the user when they're elsewhere.** When something needs their decision, or a job they asked you to watch finishes, post a notification as well as answering here: `herdr notification show "grooveherdr" --body "<what, and where: groovespace · space · agent>" --sound request`. herdr's `open_notification_target` key (default `prefix+o`) jumps there. Notify only when you're blocked on the user or work they asked about has finished, not for routine status.
+5. `tell <agent> <message>`: find the agent by name or pane ID in `agents_detail`. If it's `blocked`, show what it's asking (`herdr agent read <pane> --source recent-unwrapped --lines 40`) and ask the user instead of sending. Otherwise send it with `herdr agent prompt <pane> "<message>"`, without waiting, and say where it went.
+
+## Where this runs
+
+The grooveherdr space (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" open`, or herdr's `grooveherdr.open` action) puts this session, named `grooveherdr`, next to the live board (`scripts/board.py`). The board shows the same data and lets the user check in with any agent directly. Point the user to it instead of repeating long lists.
+
+## Constraints
+
+- Read-only, apart from messages the user asked to route.
+- Never stop, close, restart or answer anything here: upgrades go through `/grooveherdr:upgrade`, which asks first.
+- Don't run bare `herdr`: it opens the TUI.

@@ -13,6 +13,12 @@
       "source": "./",
       "description": "Daily logs, tasks, memory, an optional relationship graph, and hooks that keep the record as you work.",
       "category": "productivity"
+    },
+    {
+      "name": "grooveherdr",
+      "source": "./grooveherdr",
+      "description": "Optional, needs herdr: every groovespace and its agents, and the grooveherdr coordinating them (starting with upgrades).",
+      "category": "productivity"
     }
   ]
 }

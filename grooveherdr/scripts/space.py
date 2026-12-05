@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Keep the grooveherdr space: one herdr space with the grooveherdr chat (a Claude Code session named
+`grooveherdr`) on the left and the board on the right. Safe to run any number of times.
+
+  open    focus the space if it exists (restarting the chat's Claude session if it exited), or create it:
+          `herdr workspace create`, then herdr's `layout.apply` replaces its first tab with chat + board,
+          then `herdr agent start grooveherdr` in the chat pane. Never creates a second space and never
+          touches any other space.
+  config  save settings: --home (the folder the chat runs in, ideally a groovespace so it has memory),
+          --claude-args (passed to claude, e.g. "--model sonnet"), --label (default "grooveherdr")
+  layout  print the layout.apply tree it would use (for checking)
+
+Usage: space.py open [--no-focus] [--home DIR] [--claude-args "..."] | config [--home DIR] [--claude-args "..."] [--label NAME] | layout
+Settings live in <herdr plugin config dir>/space.json. Python 3.9, standard library only.
+"""
+import argparse
+import json
+import os
+import shlex
+import socket
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+AGENT = "grooveherdr"
+
+
+def config_path():
+    d = os.environ.get("HERDR_PLUGIN_CONFIG_DIR")
+    if not d:
+        try:
+            d = subprocess.run(["herdr", "plugin", "config-dir", "grooveherdr"], capture_output=True, text=True,
+                               timeout=10).stdout.strip()
+        except Exception:
+            d = ""
+    d = d or os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                          "herdr", "plugins", "config", "grooveherdr")
+    return os.path.join(d, "space.json")
+
+
+def load_config():
+    try:
+        with open(config_path()) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_config(cfg):
+    p = config_path()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f:
+        json.dump(cfg, f, indent=2)
+        f.write("\n")
+    return p
+
+
+def herdr(*args, timeout=30):
+    p = subprocess.run(["herdr"] + list(args), capture_output=True, text=True, timeout=timeout)
+    out = (p.stdout or "").strip() or (p.stderr or "").strip()
+    try:
+        data = json.loads(out) if out else {}
+    except ValueError:
+        data = {"raw": out}
+    return p.returncode, data
+
+
+def socket_path():
+    if os.environ.get("HERDR_SOCKET_PATH"):
+        return os.environ["HERDR_SOCKET_PATH"]
+    code, data = herdr("session", "list", "--json")
+    for s in data.get("sessions", []):
+        if s.get("default"):
+            return s.get("socket_path")
+    return None
+
+
+def rpc(method, params):
+    """One request over herdr's socket API (newline-delimited JSON), for methods the CLI doesn't have."""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(15)
+    s.connect(socket_path())
+    s.sendall((json.dumps({"id": "grooveherdr:" + method, "method": method, "params": params}) + "\n").encode())
+    buf = b""
+    while not buf.endswith(b"\n"):
+        chunk = s.recv(65536)
+        if not chunk:
+            break
+        buf += chunk
+    s.close()
+    return json.loads(buf.decode() or "{}")
+
+
+def layout(home):
+    """chat (a shell the Claude session starts in) | board."""
+    return {"type": "split", "direction": "right", "ratio": 0.5,
+            "first": {"type": "pane", "cwd": home, "label": "chat"},
+            "second": {"type": "pane", "cwd": home, "label": "board",
+                       "command": [sys.executable, os.path.join(HERE, "board.py")]}}
+
+
+def find_space(label):
+    code, data = herdr("workspace", "list")
+    for w in (data.get("result") or {}).get("workspaces", []):
+        if (w.get("label") or "").lower() == label.lower():
+            return w
+    return None
+
+
+def panes_of(workspace_id):
+    code, data = herdr("pane", "list", "--workspace", workspace_id)
+    return (data.get("result") or {}).get("panes", [])
+
+
+SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "nu", "-zsh", "-bash", "login"}
+
+
+def pane_busy(pane_id):
+    """True when something other than a shell runs in the pane's foreground (a resume in progress, an editor)."""
+    code, data = herdr("pane", "process-info", "--pane", pane_id)
+    procs = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
+    names = {os.path.basename((p.get("argv") or [p.get("name", "")])[0] or p.get("name", "")) for p in procs}
+    return bool(names - SHELLS)
+
+
+def seed(no_seed):
+    """Give a new grooveherdr session its first turn: a status, which also gives it a transcript, so herdr's
+    restore can resume it later (Claude Code writes a session's transcript with its first message)."""
+    if not no_seed:
+        herdr("agent", "prompt", AGENT, "/grooveherdr:status")
+
+
+def start_agent(pane_id, claude_args):
+    code, data = herdr("agent", "start", AGENT, "--kind", "claude", "--pane", pane_id, "--timeout", "60000",
+                       "--", *claude_args, timeout=90)
+    err = data.get("error") or {}
+    if err.get("code") == "agent_not_ready":
+        return "started, but Claude is waiting for input in the chat pane (a folder-trust prompt?)"
+    if code != 0:
+        return "couldn't start the grooveherdr session: {}".format(err.get("message") or data)
+    return "started"
+
+
+def cmd_open(a):
+    cfg = load_config()
+    label = cfg.get("label", "grooveherdr")
+    if not (a.home or cfg.get("home")):
+        # herdr runs plugin actions from the plugin's folder, so there's no sensible default to fall back to
+        msg = ("grooveherdr doesn't know which folder its chat runs in yet: run "
+               "`python3 {} config --home <folder>` once (ideally a groovespace)".format(os.path.abspath(__file__)))
+        herdr("notification", "show", "grooveherdr", "--body", msg)
+        sys.exit(msg)
+    home = os.path.realpath(os.path.expanduser(a.home or cfg.get("home")))
+    claude_args = shlex.split(a.claude_args if a.claude_args is not None else cfg.get("claude_args", ""))
+    result = {"space": None, "created": False, "agent": None}
+    ws = find_space(label)
+    if ws:
+        result["space"] = ws["workspace_id"]
+        code, data = herdr("agent", "get", AGENT)
+        if code != 0:
+            chat = next((p for p in panes_of(ws["workspace_id"]) if (p.get("label") or "") == "chat"), None)
+            if chat and not chat.get("agent") and not pane_busy(chat["pane_id"]):
+                result["agent"] = start_agent(chat["pane_id"], claude_args)
+                if result["agent"] == "started":
+                    seed(a.no_seed)
+            elif chat and pane_busy(chat["pane_id"]):
+                result["agent"] = "the chat pane is busy (herdr may still be resuming it); try again in a moment"
+            else:
+                result["agent"] = "no idle chat pane to start the grooveherdr session in"
+        else:
+            result["agent"] = "running"
+    else:
+        code, data = herdr("workspace", "create", "--cwd", home, "--label", label, "--no-focus")
+        if code != 0:
+            sys.exit("couldn't create the space: {}".format(data))
+        res = data["result"]
+        result.update(space=res["workspace"]["workspace_id"], created=True)
+        applied = rpc("layout.apply", {"tab_id": res["tab"]["tab_id"], "tab_label": label, "focus": False,
+                                       "root": layout(home)})
+        if "error" in applied:
+            sys.exit("layout.apply failed: {}".format(applied["error"]))
+        root = applied["result"]["layout"]["root"]
+        chat = root["first"]["pane_id"]
+        time.sleep(1.0)  # let the chat pane's shell reach its prompt
+        result["agent"] = start_agent(chat, claude_args)
+        if result["agent"] == "started":
+            seed(a.no_seed)
+    if not a.no_focus:
+        herdr("workspace", "focus", result["space"])
+    print(json.dumps(result))
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Keep the grooveherdr space.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    o = sub.add_parser("open")
+    o.add_argument("--no-focus", action="store_true")
+    o.add_argument("--no-seed", action="store_true", help="don't send /grooveherdr:status to a newly started session")
+    o.add_argument("--home")
+    o.add_argument("--claude-args", help="for this run only; `config --claude-args` saves them")
+    c = sub.add_parser("config")
+    c.add_argument("--home")
+    c.add_argument("--claude-args")
+    c.add_argument("--label")
+    lay = sub.add_parser("layout")
+    lay.add_argument("--home", default=os.getcwd())
+    a = ap.parse_args()
+    if a.cmd == "open":
+        cmd_open(a)
+    elif a.cmd == "config":
+        cfg = load_config()
+        for k in ("home", "claude_args", "label"):
+            v = getattr(a, k)
+            if v is not None:
+                cfg[k] = os.path.realpath(os.path.expanduser(v)) if k == "home" else v
+        print("saved {}: {}".format(save_config(cfg), json.dumps(cfg)))
+    else:
+        print(json.dumps(layout(os.path.realpath(a.home)), indent=2))
+
+
+if __name__ == "__main__":
+    main()
