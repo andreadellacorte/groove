@@ -24,8 +24,9 @@ Links, specs, earlier reports (`.groove/handoffs/…`), anything the worker shou
 
 ## When you are done
 - ship, in a worktree: commit on the branch; open a PR only if the Constraints say so, otherwise leave the branch for a local merge.
-- ship, in the repo itself: other sessions share this checkout. Stay on the current branch: don't check out, create or switch branches, and don't stash or reset. Commit only the files you changed (`git add <path>`, never `git add -A`), and push or open a PR only if the Constraints say so.
+- ship, in the repo itself: other sessions share this checkout. Stay on the current branch: don't check out, create or switch branches, and don't stash or reset. Push only if the Constraints say so. If they ask for a PR or a branch of its own, don't make one here: stop, and say in your report that the task needs `worktree: true`.
 - scout: change no files outside the report.
+- Any commit in a checkout other sessions share (the repo itself, or the hub's `.groove/`): commit only the files you changed (`git add <path>`, never `git add -A`).
 - If the repo uses groove, log your work under the task's existing `### <task-id> — <title>` Work log entry in today's daily log; don't add another heading.
 - Write your report to <absolute path>/.groove/handoffs/<task-id>.md, once, using the report template below. Don't edit it afterwards. Reply in the chat with only the report's path.
 
