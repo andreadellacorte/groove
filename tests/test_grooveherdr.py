@@ -13,6 +13,10 @@ from pathlib import Path
 
 from helpers import ROOT, frontmatter
 
+# grooveherdr's scripts keep state (the registry, the board's seen marks, the watch) in a state folder: point every
+# script these tests run at a throwaway one, so a local test run never writes into the real one.
+os.environ["HERDR_PLUGIN_STATE_DIR"] = tempfile.mkdtemp(prefix="grooveherdr-state-")
+
 HERDR = ROOT / "grooveherdr"
 SCRIPTS = HERDR / "scripts"
 FIXTURES = ROOT / "tests" / "fixtures" / "herdr-0.9.5"
@@ -66,7 +70,7 @@ class Manifests(unittest.TestCase):
 class Skills(unittest.TestCase):
     def test_skills_have_frontmatter_and_use_plugin_paths(self):
         dirs = sorted(p for p in (HERDR / "skills").iterdir() if (p / "SKILL.md").exists())
-        self.assertEqual([d.name for d in dirs], ["status", "upgrade"])
+        self.assertEqual([d.name for d in dirs], ["status", "upgrade", "watch"])
         for d in dirs:
             with self.subTest(skill=d.name):
                 fm = frontmatter(d / "SKILL.md")
@@ -352,6 +356,264 @@ class SpaceBoard(unittest.TestCase):
         self.assertEqual(result["board"], "restarted")
         result, _ = self.board({"space": True, "running": False, "board_after": 99})
         self.assertEqual(result["board"], "no board pane", "without --wait it answers at once")
+
+
+def watch_report(agents, behind=None, other=()):
+    """A groovespaces report for the watch: one groovespace `hub` with these agents (pane, state, seq[, name])."""
+    return {"groovespaces": [{"name": "hub", "needs_upgrade": list(behind or []), "agents_detail": [
+        {"pane_id": p, "workspace": "Area one", "agent": "claude", "state": st, "completion_seq": seq,
+         "name": rest[0] if rest else "", "title": "thread " + p} for p, st, seq, *rest in agents]}],
+        "other_agents": list(other)}
+
+
+class Watch(unittest.TestCase):
+    """watch.py: what changed since the last check (#53)."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        self.w = watch
+        self.cfg = {"follow": [], "repos": [], "enabled": True}
+
+    def snap(self, *agents, behind=None, other=(), own=None, prs=None, board=""):
+        return self.w.snapshot(watch_report(agents, behind, other), self.cfg, own, prs, board)
+
+    def kinds(self, old, new):
+        return [(e["kind"], e.get("pane") or e.get("groovespace") or e.get("number")) for e in self.w.diff(old, new)]
+
+    def test_first_check_is_a_baseline(self):
+        self.assertEqual(self.w.diff(None, self.snap(("w1:p1", "blocked", 3))), [])
+
+    def test_a_turn_finished_while_idle_is_reported(self):
+        """The bug: idle before and after, because the agent went idle → working → idle between two checks."""
+        old = self.snap(("w1:p1", "idle", 4))
+        new = self.snap(("w1:p1", "idle", 6))
+        events = self.w.diff(old, new)
+        self.assertEqual([(e["kind"], e["state"]) for e in events], [("finished", "idle")])
+        self.assertIn("finished  hub · Area one · thread w1:p1 [w1:p1], now idle", self.w.describe(events[0]))
+        self.assertEqual(self.w.diff(new, new), [], "the same turn isn't reported twice")
+
+    def test_a_first_finished_turn_counts(self):
+        """herdr leaves completion_seq out until the first finished turn: absent is 0."""
+        self.assertEqual(self.kinds(self.snap(("w1:p1", "idle", 0)), self.snap(("w1:p1", "idle", 4))),
+                         [("finished", "w1:p1")])
+
+    def test_after_a_herdr_restart_numbers_start_again(self):
+        self.assertEqual(self.w.diff(self.snap(("w1:p1", "idle", 12)), self.snap(("w1:p1", "idle", 0))), [])
+        self.assertEqual(self.w.diff(self.snap(("w1:p1", "idle", 12)), self.snap(("w1:p1", "idle", 6))), [],
+                         "a lower number is a new baseline, not a turn")
+
+    def test_new_agents_are_a_baseline_unless_blocked(self):
+        old = self.snap(("w1:p1", "idle", 1))
+        new = self.snap(("w1:p1", "idle", 1), ("w1:p2", "idle", 9), ("w1:p3", "blocked", 2))
+        self.assertEqual(self.kinds(old, new), [("blocked", "w1:p3")])
+
+    def test_blocked_is_reported_once(self):
+        old = self.snap(("w1:p1", "working", 1))
+        new = self.snap(("w1:p1", "blocked", 1))
+        self.assertEqual(self.kinds(old, new), [("blocked", "w1:p1")])
+        self.assertEqual(self.w.diff(new, new), [])
+
+    def test_never_reports_the_grooveherdr_or_its_own_pane(self):
+        old = self.snap(("w1:p1", "idle", 1, "grooveherdr"), ("w1:p2", "idle", 1), own="w1:p2")
+        new = self.snap(("w1:p1", "idle", 5, "grooveherdr"), ("w1:p2", "idle", 5), own="w1:p2")
+        self.assertEqual(self.w.diff(old, new), [])
+        self.assertEqual(new["agents"], {})
+
+    def test_agents_outside_groovespaces_only_when_followed(self):
+        t = Path(tempfile.mkdtemp())
+        (t / "repo" / "sub").mkdir(parents=True)
+        other = [{"pane_id": "w2:p1", "workspace": "Elsewhere", "state": "idle", "completion_seq": 2,
+                  "cwd": str(t / "repo" / "sub"), "title": "release"},
+                 {"pane_id": "w2:p2", "workspace": "Elsewhere", "state": "idle", "completion_seq": 2,
+                  "cwd": str(t / "unrelated"), "title": "other"}]
+        self.assertEqual(self.snap(other=other)["agents"], {})
+        self.cfg["follow"] = [str(t / "repo")]
+        agents = self.snap(other=other)["agents"]
+        self.assertEqual(list(agents), ["w2:p1"])
+        self.assertTrue(agents["w2:p1"]["followed"])
+
+    def test_groovespace_newly_behind_and_gone_agents(self):
+        old = self.snap(("w1:p1", "idle", 1), ("w1:p2", "idle", 1))
+        new = self.snap(("w1:p1", "idle", 1), behind=["plugin 2.1.3 → 2.2.0"])
+        self.assertEqual(self.kinds(old, new), [("behind", "hub"), ("gone", "w1:p2")])
+        self.assertEqual(self.w.diff(new, new), [])
+
+    def test_pull_requests(self):
+        rows = self.w.pr_rows([
+            {"number": 1, "title": "ready", "isDraft": False, "mergeable": "MERGEABLE",
+             "statusCheckRollup": [{"conclusion": "SUCCESS"}, {"conclusion": "SKIPPED"}]},
+            {"number": 2, "title": "running", "isDraft": False, "mergeable": "MERGEABLE",
+             "statusCheckRollup": [{"status": "IN_PROGRESS", "conclusion": ""}]},
+            {"number": 3, "title": "red", "isDraft": False, "mergeable": "MERGEABLE",
+             "statusCheckRollup": [{"conclusion": "FAILURE"}]},
+            {"number": 4, "title": "draft", "isDraft": True, "mergeable": "MERGEABLE", "statusCheckRollup": []}])
+        self.assertEqual({n: r["verdict"] for n, r in rows.items()},
+                         {"1": "ready", "2": "pending", "3": "failing", "4": "pending"})
+        first = self.snap(prs={"o/r": {"2": {"title": "running", "verdict": "pending"}}})
+        self.assertEqual(self.w.diff(self.snap(), first), [], "a newly followed repository is a baseline")
+        then = self.snap(prs={"o/r": {"2": {"title": "running", "verdict": "ready"},
+                                      "5": {"title": "new", "verdict": "pending"}}})
+        self.assertEqual(self.kinds(first, then), [("pr-ready", "2"), ("pr-new", "5")])
+        self.assertEqual(self.kinds(then, self.snap(prs={"o/r": {}})), [("pr-closed", "2"), ("pr-closed", "5")])
+
+    def test_board_down_once(self):
+        self.assertEqual(self.kinds(self.snap(board="running"), self.snap(board="down")), [("board", None)])
+        self.assertEqual(self.w.diff(self.snap(board="down"), self.snap(board="down")), [])
+
+    def test_check_saves_a_snapshot_and_a_heartbeat(self):
+        state = Path(tempfile.mkdtemp())
+        env = dict(os.environ, HERDR_PLUGIN_STATE_DIR=str(state), HERDR_PLUGIN_CONFIG_DIR=str(state / "cfg"))
+        report = state / "report.json"
+
+        def check(*agents):
+            report.write_text(json.dumps(watch_report(agents)))
+            p = subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "check", "--report", str(report)],
+                               capture_output=True, text=True, env=env)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            return p.stdout
+
+        self.assertIn("baseline: 1 agents watched", check(("w1:p1", "idle", 4)))
+        self.assertEqual(check(("w1:p1", "idle", 4)).strip(), "no change")
+        out = check(("w1:p1", "idle", 6))
+        self.assertIn("1 change since", out)
+        self.assertIn("finished", out)
+        self.assertIn("more than one watch loop", out, "three checks within a loop period")
+        self.assertTrue((state / "watch.json").exists())
+        self.assertEqual(len((state / "watch-heartbeat").read_text().split()), 3)
+
+
+ENSURE_HERDR = """#!{python}
+# A stand-in for herdr for watch.py ensure-loop: a grooveherdr space (w1) whose chat pane w1:p1 has an agent in the
+# state state.json gives. `agent prompt` calls are logged to prompts.log.
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+st = json.load(open(os.path.join(here, "state.json")))
+args = sys.argv[1:]
+def out(result):
+    print(json.dumps({{"result": result}}))
+if args[:2] == ["workspace", "list"]:
+    out({{"workspaces": [{{"workspace_id": "w1", "label": "grooveherdr"}}]}})
+elif args[:2] == ["pane", "list"]:
+    out({{"panes": [{{"pane_id": "w1:p1", "label": "chat"}}, {{"pane_id": "w1:p2", "label": "board"}}]}})
+elif args[:2] == ["agent", "get"]:
+    if st.get("agent"):
+        out({{"agent": {{"pane_id": "w1:p1", "agent_status": st["agent"], "interactive_ready": st.get("ready", True)}}}})
+    else:
+        print(json.dumps({{"error": {{"code": "not_found"}}}}))
+        sys.exit(1)
+elif args[:2] == ["agent", "prompt"]:
+    with open(os.path.join(here, "prompts.log"), "a") as f:
+        f.write(" ".join(args[2:]) + "\\n")
+    out({{"type": "ok"}})
+else:
+    out({{"type": "ok"}})
+"""
+
+
+class GroovespacesTurns(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import groovespaces
+        self.g = groovespaces
+
+    def test_completion_seq_and_name_come_from_agent_list(self):
+        """herdr's pane list has no completion_seq; agent list has it once an agent finished a turn."""
+        panes = [{"pane_id": "w1:p1", "agent": "claude"}, {"pane_id": "w1:p2", "agent": "claude"}, {"pane_id": "w1:p3"}]
+        agents = [{"pane_id": "w1:p1", "name": "worker", "completion_seq": 6}, {"pane_id": "w1:p2", "name": ""}]
+        out = {p["pane_id"]: p for p in self.g.with_agents(panes, agents)}
+        self.assertEqual((out["w1:p1"]["completion_seq"], out["w1:p1"]["agent_name"]), (6, "worker"))
+        self.assertEqual(out["w1:p2"]["completion_seq"], 0, "absent before the first finished turn")
+        self.assertNotIn("completion_seq", out["w1:p3"], "not an agent")
+
+    def test_line_says_when_the_watch_stopped(self):
+        report = {"groovespaces": [], "other_agents": []}
+        state = Path(os.environ["HERDR_PLUGIN_STATE_DIR"])
+        hb = state / "watch-heartbeat"
+        try:
+            self.assertEqual(self.g.line(report), "groove · all quiet", "never used: nothing to say")
+            hb.write_text("{:.0f}\n".format(time.time() - 3600))
+            self.assertEqual(self.g.line(report), "groove · watch off")
+            hb.write_text("{:.0f}\n".format(time.time()))
+            self.assertEqual(self.g.line(report), "groove · all quiet")
+        finally:
+            if hb.exists():
+                hb.unlink()
+
+
+class WatchLoop(unittest.TestCase):
+    """watch.py ensure-loop starts the loop only when it stopped, in a ready and idle grooveherdr session."""
+
+    def ensure(self, agent="idle", ready=True, ticks_ago=None, enabled=True, *args):
+        t = Path(tempfile.mkdtemp())
+        (t / "bin").mkdir()
+        stub = t / "bin" / "herdr"
+        stub.write_text(ENSURE_HERDR.format(python=sys.executable))
+        stub.chmod(0o755)
+        (t / "bin" / "state.json").write_text(json.dumps({"agent": agent, "ready": ready}))
+        state, cfg = t / "state", t / "cfg"
+        state.mkdir()
+        cfg.mkdir()
+        if ticks_ago is not None:
+            (state / "watch-heartbeat").write_text("{:.0f}\n".format(time.time() - ticks_ago))
+        if not enabled:
+            (cfg / "watch.json").write_text(json.dumps({"enabled": False}))
+        env = dict(os.environ, PATH="{}:{}".format(stub.parent, os.environ["PATH"]),
+                   HERDR_PLUGIN_STATE_DIR=str(state), HERDR_PLUGIN_CONFIG_DIR=str(cfg))
+        p = subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "ensure-loop"] + list(args),
+                           capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        log = t / "bin" / "prompts.log"
+        return p.stdout.strip(), log.read_text().splitlines() if log.exists() else []
+
+    def test_starts_a_stopped_loop_once(self):
+        result, prompts = self.ensure(ticks_ago=900)
+        self.assertEqual(result, "started")
+        self.assertEqual(prompts, ["w1:p1 /loop 2m /grooveherdr:watch"])
+
+    def test_leaves_a_running_loop_alone(self):
+        self.assertEqual(self.ensure(ticks_ago=30), ("running", []))
+
+    def test_never_types_into_a_busy_or_unready_session(self):
+        self.assertEqual(self.ensure(agent="working", ticks_ago=900)[1], [])
+        self.assertEqual(self.ensure(agent="idle", ready=False, ticks_ago=900)[1], [])
+        self.assertEqual(self.ensure(agent=None, ticks_ago=900), ("no agent in the grooveherdr chat pane", []))
+
+    def test_does_nothing_for_a_watch_never_used_or_turned_off(self):
+        self.assertEqual(self.ensure(), ("not in use", []))
+        self.assertEqual(self.ensure(ticks_ago=900, enabled=False), ("off", []))
+
+    def test_since_a_restart_a_check_from_before_doesnt_count(self):
+        """A check 30s ago looks alive, but if it was before the restart the loop may be gone."""
+        since = str(time.time() - 10)
+        result, prompts = self.ensure("idle", True, 30, True, "--since", since)
+        self.assertEqual(result, "started")
+
+
+class BoardFinished(unittest.TestCase):
+    """The board marks an agent that finished a turn since you last looked, even when herdr says idle (#53)."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import board
+        self.board = board
+
+    def test_marked_until_you_look(self):
+        seen = self.board.Seen(path=os.path.join(tempfile.mkdtemp(), "seen.json"))
+        report = watch_report([("w1:p1", "idle", 4), ("w1:p2", "idle", 4, "grooveherdr")])
+        model = self.board.build_model(report, seen.update(report))
+        self.assertEqual(model["needs_you"], [], "first sight is a baseline")
+        report = watch_report([("w1:p1", "idle", 6), ("w1:p2", "idle", 9, "grooveherdr")])
+        model = self.board.build_model(report, seen.update(report))
+        self.assertEqual([(a["pane_id"], a["state"]) for a in model["needs_you"]], [("w1:p1", "finished")],
+                         "a turn finished while idle; the grooveherdr itself is never marked")
+        self.assertIn("finished", self.board.render_text(model))
+        seen.look(model["needs_you"][0])
+        self.assertEqual(self.board.Seen(path=seen.path).seqs["w1:p1"], 6, "kept for the next board")
+        self.assertEqual(self.board.build_model(report, seen.update(report))["needs_you"], [])
+        report = watch_report([("w1:p1", "idle", 2)])
+        self.assertEqual(self.board.build_model(report, seen.update(report))["needs_you"], [],
+                         "after a herdr restart the number starts again: a new baseline")
 
 
 class Setup(unittest.TestCase):

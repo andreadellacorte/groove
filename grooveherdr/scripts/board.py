@@ -3,6 +3,10 @@
 
 Read-only: it never types into an agent except when you press `m` and write a message.
 
+An agent that finished a turn since you last looked at it (went to it or peeked) is marked `finished` and listed
+under NEEDS YOU, even when herdr shows it `idle`: herdr shows `done` only for panes that aren't focused. What you've
+seen is kept in <state dir>/board-seen.json, so the marks survive a restart of the board.
+
 Keys:  ↑↓ (or k j) select an agent    enter  go to it (herdr agent focus)    p  peek at its last lines
        m  send it a message           g      go to the grooveherdr chat       r  refresh now    q  quit
 
@@ -21,29 +25,78 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import groovespaces  # noqa: E402
 
-GLYPH = {"blocked": "?", "done": "✓", "working": "●", "idle": "○", "unknown": "·"}
+GLYPH = {"blocked": "?", "done": "✓", "finished": "✓", "working": "●", "idle": "○", "unknown": "·"}
 # herdr redraws panes and pins the 8 basic colours to standard xterm values (red becomes #cd0000), whatever the
 # terminal's theme. 256-colour indices pass through as they are, so the board uses ones close to Catppuccin.
-COLORS_256 = {"blocked": 211, "done": 151, "working": 223, "warn": 216, "idle": 245, "unknown": 245, "dim": 243}
+COLORS_256 = {"blocked": 211, "done": 151, "finished": 151, "working": 223, "warn": 216, "idle": 245, "unknown": 245,
+              "dim": 243}
 SELECTED_BG_256 = 237
-COLORS_8 = {"blocked": 1, "done": 2, "working": 3, "warn": 3, "idle": -1, "unknown": -1, "dim": -1}
-ORDER = {"blocked": 0, "done": 1, "working": 2, "idle": 3, "unknown": 4}
+COLORS_8 = {"blocked": 1, "done": 2, "finished": 2, "working": 3, "warn": 3, "idle": -1, "unknown": -1, "dim": -1}
+ORDER = {"blocked": 0, "done": 1, "finished": 1, "working": 2, "idle": 3, "unknown": 4}
 COORDINATOR = "grooveherdr"
 
 
 # ---------------------------------------------------------------- model
 
-def build_model(report):
+class Seen:
+    """The completion_seq of each agent when you last looked at it, saved in the state folder. An agent seen for
+    the first time, or whose number went down (herdr restarted), starts from its current number."""
+
+    def __init__(self, path=None, persist=True):
+        self.path = path or os.path.join(groovespaces.state_dir(), "board-seen.json")
+        self.persist = persist
+        try:
+            with open(self.path) as f:
+                self.seqs = json.load(f) if persist else {}
+        except Exception:
+            self.seqs = {}
+
+    def update(self, report):
+        changed = False
+        for a in all_agents(report):
+            pane, seq = a.get("pane_id"), int(a.get("completion_seq") or 0)
+            if pane and (pane not in self.seqs or seq < self.seqs[pane]):
+                self.seqs[pane], changed = seq, True
+        if changed:
+            self.save()
+        return self.seqs
+
+    def look(self, agent):
+        if agent.get("pane_id"):
+            self.seqs[agent["pane_id"]] = agent.get("seq", 0)
+            self.save()
+
+    def save(self):
+        if not self.persist:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(self.path, "w") as f:
+                json.dump(self.seqs, f)
+        except Exception:
+            pass
+
+
+def all_agents(report):
+    return [a for g in report.get("groovespaces", []) for a in g.get("agents_detail", [])] + report.get("other_agents", [])
+
+
+def build_model(report, seen=None):
     """What the board shows, independent of how it's drawn.
 
-    needs_you: blocked agents, then done ones, across every groovespace
+    needs_you: blocked agents, then done and finished ones (a turn finished since you last looked; `seen` maps
+               pane → completion_seq when you last looked), across every groovespace
     sections:  one per groovespace (plus "outside groovespaces"), each with its spaces and their agents
     order:     every agent once, in the order the selection moves through them
     """
     sections, order, needs = [], [], []
 
     def agent(a, gs):
-        return {"pane_id": a.get("pane_id"), "space": a.get("workspace") or "?", "state": a.get("state") or "unknown",
+        seq, state = int(a.get("completion_seq") or 0), a.get("state") or "unknown"
+        if (seen is not None and state == "idle" and a.get("name") != COORDINATOR
+                and seq > seen.get(a.get("pane_id"), seq)):
+            state = "finished"  # herdr says idle (its pane is focused), but it finished a turn you haven't seen
+        return {"pane_id": a.get("pane_id"), "space": a.get("workspace") or "?", "state": state, "seq": seq,
                 "title": (a.get("title") or a.get("agent") or "").strip(), "groovespace": gs}
 
     for g in report.get("groovespaces", []):
@@ -61,13 +114,14 @@ def build_model(report):
     for sec in sections:
         for sp in sec["spaces"]:
             for a in sp["agents"]:
-                if a["state"] in ("blocked", "done"):
+                if a["state"] in ("blocked", "done", "finished"):
                     needs.append(a)
     needs.sort(key=lambda a: ORDER.get(a["state"], 9))
     order = list(needs) + [a for sec in sections for sp in sec["spaces"] for a in sp["agents"] if a not in needs]
+    watch = {"running": "watch on", "stale": "watch off"}.get(groovespaces.watch_state(), "")
     return {"needs_you": needs, "sections": sections, "order": order,
             "counts": {"groovespaces": len(report.get("groovespaces", [])), "agents": len(order), "needs_you": len(needs)},
-            "notes": report.get("notes", [])}
+            "notes": report.get("notes", []), "watch": watch}
 
 
 def group(agents):
@@ -82,8 +136,8 @@ def group(agents):
 
 def render_text(model, width=100):
     c = model["counts"]
-    lines = ["grooveherdr board · {} groovespaces · {} agents · {} need you".format(
-        c["groovespaces"], c["agents"], c["needs_you"]), ""]
+    lines = ["grooveherdr board · {} groovespaces · {} agents · {} need you{}".format(
+        c["groovespaces"], c["agents"], c["needs_you"], " · " + model["watch"] if model.get("watch") else ""), ""]
     lines.append("NEEDS YOU" if model["needs_you"] else "NEEDS YOU  nothing")
     for a in model["needs_you"]:
         lines.append("  {} {:<8} {} · {} · {}".format(GLYPH[a["state"]], a["state"], a["groovespace"] or "–",
@@ -119,7 +173,7 @@ def peek(pane_id, lines=60):
 
 # ---------------------------------------------------------------- curses UI
 
-def run_ui(load, interval):
+def run_ui(load, interval, look=lambda agent: None):
     import curses
 
     def main(scr):
@@ -169,9 +223,14 @@ def run_ui(load, interval):
             elif order and key in (curses.KEY_ENTER, 10, 13):
                 code, out = herdr("agent", "focus", order[sel]["pane_id"])
                 message = "went to {}".format(order[sel]["title"] or order[sel]["pane_id"]) if code == 0 else out[:120]
+                if code == 0:
+                    look(order[sel])
+                    model, loaded = load(full=False), time.time()
             elif order and key == ord("p"):
                 show(scr, curses, "peek: {} · {}".format(order[sel]["space"], order[sel]["title"]),
                      peek(order[sel]["pane_id"]))
+                look(order[sel])
+                model, loaded = load(full=False), time.time()
             elif order and key == ord("m"):
                 text = ask(scr, curses, "message to {}: ".format(order[sel]["title"] or order[sel]["pane_id"]))
                 if text:
@@ -186,8 +245,9 @@ def draw(scr, curses, model, sel, colors, message):
     h, w = scr.getmaxyx()
     rows = []  # (text, attr, agent-or-None)
     c = model["counts"]
-    rows.append(("grooveherdr board · {} groovespaces · {} agents · {} need you · {}".format(
-        c["groovespaces"], c["agents"], c["needs_you"], time.strftime("%H:%M:%S")), curses.A_BOLD, None))
+    rows.append(("grooveherdr board · {} groovespaces · {} agents · {} need you · {}{}".format(
+        c["groovespaces"], c["agents"], c["needs_you"], time.strftime("%H:%M:%S"),
+        " · " + model["watch"] if model.get("watch") else ""), curses.A_BOLD, None))
     rows.append(("", 0, None))
     rows.append(("NEEDS YOU" + ("" if model["needs_you"] else "  nothing"), curses.A_BOLD, None))
     for a in model["needs_you"]:
@@ -272,18 +332,20 @@ def main():
     ap.add_argument("--json", action="store_true", help="with --once: print the model as JSON")
     a = ap.parse_args()
 
+    seen = Seen(persist=not a.report)  # a saved report (tests) never touches the real state folder
+
     def load(full=True):
         if a.report:
             report = json.loads(open(a.report).read())
         else:
             report = groovespaces.collect(history=full)
-        return build_model(report)
+        return build_model(report, seen.update(report))
 
     if a.once or not sys.stdout.isatty():
         model = load(full=True)
         print(json.dumps(model, indent=2) if a.json else render_text(model))
         return
-    run_ui(load, a.interval)
+    run_ui(load, a.interval, seen.look)
 
 
 if __name__ == "__main__":

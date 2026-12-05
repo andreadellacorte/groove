@@ -9,16 +9,18 @@ A groovespace is one repo with a .groove/index.md, together with its git worktre
 
 For each groovespace it reports the repo's groove-version, the groove plugin version installed for it and
 the newest one available, the task store and its task counts, today's daily log, uncommitted files, and
-the herdr spaces and agents (by state) whose panes run in it.
+the herdr spaces and agents (by state) whose panes run in it. Each agent carries herdr's `completion_seq`,
+which goes up every time it finishes a turn, even when its state reads `idle` before and after (a focused pane
+never shows `done`), so a watch can tell that a turn finished between two looks.
 
 Usage:
   groovespaces.py [--json | --line] [--no-live] [--no-history]
-                  [--panes FILE --workspaces FILE] [--session-file FILE] [--claude-dir DIR]
+                  [--panes FILE --workspaces FILE [--agents FILE]] [--session-file FILE] [--claude-dir DIR]
                   [--plugins-dir DIR] [--registry FILE] [--forget PATH]
 
 --line prints one short status line for herdr's tab bar (live panes and the registry only, so it's quick).
 Groovespaces under the system temp dirs (test repos) are skipped unless --include-temp.
---panes/--workspaces read saved `herdr pane list` / `herdr workspace list` output instead of asking herdr.
+--panes/--workspaces/--agents read saved `herdr pane list` / `workspace list` / `agent list` output instead of asking herdr.
 Python 3.9, standard library only. Exits 0; problems with one source are reported as notes, never fatal.
 """
 import argparse
@@ -99,19 +101,38 @@ def groovespace_of(path):
 
 # ---------------------------------------------------------------- sources
 
-def live_herdr(panes_file=None, workspaces_file=None):
-    """(panes, workspaces, note). Each pane: workspace_id, cwd, agent, agent_status."""
+def live_herdr(panes_file=None, workspaces_file=None, agents_file=None):
+    """(panes, workspaces, note). Each pane: workspace_id, cwd, agent, agent_status, and for agents the
+    `completion_seq` and `agent_name` from `herdr agent list` (pane list doesn't carry them)."""
     if panes_file:
         panes = herdr_list(load_json(read(panes_file)), "panes")
         workspaces = herdr_list(load_json(read(workspaces_file)), "workspaces") if workspaces_file else []
-        return panes, workspaces, None
+        agents = herdr_list(load_json(read(agents_file)), "agents") if agents_file else []
+        return with_agents(panes, agents), workspaces, None
     code, out = run(["herdr", "pane", "list"])
     if code != 0:
         return [], [], "herdr isn't reachable, so live panes aren't included"
     panes = herdr_list(load_json(out), "panes")
     code, out = run(["herdr", "workspace", "list"])
     workspaces = herdr_list(load_json(out), "workspaces") if code == 0 else []
-    return panes, workspaces, None
+    code, out = run(["herdr", "agent", "list"])
+    agents = herdr_list(load_json(out), "agents") if code == 0 else []
+    return with_agents(panes, agents), workspaces, None
+
+
+def with_agents(panes, agents):
+    """Add each agent's completion_seq (0 before its first finished turn: herdr leaves it out until then, and
+    resets it when the server restarts) and its herdr name to its pane."""
+    by_pane = {a.get("pane_id"): a for a in agents}
+    for p in panes:
+        a = by_pane.get(p.get("pane_id"))
+        if a is not None:
+            try:
+                p["completion_seq"] = int(a.get("completion_seq") or 0)
+            except (TypeError, ValueError):
+                p["completion_seq"] = 0
+            p["agent_name"] = a.get("name") or ""
+    return panes
 
 
 def session_file():
@@ -268,10 +289,15 @@ def status(root, plugins_dir, panes, labels):
         "spaces": spaces,
         "panes": len(mine),
         "agents": agents,
-        "agents_detail": [{"pane_id": p.get("pane_id"), "workspace": labels.get(p.get("workspace_id"), p.get("workspace_id")),
-                           "agent": p.get("agent"), "state": p.get("agent_status"), "title": p.get("terminal_title_stripped", "")}
-                          for p in mine if p.get("agent")],
+        "agents_detail": [agent_detail(p, labels) for p in mine if p.get("agent")],
     }
+
+
+def agent_detail(p, labels):
+    return {"pane_id": p.get("pane_id"), "workspace": labels.get(p.get("workspace_id"), p.get("workspace_id")),
+            "agent": p.get("agent"), "name": p.get("agent_name", ""), "state": p.get("agent_status"),
+            "completion_seq": p.get("completion_seq", 0), "title": p.get("terminal_title_stripped", ""),
+            "cwd": p.get("foreground_cwd") or p.get("cwd")}
 
 
 # ---------------------------------------------------------------- output
@@ -300,13 +326,48 @@ def text(report):
     return "\n".join(lines)
 
 
+def state_dir():
+    """grooveherdr's state folder: $HERDR_PLUGIN_STATE_DIR when herdr runs us, else <XDG state>/grooveherdr."""
+    return os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "grooveherdr")
+
+
 def default_registry():
-    return os.path.join(os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(
-        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "grooveherdr"), "groovespaces.json")
+    return os.path.join(state_dir(), "groovespaces.json")
+
+
+# The watch (watch.py) touches this file at the start of every check, so its age says whether the loop that runs
+# `/grooveherdr:watch` is still going. It holds the last few check times, one per line.
+WATCH_EVERY = 120        # seconds between checks: `/loop 2m /grooveherdr:watch`
+WATCH_STALE = 3 * WATCH_EVERY
+
+
+def watch_heartbeat_path():
+    return os.path.join(state_dir(), "watch-heartbeat")
+
+
+def watch_ticks():
+    """The watch's recent check times (unix seconds), oldest first; [] if it never ran."""
+    out = []
+    for l in read(watch_heartbeat_path()).split():
+        try:
+            out.append(float(l))
+        except ValueError:
+            pass
+    return out
+
+
+def watch_state(now=None):
+    """never (no watch has run here), running (a check within WATCH_STALE), or stale."""
+    import time
+    ticks = watch_ticks()
+    if not ticks:
+        return "never"
+    return "running" if (now or time.time()) - ticks[-1] < WATCH_STALE else "stale"
 
 
 def collect(live=True, history=True, panes_file=None, workspaces_file=None, session_path=None, claude_dir=None,
-            plugins_dir=None, registry=None, forget=(), include_temp=False):
+            plugins_dir=None, registry=None, forget=(), include_temp=False, agents_file=None):
     """The report: every groovespace with its status, plus herdr's agents outside any groovespace."""
     claude_dir = claude_dir or os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     plugins_dir = plugins_dir or os.path.join(claude_dir, "plugins")
@@ -314,7 +375,7 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
     notes = []
     panes, workspaces = [], []
     if panes_file or live:
-        panes, workspaces, note = live_herdr(panes_file, workspaces_file)
+        panes, workspaces, note = live_herdr(panes_file, workspaces_file, agents_file)
         if note:
             notes.append(note)
     labels = {w.get("workspace_id"): w.get("label") or w.get("workspace_id") for w in workspaces}
@@ -331,9 +392,7 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
         roots = {r for r in roots if not is_temp(r)}
     save_registry(registry, roots)
 
-    other = [{"pane_id": p.get("pane_id"), "workspace": labels.get(p.get("workspace_id"), p.get("workspace_id")),
-              "agent": p.get("agent"), "state": p.get("agent_status"), "title": p.get("terminal_title_stripped", ""),
-              "cwd": p.get("foreground_cwd") or p.get("cwd")}
+    other = [agent_detail(p, labels)
              for p in panes if p.get("agent") and groovespace_of(p.get("foreground_cwd") or p.get("cwd")) not in roots]
     return {
         "herdr": {"live": bool(panes), "spaces": len(workspaces), "agents": sum(1 for p in panes if p.get("agent")),
@@ -358,6 +417,8 @@ def line(report):
         parts.append("{} done".format(done))
     if behind:
         parts.append("{} behind".format(behind[0] if len(behind) == 1 else len(behind)))
+    if watch_state() == "stale":
+        parts.append("watch off")
     if len(parts) == 1:
         parts.append("all quiet")
     return " · ".join(parts)
@@ -371,6 +432,7 @@ def main():
     ap.add_argument("--no-history", action="store_true", help="skip herdr's saved session and Claude Code's history")
     ap.add_argument("--panes")
     ap.add_argument("--workspaces")
+    ap.add_argument("--agents")
     ap.add_argument("--session-file")
     ap.add_argument("--claude-dir")
     ap.add_argument("--plugins-dir")
@@ -380,7 +442,8 @@ def main():
     a = ap.parse_args()
     report = collect(live=not a.no_live, history=not (a.no_history or a.line), panes_file=a.panes,
                      workspaces_file=a.workspaces, session_path=a.session_file, claude_dir=a.claude_dir,
-                     plugins_dir=a.plugins_dir, registry=a.registry, forget=a.forget, include_temp=a.include_temp)
+                     plugins_dir=a.plugins_dir, registry=a.registry, forget=a.forget, include_temp=a.include_temp,
+                     agents_file=a.agents)
     if a.line:
         print(line(report))
     else:

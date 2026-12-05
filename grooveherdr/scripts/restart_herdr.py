@@ -9,11 +9,13 @@ again to attach to the restored session.
 
 herdr's restore re-runs agents but no other pane commands, so the grooveherdr board would come back as a bare
 shell. Once the server runs again, this starts the board again (`space.py board`, which leaves the chat alone),
-on the restarted session's socket. --no-board skips that.
+on the restarted session's socket. --no-board skips that. Then it gives the grooveherdr's watch loop a few minutes
+to check in (a `/loop` usually survives the resume) and starts it again only if it doesn't (`watch.py ensure-loop`).
+--no-watch skips that.
 
 It records the restart time in <state dir>/last-restart.json, for check_resume.py.
 
-Usage: restart_herdr.py [--delay SECONDS] [--no-board] [--dry-run]
+Usage: restart_herdr.py [--delay SECONDS] [--no-board] [--no-watch] [--dry-run]
 Python 3.9, standard library only.
 """
 import argparse
@@ -91,10 +93,23 @@ def restart_board(name, env, say, wait=60):
         say("board: couldn't run space.py board ({})".format(e))
 
 
+def restart_watch(name, env, say, since, wait=300):
+    """Start the watch loop again if no check comes in after the restart (watch.py decides; it does nothing for a
+    watch that was never used, or one that's turned off)."""
+    watch = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.py")
+    try:
+        p = subprocess.run([sys.executable, watch, "ensure-loop", "--since", str(since), "--wait", str(wait)],
+                           capture_output=True, text=True, env=board_env(name, env), timeout=wait + 60)
+        say("watch: " + ((p.stdout or "").strip() or (p.stderr or "").strip() or "no answer from watch.py"))
+    except Exception as e:
+        say("watch: couldn't run watch.py ensure-loop ({})".format(e))
+
+
 def main():
     ap = argparse.ArgumentParser(description="Restart the herdr server this pane runs in.")
     ap.add_argument("--delay", type=float, default=5.0)
     ap.add_argument("--no-board", action="store_true", help="don't start the grooveherdr board again afterwards")
+    ap.add_argument("--no-watch", action="store_true", help="don't check on the grooveherdr's watch loop afterwards")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     env = clean_env()
@@ -103,7 +118,8 @@ def main():
     log_path = os.path.join(state_dir(), "restart.log")
     plan = "stop {0} and start it again with `{1} server`{3}; log: {2}".format(
         "session " + name if name else "the default session", " ".join(prefix), log_path,
-        "" if a.no_board else ", then start the grooveherdr board again")
+        "".join(x for x, skip in ((", then start the grooveherdr board again", a.no_board),
+                                   (", then start the watch loop again if it stopped", a.no_watch)) if not skip))
     if a.dry_run:
         print("would " + plan)
         return
@@ -149,6 +165,8 @@ def main():
         os._exit(1)
     if not a.no_board:
         restart_board(name, env, say)
+    if not a.no_watch:
+        restart_watch(name, env, say, started)
     os._exit(0)
 
 

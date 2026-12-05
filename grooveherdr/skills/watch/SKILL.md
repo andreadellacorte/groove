@@ -1,0 +1,38 @@
+---
+name: watch
+description: "One check of grooveherdr's watch: what changed since the last check across every groovespace and the agents it follows (turns finished even while herdr shows idle, agents newly blocked, groovespaces newly behind, pull requests newly ready or failing, the board down), told to the user only when it matters. Meant to run under `/loop 2m /grooveherdr:watch` in the grooveherdr session; `config` sets what it follows."
+license: MIT
+allowed-tools: Bash(python3:*) Bash(herdr:*)
+metadata:
+  author: andreadellacorte
+---
+
+# watch
+
+Use $ARGUMENTS: empty for one check; `config <flags>` to change what it follows; `status` for the loop's state.
+
+## Outcome
+
+The user hears about what changed since the last check, once, and only what needs them or what they asked to follow. A check with nothing new costs one command and one line.
+
+## Steps
+
+1. **Check.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" check --notify`. It compares herdr's agents, the groovespaces and any followed pull requests with the last check, saves the new snapshot, and posts a herdr notification for an agent newly blocked, a groovespace newly behind, a pull request newly ready or failing, or the board down. It never reports this session's own turns.
+2. **Nothing new** (`no change`, or a `baseline` on the first run): reply with that one line and stop. No other commands.
+3. **For each change, one line**, most urgent first:
+   - `blocked`: where it is, and `herdr agent focus <pane>` to answer it. Never answer for the user. The script has notified them.
+   - `finished` by a followed agent: read its last lines (`herdr agent read <pane> --source recent-unwrapped --lines 40`). If it ends with a report, a question, or something the user asked to hear about, say what in one or two lines and notify them: `herdr notification show "grooveherdr" --body "<what> · <where>" --sound request`. If it's routine, one line.
+   - `finished` by another agent: one line, without reading its pane, unless it's work the user asked you to watch.
+   - `behind`: `/grooveherdr:upgrade <groovespace>`.
+   - `pr-ready`, `pr-failing`, `pr-new`, `pr-closed`: the pull request and what it means. Merging is the user's call.
+   - `board`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board` starts it again; run it.
+   - `gone`: one line.
+4. **A ⚠ line about more than one loop:** tell the user, and keep one. Your scheduled tasks are listed by CronList; delete the extra one with CronDelete.
+5. **`config`**: pass the flags to `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" config` and show the result. `--follow <folder>` watches agents outside any groovespace whose folder is under it; `--repo <owner/name>` watches that repository's pull requests (needs `gh`); `--off` stops `ensure-loop` and `/grooveherdr:status` from starting the loop. Folders and repositories stay in the user's own config folder.
+
+## Constraints
+
+- Read-only apart from notifications and `space.py board`: never answer, stop, merge, restart or close anything.
+- Notify only on what the script reports as new, so a lasting state notifies once.
+- Keep quiet checks quiet: one line, no extra commands.
+- Don't run bare `herdr`: it opens the TUI.

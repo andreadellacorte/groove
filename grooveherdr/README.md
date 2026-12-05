@@ -4,6 +4,7 @@ groove across [herdr](https://herdr.dev)'s terminal UI: one herdr, several **gro
 
 - **groovespace:** one repo with `.groove/`, with its git worktrees. herdr spaces stay what you use them for (areas of focus, for example). Which groovespace a pane belongs to comes from its folder.
 - **the grooveherdr space:** an always-on chat with the grooveherdr on the left, and a live **board** of every groovespace, herdr space and agent on the right. From the board you check in with any agent directly.
+- **the watch:** the grooveherdr checks every two minutes what changed (see [The watch](#the-watch)) and tells you what needs you.
 
 The plan and what comes next are in [groove#41](https://github.com/andreadellacorte/groove/issues/41).
 
@@ -31,27 +32,59 @@ The tab-bar entry and the board don't record that folder, which changes on every
 |---|---|
 | `prefix+alt+g` | open the grooveherdr space (created the first time; after that it's focused) |
 | `prefix+alt+b` | the board as a popup, from any space |
-| tab bar | `groove · 2 blocked · 1 done · oi behind`: what needs you, refreshed every minute |
+| tab bar | `groove · 2 blocked · 1 done · notes behind`: what needs you, refreshed every minute. `watch off` when the watch loop has stopped |
 | Agents panel | sorted by priority, so agents that need you come first |
 | `prefix+o` | jump to the source of the grooveherdr's last notification (herdr's default key) |
 
 On the board: `↑↓` select, `enter` go to the agent, `p` peek at its last lines, `m` send it a message, `g` go to the grooveherdr chat, `r` refresh, `q` quit. The board is read-only apart from `m`.
+
+An agent that finished a turn since you last went to it or peeked is marked `finished` under NEEDS YOU, even when herdr shows it `idle`. herdr shows `done` only for panes that aren't focused. The header says whether the watch is on.
 
 ## Commands (in the grooveherdr session)
 
 | command | what it does |
 |---|---|
 | `/grooveherdr:status` | every groovespace: groove version, tasks, today's log, its agents by state, and what needs you. `tell <agent> <message>` routes a message to any agent. Notifies you when it's blocked on you or a job you asked about finishes |
+| `/grooveherdr:watch` | one check of the watch: what changed since the last one. It runs by itself under `/loop 2m /grooveherdr:watch`; `config` sets what it follows |
 | `/grooveherdr:upgrade <groovespace>` | bring a groovespace to the newest installed groove, in order: preflight (clean tree, a dry run of the migration); wait until its agents are idle; ask you; update its plugin; run `/groove:admin-update` in a fresh pane; commit. Then offer the herdr restart that resumes its live sessions on the new version. `verify` checks afterwards |
+
+## The watch
+
+herdr shows each agent's current state, so an agent that goes idle → working → idle between two looks seems unchanged. herdr also shows `done` only for panes that aren't focused. The watch compares herdr's `completion_seq` instead, which goes up on every finished turn.
+
+Every two minutes the grooveherdr session runs `/grooveherdr:watch` (`scripts/watch.py check --notify`). It prints only what changed since the last check, and posts a herdr notification for what needs you:
+- **Agents:** a turn finished, an agent newly blocked, an agent gone. Every agent in a groovespace counts, plus the ones you follow outside them. The grooveherdr's own turns never count.
+- **Groovespaces:** one newly behind the installed groove.
+- **Pull requests:** in the repositories you follow, one newly ready, failing, opened or closed.
+- **The board:** the grooveherdr board, when it's down.
+
+A check with nothing new costs one command and a one-line reply.
+
+**Settings**, kept in grooveherdr's config folder:
+
+```bash
+python3 <plugin folder>/scripts/watch.py config --follow <folder>   # also watch agents outside groovespaces under this folder
+python3 <plugin folder>/scripts/watch.py config --repo owner/name   # and this repository's pull requests (needs gh)
+python3 <plugin folder>/scripts/watch.py config --off               # don't start the loop by itself
+```
+
+**Keeping the loop going.**
+- **New sessions:** `/grooveherdr:status` starts the loop in the grooveherdr session when it isn't running, so a new grooveherdr space has it from its first turn.
+- **Restarts and `/clear`:** a `/loop` survives both, since herdr's restore resumes the session with its scheduled tasks.
+- **When it stops anyway:** `restart_herdr.py` waits for the first check after a restart, and `space.py open` looks at the time of the last check. Either starts the loop again only when no check has come in, and only when the session is ready and idle. Neither ever types into a shell.
+- **More than one loop:** a check warns you.
+
+The tab bar and the board say `watch off` when no check has run for 6 minutes.
 
 ## Scripts
 
 They're also usable on their own, in Python 3.9 with the standard library:
 
+- `scripts/watch.py check | status | ensure-loop | config`: the watch (above). Its state is `watch.json` and `watch-heartbeat` in grooveherdr's state folder.
 - `scripts/groovespaces.py [--json | --line]` finds groovespaces in herdr's live panes, herdr's saved session, Claude Code's history and its registry (`~/.local/state/grooveherdr/groovespaces.json`). Repos under the system temp folders are skipped unless `--include-temp`; `--forget <path>` drops one.
 - `scripts/board.py [--once]`: the board. `--once` prints it as text.
-- `scripts/space.py open | board | config | layout` keeps the grooveherdr space. herdr's `layout.apply` builds it, and running it again never duplicates it. `board [--wait SECONDS]` only starts the board again if it isn't running: it never touches the chat or creates the space, so it's safe while herdr is still restoring.
+- `scripts/space.py open | board | config | layout` keeps the grooveherdr space. herdr's `layout.apply` builds it, and running it again never duplicates it. `open` also starts the watch loop again if it stopped. `board [--wait SECONDS]` only starts the board again if it isn't running: it never touches the chat or creates the space, so it's safe while herdr is still restoring.
 - `scripts/runner.py` writes `run` into grooveherdr's config folder: `run <script.py> [args]` runs a script from wherever herdr installed the plugin now.
 - `scripts/setup.py show | install | remove` writes the herdr settings above. They're checked with `herdr config check` before anything is written.
-- `scripts/restart_herdr.py [--no-board] [--dry-run]` restarts the herdr server it runs in, from inside it. It detaches, stops the server and starts it headless, and herdr's restore resumes the panes. herdr re-runs only agents, so it then starts the board again (`space.py board`, on the restarted session). Attached windows close; run `herdr` to attach again.
+- `scripts/restart_herdr.py [--no-board] [--no-watch] [--dry-run]` restarts the herdr server it runs in, from inside it. It detaches, stops the server and starts it headless, and herdr's restore resumes the panes. herdr re-runs only agents, so it then starts the board again (`space.py board`, on the restarted session), and the watch loop if no check comes in within 5 minutes. Attached windows close; run `herdr` to attach again.
 - `scripts/check_resume.py` runs after a restart and sorts each groovespace's Claude agents into `fresh` (groove's context arrived on resume), `no turn yet` (Claude Code writes a resumed session's hook entries with its next turn) or `stale`. Getting `fresh` needs groove 2.1.1 or later.
