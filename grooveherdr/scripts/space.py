@@ -24,20 +24,14 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import runner  # noqa: E402
+
 AGENT = "grooveherdr"
 
 
 def config_path():
-    d = os.environ.get("HERDR_PLUGIN_CONFIG_DIR")
-    if not d:
-        try:
-            d = subprocess.run(["herdr", "plugin", "config-dir", "grooveherdr"], capture_output=True, text=True,
-                               timeout=10).stdout.strip()
-        except Exception:
-            d = ""
-    d = d or os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
-                          "herdr", "plugins", "config", "grooveherdr")
-    return os.path.join(d, "space.json")
+    return os.path.join(runner.config_dir(), "space.json")
 
 
 def load_config():
@@ -93,12 +87,13 @@ def rpc(method, params):
     return json.loads(buf.decode() or "{}")
 
 
-def layout(home):
-    """chat (a shell the Claude session starts in) | board."""
+def layout(home, run=None):
+    """chat (a shell the Claude session starts in) | board, started through the runner (see runner.py), so the
+    pane's command outlives `herdr plugin update`."""
     return {"type": "split", "direction": "right", "ratio": 0.5,
             "first": {"type": "pane", "cwd": home, "label": "chat"},
             "second": {"type": "pane", "cwd": home, "label": "board",
-                       "command": [sys.executable, os.path.join(HERE, "board.py")]}}
+                       "command": [run or runner.runner_path(), "board.py"]}}
 
 
 def find_space(label):
@@ -141,8 +136,7 @@ def ensure_board(workspace_id):
         return "running"
     if pane_busy(pane["pane_id"]):
         return "the board pane is busy; left alone"
-    herdr("pane", "run", pane["pane_id"], "{} {}".format(shlex.quote(sys.executable),
-                                                          shlex.quote(os.path.join(HERE, "board.py"))))
+    herdr("pane", "run", pane["pane_id"], "{} board.py".format(shlex.quote(runner.ensure_runner())))
     return "restarted"
 
 
@@ -200,7 +194,7 @@ def cmd_open(a):
         res = data["result"]
         result.update(space=res["workspace"]["workspace_id"], created=True)
         applied = rpc("layout.apply", {"tab_id": res["tab"]["tab_id"], "tab_label": label, "focus": False,
-                                       "root": layout(home)})
+                                       "root": layout(home, runner.ensure_runner())})
         if "error" in applied:
             sys.exit("layout.apply failed: {}".format(applied["error"]))
         root = applied["result"]["layout"]["root"]

@@ -3,7 +3,8 @@
 between marker lines, and nothing outside it is touched:
 
   - keys: prefix+alt+g opens the grooveherdr space, prefix+alt+b the board popup
-  - the tab bar's right edge: a short status line (`groovespaces.py --line`), refreshed every minute
+  - the tab bar's right edge: a short status line (`groovespaces.py --line`), refreshed every minute, run through
+    the runner in grooveherdr's config folder (runner.py) so it keeps working after `herdr plugin update`
   - the Agents panel sorted by priority, so agents that need you come first (left out if config.toml
     already has a [ui] table, which can only be defined once)
 
@@ -22,6 +23,8 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import runner  # noqa: E402
 BEGIN = "# >>> grooveherdr (added by grooveherdr's setup.py; `setup.py remove` takes it out)"
 END = "# <<< grooveherdr"
 
@@ -31,8 +34,9 @@ def default_config():
         os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "herdr", "config.toml")
 
 
-def block(with_ui_table=True):
-    line_cmd = "{} {} --line".format(shlex.quote(sys.executable), shlex.quote(os.path.join(HERE, "groovespaces.py")))
+def block(with_ui_table=True, run=None):
+    # through the runner in grooveherdr's config folder, not the install path, which changes on plugin update
+    line_cmd = "{} groovespaces.py --line".format(shlex.quote(run or runner.runner_path()))
     parts = [BEGIN]
     if with_ui_table:
         parts += ["[ui]", 'agent_panel_sort = "priority"', ""]
@@ -104,7 +108,8 @@ def main():
     if a.cmd == "remove":
         new = base
     else:
-        new = (base.rstrip("\n") + "\n\n" if base.strip() else "") + block(with_ui_table=not has_ui_table(base))
+        run = runner.ensure_runner()
+        new = (base.rstrip("\n") + "\n\n" if base.strip() else "") + block(with_ui_table=not has_ui_table(base), run=run)
     ok, diag = check(new)
     if not ok:
         sys.exit("herdr config check rejected the result; nothing written:\n" + diag)
