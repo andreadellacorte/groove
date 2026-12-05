@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`herdr/`). Its ver
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-05
+
+### 🐞 Fixes
+
+- **The board comes back after a herdr restart** (#50). herdr's restore re-runs agents but no other pane commands, so the board pane came back as a bare shell, and only `space.py open` started it again.
+  - **New:** `space.py board [--wait SECONDS]` starts the board again if it isn't running, and does nothing else. It never starts the chat's Claude session or creates the space, so it's safe while herdr is still restoring. `open` could start a second Claude in a chat pane whose session hadn't resumed yet.
+  - **After a restart:** `restart_herdr.py` runs it once the server is back, on the restarted session's socket, so a named session's board isn't looked for in the default one. `--no-board` skips it.
+  - **Backstop:** `/grooveherdr:upgrade verify` runs it too, for restarts done by hand.
+
 ## [0.1.2] - 2026-12-05
 
 ### 🐞 Fixes

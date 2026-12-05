@@ -7,11 +7,15 @@
           `herdr workspace create`, then herdr's `layout.apply` replaces its first tab with chat + board,
           then `herdr agent start grooveherdr` in the chat pane. Never creates a second space and never
           touches any other space.
+  board   start the board in the space's board pane if it isn't running, and nothing else: no space is created
+          and the chat is left alone, so it's safe while herdr is still restoring after a restart (restart_herdr.py
+          runs it). --wait SECONDS retries until the board runs, for panes that aren't back yet.
   config  save settings: --home (the folder the chat runs in, ideally a groovespace so it has memory),
           --claude-args (passed to claude, e.g. "--model sonnet"), --label (default "grooveherdr")
   layout  print the layout.apply tree it would use (for checking)
 
-Usage: space.py open [--no-focus] [--home DIR] [--claude-args "..."] | config [--home DIR] [--claude-args "..."] [--label NAME] | layout
+Usage: space.py open [--no-focus] [--home DIR] [--claude-args "..."] | board [--wait SECONDS]
+       | config [--home DIR] [--claude-args "..."] [--label NAME] | layout
 Settings live in <herdr plugin config dir>/space.json. Python 3.9, standard library only.
 """
 import argparse
@@ -140,6 +144,22 @@ def ensure_board(workspace_id):
     return "restarted"
 
 
+def cmd_board(a):
+    """Only the board: never creates the space or starts the chat's Claude session. Right after a restart,
+    herdr may still be restoring: the space or its board pane may not be back yet, and the chat pane may sit
+    at a shell prompt before its session resumes. `open` would start a second Claude there; this doesn't."""
+    label = load_config().get("label", "grooveherdr")
+    deadline = time.time() + max(0.0, a.wait)
+    while True:
+        ws = find_space(label)
+        result = {"space": ws["workspace_id"] if ws else None,
+                  "board": ensure_board(ws["workspace_id"]) if ws else "no {} space".format(label)}
+        if result["board"] in ("running", "restarted") or time.time() >= deadline:
+            break
+        time.sleep(1.0)
+    print(json.dumps(result))
+
+
 def seed(no_seed):
     """Give a new grooveherdr session its first turn: a status, which also gives it a transcript, so herdr's
     restore can resume it later (Claude Code writes a session's transcript with its first message)."""
@@ -216,6 +236,8 @@ def main():
     o.add_argument("--no-seed", action="store_true", help="don't send /grooveherdr:status to a newly started session")
     o.add_argument("--home")
     o.add_argument("--claude-args", help="for this run only; `config --claude-args` saves them")
+    b = sub.add_parser("board")
+    b.add_argument("--wait", type=float, default=0.0, help="retry for up to this many seconds until the board runs")
     c = sub.add_parser("config")
     c.add_argument("--home")
     c.add_argument("--claude-args")
@@ -225,6 +247,8 @@ def main():
     a = ap.parse_args()
     if a.cmd == "open":
         cmd_open(a)
+    elif a.cmd == "board":
+        cmd_board(a)
     elif a.cmd == "config":
         cfg = load_config()
         for k in ("home", "claude_args", "label"):

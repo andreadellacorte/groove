@@ -219,7 +219,11 @@ class RestartHerdr(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("session work", p.stdout)
         self.assertIn("herdr --session work server", p.stdout)
+        self.assertIn("then start the grooveherdr board again", p.stdout, "herdr's restore doesn't re-run the board (#50)")
         self.assertFalse((t / "state" / "grooveherdr" / "last-restart.json").exists())
+        p = subprocess.run([sys.executable, str(SCRIPTS / "restart_herdr.py"), "--dry-run", "--no-board"],
+                           capture_output=True, text=True, env=env)
+        self.assertNotIn("board", p.stdout.split("; log:")[0])
 
 
 def report_with(states):
@@ -273,6 +277,81 @@ class Space(unittest.TestCase):
         self.assertEqual(root["second"]["label"], "board")
         self.assertEqual(root["second"]["command"], [os.path.join(cfg, "run"), "board.py"],
                          "the board runs through the runner, not the plugin's install path")
+
+
+FAKE_HERDR = """#!{python}
+# A stand-in for herdr for space.py board: a grooveherdr space (w1) with chat and board panes. state.json says
+# whether the space and the board pane exist yet (board_after: the board pane appears on that `pane list` call)
+# and whether board.py runs. Every call is logged to calls.log.
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+state_path = os.path.join(here, "state.json")
+st = json.load(open(state_path))
+args = sys.argv[1:]
+with open(os.path.join(here, "calls.log"), "a") as f:
+    f.write(" ".join(args) + "\\n")
+def out(result):
+    print(json.dumps({{"result": result}}))
+if args[:2] == ["workspace", "list"]:
+    out({{"workspaces": [{{"workspace_id": "w1", "label": "grooveherdr"}}] if st["space"] else []}})
+elif args[:2] == ["pane", "list"]:
+    st["pane_lists"] = st.get("pane_lists", 0) + 1
+    panes = [{{"pane_id": "w1:p1", "label": "chat"}}]
+    if st["pane_lists"] >= st.get("board_after", 1):
+        panes.append({{"pane_id": "w1:p2", "label": "board"}})
+    out({{"panes": panes}})
+elif args[:2] == ["pane", "process-info"]:
+    argv = ["python3", "/x/scripts/board.py"] if st["running"] else ["zsh"]
+    out({{"process_info": {{"foreground_processes": [{{"argv": argv}}]}}}})
+elif args[:2] == ["pane", "run"]:
+    st["running"] = True
+    out({{"type": "ok"}})
+else:
+    out({{"type": "ok"}})
+json.dump(st, open(state_path, "w"))
+"""
+
+
+class SpaceBoard(unittest.TestCase):
+    """space.py board starts only the board: never the chat's Claude session, never a space (#50)."""
+
+    def board(self, state, *args):
+        t = Path(tempfile.mkdtemp())
+        (t / "bin").mkdir()
+        stub = t / "bin" / "herdr"
+        stub.write_text(FAKE_HERDR.format(python=sys.executable))
+        stub.chmod(0o755)
+        (t / "bin" / "state.json").write_text(json.dumps(state))
+        env = dict(os.environ, PATH="{}:{}".format(stub.parent, os.environ["PATH"]),
+                   HERDR_PLUGIN_CONFIG_DIR=str(t / "cfg"))
+        p = subprocess.run([sys.executable, str(SCRIPTS / "space.py"), "board"] + list(args), capture_output=True,
+                           text=True, env=env, timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        calls = (t / "bin" / "calls.log").read_text().splitlines()
+        for c in calls:
+            self.assertFalse(c.startswith(("agent", "workspace create")), "board touched more than the board: " + c)
+        return json.loads(p.stdout), calls
+
+    def test_restarts_a_board_that_isnt_running(self):
+        result, calls = self.board({"space": True, "running": False})
+        self.assertEqual(result, {"space": "w1", "board": "restarted"})
+        self.assertTrue(any(c.startswith("pane run w1:p2") and c.endswith("board.py") for c in calls), calls)
+
+    def test_leaves_a_running_board_alone(self):
+        result, calls = self.board({"space": True, "running": True})
+        self.assertEqual(result["board"], "running")
+        self.assertFalse(any(c.startswith("pane run") for c in calls))
+
+    def test_no_space_creates_nothing(self):
+        result, _ = self.board({"space": False, "running": False})
+        self.assertEqual(result, {"space": None, "board": "no grooveherdr space"})
+
+    def test_waits_for_the_board_pane_to_come_back(self):
+        """Right after a restart herdr may not have restored the board pane yet."""
+        result, _ = self.board({"space": True, "running": False, "board_after": 3}, "--wait", "10")
+        self.assertEqual(result["board"], "restarted")
+        result, _ = self.board({"space": True, "running": False, "board_after": 99})
+        self.assertEqual(result["board"], "no board pane", "without --wait it answers at once")
 
 
 class Setup(unittest.TestCase):

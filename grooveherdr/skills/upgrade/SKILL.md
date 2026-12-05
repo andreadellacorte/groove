@@ -42,12 +42,13 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
    - Then close the pane you opened in step 6, and only that one: `herdr pane close <pane id>`.
 8. **Offer the restart.** Live sessions in the groovespace still run the old groove. A herdr restart resumes them on the new one; herdr restores every space, tab and pane.
    - Ask with AskUserQuestion. Options:
-     - **"I'll restart herdr myself":** they quit herdr, run `herdr server stop`, then `herdr`.
-     - **"Restart it for me now":** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/restart_herdr.py"`. This session stops with the server and comes back resumed. Attached herdr windows close; the user runs `herdr` to attach again.
+     - **"I'll restart herdr myself":** they quit herdr, run `herdr server stop`, then `herdr`. herdr's restore doesn't re-run the grooveherdr board, so `verify` starts it again.
+     - **"Restart it for me now":** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/restart_herdr.py"`. This session stops with the server and comes back resumed, and the script starts the grooveherdr board again. Attached herdr windows close; the user runs `herdr` to attach again.
      - **"Later".**
    - Before restarting, write today's daily-log entry for the upgrade (the version change, the commit) in the groovespace this session runs in, with "after the restart: `/grooveherdr:upgrade verify`" as its open item.
 9. **`verify`**, after the restart:
    - `herdr status`: the server is the version expected;
+   - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board`: the grooveherdr board is `running`, or it was down and is now `restarted`. Say which. It never touches the chat or creates the space. `no board pane` or `busy` means the space needs a look; suggest `space.py open`;
    - groovespaces.py: `needs_upgrade` is empty for the groovespace;
    - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_resume.py"`: its Claude agents are `fresh` (groove's new context arrived on resume), `no turn yet`, or `stale`. A resumed session writes its hook entries only with its next turn, so `no turn yet` is normal. `stale` means it worked since the restart without the new context; list those and suggest `/clear` in each.
 
