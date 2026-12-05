@@ -6,6 +6,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-05
+
 groove 2.1 cuts the skills from 44 to 30 and moves the deterministic parts of four of them into tested scripts.
 
 **Upgrading:** from 2.0, nothing to migrate: `/groove:admin-update` just moves `groove-version` forward. From 1.x, see 2.0.0 below; `/groove:admin-update` runs its migration and ends at 2.1.0.
