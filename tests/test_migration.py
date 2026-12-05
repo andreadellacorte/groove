@@ -5,15 +5,14 @@ import re
 import subprocess
 import unittest
 
-from helpers import INDEX, MIGRATIONS, make_repo
+from helpers import INDEX, MIGRATIONS, index_1x, make_repo
 
 SCRIPT = MIGRATIONS / "scripts" / "to-1.0.0.py"
 USER_HOOK = {"type": "command", "command": "bash my-own-hook.sh"}
 
 
 def legacy_repo():
-    repo = make_repo(INDEX.replace("groove-version: 1.0.0", "groove-version: 0.23.1")
-                     .replace("storage: none", "backend: beans"), commit=False)
+    repo = make_repo(index_1x("beans", "0.23.1").replace("storage:", "backend:"), commit=False)
     agents, claude = repo / ".agents" / "skills", repo / ".claude" / "skills"
     agents.mkdir(parents=True)
     claude.mkdir(parents=True)
@@ -134,8 +133,7 @@ class ProjectSettings(unittest.TestCase):
 # ---- 1.x → 2.0: beans to Backlog.md ------------------------------------------------------------
 
 SCRIPT_2 = MIGRATIONS / "scripts" / "to-2.0.0.py"
-INDEX_1 = INDEX.replace("storage: none", "storage: beans").replace(
-    "git:", "graph:\n  path: graph/\ngit:")
+INDEX_1 = index_1x("beans").replace("git:", "graph:\n  path: graph/\ngit:")
 
 
 def bean(repo, name, fm, body="", folder=".groove/tasks"):
@@ -246,7 +244,9 @@ class BeansToBacklog(unittest.TestCase):
 
     def test_config_and_cleanup(self):
         index = (self.repo / ".groove" / "index.md").read_text()
-        self.assertIn("storage: backlog", index)
+        self.assertNotIn("storage:", index)
+        self.assertIn("tasks:\n  list_limit: 15\n", index, "other task keys stay")
+        self.assertTrue((self.repo / ".groove" / "tasks" / "archive" / "tasks").is_dir())
         config = (self.repo / "backlog.config.yml").read_text()
         self.assertIn('backlog_directory: ".groove/tasks"', config)
         self.assertIn('task_prefix: "GRV"', config)
@@ -287,27 +287,32 @@ class BeansToBacklogEdges(unittest.TestCase):
         self.assertEqual((repo / "graph" / "ops.md").read_text(), "tasks: [{}-b2c3]\n".format(prefix))
         self.assertEqual(migrate_2(repo).strip(), "✓ nothing to migrate")
 
-    def test_linear_and_github_stop_with_a_note(self):
-        for storage in ("linear", "github"):
+    def test_every_other_store_gets_an_empty_backlog(self):
+        for storage, note in [("linear", "Nothing was imported from linear"), ("github", "Nothing was imported from github"),
+                              ("none", "tasks were off in this repo"), ("backlog", None)]:
             with self.subTest(storage=storage):
-                repo = make_repo(INDEX.replace("storage: none", "storage: " + storage))
+                repo = make_repo(index_1x(storage))
                 report = migrate_2(repo)
-                self.assertIn("⚠ groove 2.0 keeps tasks only in Backlog.md", report)
-                self.assertIn("storage: none", (repo / ".groove" / "index.md").read_text())
-                self.assertFalse((repo / "backlog.config.yml").exists())
+                if note:
+                    self.assertIn("⚠ ", report)
+                    self.assertIn(note, report)
+                self.assertNotIn("storage:", (repo / ".groove" / "index.md").read_text())
+                self.assertIn('backlog_directory: ".groove/tasks"', (repo / "backlog.config.yml").read_text())
+                self.assertTrue((repo / ".groove" / "tasks" / "tasks").is_dir())
+                self.assertEqual(migrate_2(repo).strip(), "✓ nothing to migrate")
 
     def test_handoffs_follow_the_task_git_strategy(self):
-        repo = make_repo(INDEX.replace("storage: none", "storage: backlog"))
+        repo = make_repo()
+        (repo / "backlog.config.yml").write_text("x: 1\n")
         (repo / ".groove" / ".gitignore").write_text("memory/\ntasks/\n.cache/*\n")
         self.assertIn("handoffs/", migrate_2(repo))
         self.assertEqual((repo / ".groove" / ".gitignore").read_text(), "memory/\ntasks/\nhandoffs/\n.cache/*\n")
         self.assertEqual(migrate_2(repo).strip(), "✓ nothing to migrate")
 
-    def test_none_and_backlog_need_nothing(self):
-        for storage in ("none", "backlog"):
-            with self.subTest(storage=storage):
-                repo = make_repo(INDEX.replace("storage: none", "storage: " + storage))
-                self.assertEqual(migrate_2(repo).strip(), "✓ nothing to migrate")
+    def test_a_2_0_repo_needs_nothing(self):
+        repo = make_repo()
+        (repo / "backlog.config.yml").write_text("x: 1\n")
+        self.assertEqual(migrate_2(repo).strip(), "✓ nothing to migrate")
 
 
 if __name__ == "__main__":

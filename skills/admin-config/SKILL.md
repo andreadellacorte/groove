@@ -30,7 +30,6 @@ Otherwise, walk the user through each config key in order. For each key: show th
 
 | Key | Default | Options | Question to ask |
 |---|---|---|---|
-| `tasks.storage` | `backlog` | `backlog \| none` | "Track tasks? backlog keeps them as Backlog.md markdown files in .groove/tasks/; none turns the task skills off." |
 | `tasks.list_limit` | `15` | positive integer | "Max tasks shown by task-list? (default: 15)" |
 | `tasks.analyse_limit` | `30` | positive integer | "Max tasks shown by task-analyse? (default: 30)" |
 | `memory.review_days` | `5` | positive integer | "How many recent business days to review at daily start? (default: 5)" |
@@ -56,7 +55,7 @@ After all keys are confirmed:
 - If `.groove/index.md` already exists, pre-fill each question with the current value
 - Always write `groovebook:` (default `andreadellacorte/groovebook`; blank = disabled). Memory path (`.groove/memory/`) and specs path (`.groove/memory/specs/`) are hardcoded — do not prompt for them.
 - If `--defaults` is passed, apply all defaults without any prompting — used by `admin-install` for zero-friction first-time setup
-- If other arguments are provided (e.g. `tasks=none git.memory=hybrid`), apply them without prompting and use defaults for any unspecified keys
+- If other arguments are provided (e.g. `git.memory=hybrid worklog.gate=on`), apply them without prompting and use defaults for any unspecified keys
 - Always write `groove-version:` matching the installed plugin's `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`
 - Write `worklog.gate` only when it isn't `off`, as a `worklog:` section with `gate: <value>`.
 - Write the `herdr:` section (`enabled`, `max_active`, `worktree_root`) only when herdr is on.

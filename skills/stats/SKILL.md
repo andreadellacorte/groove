@@ -30,7 +30,7 @@ A read-only dashboard is printed to the conversation quantifying compound-loop h
 
 - Compound funnel shown: lessons captured (total + in period), graduated (total + in period), graduation rate
 - Adherence shown: daily-log coverage over the last `memory.review_days` business days, current streak, weekly/monthly rollup freshness, ratings count + average
-- Velocity shown: task open/closed counts (if `tasks.storage: backlog`) and commit count in the period
+- Velocity shown: task open/closed counts and commit count in the period
 - Output goes to the conversation only; nothing is written
 - Absent data sources are skipped with sensible "n/a"/"NA" placeholders rather than errors
 
@@ -40,7 +40,7 @@ A read-only dashboard is printed to the conversation quantifying compound-loop h
 
 1. Memory path is always `.groove/memory/`. If `.groove/` is absent, stop with an install hint.
 
-2. Read `.groove/index.md` frontmatter: `tasks.storage` and `memory.review_days` (default 5).
+2. Read `memory.review_days` (default 5) from the `.groove/index.md` frontmatter.
 
 3. Determine date range from $ARGUMENTS: `week` = last 7 days, `month` = last 30 days, `all` = everything. Call the start `<since>`.
 
@@ -57,9 +57,7 @@ A read-only dashboard is printed to the conversation quantifying compound-loop h
 
 6. **Velocity**:
    - Commits: `git log --oneline --since=<since>` count.
-   - Tasks, by `tasks.storage`:
-     - `backlog`: read the frontmatter of `.groove/tasks/tasks/*.md` and `.groove/tasks/archive/tasks/*.md`. Open = not `Done` (board only); closed = `Done` (board and archive); open mistakes/promises = non-Done tasks whose `parent_task_id` is the epic titled "Mistakes"/"Promises".
-     - `none`: omit task counts (show commits only).
+   - Tasks: read the frontmatter of `.groove/tasks/tasks/*.md` and `.groove/tasks/archive/tasks/*.md`. Open = not `Done` (board only); closed = `Done` (board and archive); open mistakes/promises = non-Done tasks whose `parent_task_id` is the epic titled "Mistakes"/"Promises".
 
 7. Print the dashboard in the **Output format** below.
 

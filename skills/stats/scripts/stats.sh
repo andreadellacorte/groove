@@ -31,7 +31,6 @@ extract() { # <key> <default>  — reads a frontmatter key from .groove/index.md
   [ -f "$INDEX" ] && val=$(sed -n '/^---$/,/^---$/p' "$INDEX" | grep "$key:" | head -1 | sed "s/.*${key}:[[:space:]]*//" | tr -d '[:space:]')
   echo "${val:-$default}"
 }
-backend=$(extract "storage" "none")
 review_days=$(extract "review_days" "5")
 [[ "$review_days" =~ ^[0-9]+$ ]] || review_days=5
 
@@ -46,9 +45,8 @@ if command -v git >/dev/null && git rev-parse --git-dir >/dev/null 2>&1; then
 fi
 
 tasks_open="NA"; tasks_closed="NA"; mistakes_open="NA"; promises_open="NA"
-if [ "$backend" = "backlog" ]; then
-  # Read the Backlog.md task files directly: no CLI needed.
-  read -r tasks_open tasks_closed mistakes_open promises_open < <(python3 - <<'PY'
+# Read the Backlog.md task files directly: no CLI needed.
+read -r tasks_open tasks_closed mistakes_open promises_open < <(python3 - <<'PY'
 import glob, os, re
 def fm(path):
     try:
@@ -75,11 +73,10 @@ for title in ("Mistakes", "Promises"):
     counts.append(str(sum(1 for t in live if t.get("parent_task_id", "").lower() in epic and not done(t))) if epic else "NA")
 print(open_, closed, *counts)
 PY
-  )
-fi
+)
 
 # ---- compute + render (local metrics in python) -----------------------------
-GROOVE="$GROOVE" PERIOD="$period" SINCE="$since" REVIEW_DAYS="$review_days" BACKEND="$backend" \
+GROOVE="$GROOVE" PERIOD="$period" SINCE="$since" REVIEW_DAYS="$review_days" \
 TASKS_OPEN="$tasks_open" TASKS_CLOSED="$tasks_closed" GIT_COMMITS="$git_commits" \
 MISTAKES_OPEN="$mistakes_open" PROMISES_OPEN="$promises_open" \
 python3 - <<'PY'
@@ -89,7 +86,6 @@ g          = os.environ["GROOVE"]
 period     = os.environ["PERIOD"]
 since      = datetime.date.fromisoformat(os.environ["SINCE"])
 review     = int(os.environ["REVIEW_DAYS"])
-backend    = os.environ["BACKEND"]
 today      = datetime.date.today()
 mem        = os.path.join(g, "memory")
 learned    = os.path.join(mem, "learned")
@@ -181,11 +177,8 @@ print(f"Daily logs: {covered}/{review} business days   Streak: {streak} days")
 print(f"Rollups: weekly {fresh(weekly_fresh)}, monthly {fresh(monthly_fresh)}")
 print(f"Ratings: {len(ratings)} in period | avg {avg}/5" + (f"  {spark}" if spark else "") + "\n")
 print("### 🚀 Velocity")
-if backend in ("none", ""):
-    print(f"Commits: {na(os.environ['GIT_COMMITS'])} in period")
-else:
-    print(f"Tasks: {na(os.environ['TASKS_OPEN'])} open / {na(os.environ['TASKS_CLOSED'])} closed   "
-          f"Commits: {na(os.environ['GIT_COMMITS'])} in period")
-    print(f"Open: {na(os.environ['MISTAKES_OPEN'])} mistakes, {na(os.environ['PROMISES_OPEN'])} promises")
+print(f"Tasks: {na(os.environ['TASKS_OPEN'])} open / {na(os.environ['TASKS_CLOSED'])} closed   "
+      f"Commits: {na(os.environ['GIT_COMMITS'])} in period")
+print(f"Open: {na(os.environ['MISTAKES_OPEN'])} mistakes, {na(os.environ['PROMISES_OPEN'])} promises")
 print("\n_For qualitative patterns and learnings, run `/groove:memory-retrospective`._")
 PY

@@ -116,11 +116,8 @@ def status_lines(cfg):
             m.group(1) if m else "a previous session")
 
     def tasks():
-        storage = section_key(cfg, "tasks", "storage") or "none"
-        if storage == "none":
-            return ""
-        if storage != "backlog":
-            return "Tasks: {} isn't supported since groove 2.0. Run `/groove:admin-update` to move to Backlog.md.".format(storage)
+        if not os.path.exists(os.path.join(ROOT, "backlog.config.yml")):
+            return "Tasks: not set up yet (`/groove:task-install`)."
         # Read Backlog.md's task files directly: fast, and no CLI needed.
         folder = os.path.join(ROOT, ".groove", "tasks", "tasks")
         counts = {}

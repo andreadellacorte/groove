@@ -43,7 +43,7 @@ The repo is ready for groove: `.groove/index.md` exists, the task store and memo
 7. Report:
    ```
    ✓ config: .groove/index.md
-   ✓ tasks (<backlog | none>)
+   ✓ task store (backlog.config.yml, .groove/tasks/)
    ✓ memory folders
    ✓ project settings: groove plugin on for this repo
    ```

@@ -12,10 +12,10 @@ groove 2.0 keeps tasks in [Backlog.md](https://github.com/MrLesk/Backlog.md) and
 
 ### ⚠️ Breaking Changes
 
-- **Backlog.md is the only task store.** `tasks.storage` is `backlog | none` (default `backlog`). `beans`, `linear` and `github` are removed: groove tracks your own work, and an external issue is at most a `link:` on a task, never synced. beans had stalled, and Backlog.md has the same model (markdown files in the repo) plus acceptance criteria, dependencies, a terminal and web board, and versioned JSON output.
+- **Tasks are always on, and Backlog.md is the only task store.** The `tasks.storage` key is gone, and with it `/groove:task-config`: `beans`, `linear` and `github` are removed, and so is turning tasks off (`none`). The task skills, the promises and mistakes memory, and the work-stage tasks can now rely on a task store being there. On Linear and GitHub: groove tracks your own work, and an external issue is at most a `link:` on a task, never synced. beans had stalled, and Backlog.md has the same model (markdown files in the repo) plus acceptance criteria, dependencies, a terminal and web board, and versioned JSON output.
 - **Tasks keep living in `.groove/tasks/`,** in Backlog.md's layout (`tasks/`, `archive/tasks/`), with `backlog.config.yml` at the repo root in place of `.beans.yml`. Backlog.md reads a custom folder only from a root config file.
 - **New statuses:** `To Do`, `In Progress`, `Done`. Scrapped work is `Done` with the label `scrapped`. Done needs a Final Summary (Backlog.md's section) instead of a "Summary of Changes" in the body; progress notes go in Implementation Notes.
-- **Migration `1.0.0 → 2.0.0`** (`migrations/scripts/to-2.0.0.py`, dry run unless `--apply`) converts every bean, keeping its ID, status, priority, type, tags, parent (the Groove Memory → Promises / Mistakes tree included), blocking (as dependencies), order and dates. The body's Acceptance Criteria, Progress and Summary of Changes / Reasons for Scrapping sections move into Backlog.md's sections. Archived beans go to the archive. When the beans prefix isn't letters plus a dash, IDs get a prefix, the map is written to `.groove/memory/migrations/beans-to-backlog.md`, and memory and graph files are rewritten. `.beans.yml` and the bean files are removed only after every task was written. With `linear` or `github`, nothing is imported: storage becomes `none` and the migration explains a manual import.
+- **Migration `1.0.0 → 2.0.0`** (`migrations/scripts/to-2.0.0.py`, dry run unless `--apply`) converts every bean, keeping its ID, status, priority, type, tags, parent (the Groove Memory → Promises / Mistakes tree included), blocking (as dependencies), order and dates. The body's Acceptance Criteria, Progress and Summary of Changes / Reasons for Scrapping sections move into Backlog.md's sections. Archived beans go to the archive. When the beans prefix isn't letters plus a dash, IDs get a prefix, the map is written to `.groove/memory/migrations/beans-to-backlog.md`, and memory and graph files are rewritten. `.beans.yml` and the bean files are removed only after every task was written. It removes the `tasks.storage` key and sets up `backlog.config.yml` and the task folders in every repo. A repo on `linear`, `github` or `none` gets an empty store; nothing is imported from Linear or GitHub, and the migration explains a manual import.
 
 ### ✨ New
 
@@ -31,7 +31,7 @@ groove 2.0 keeps tasks in [Backlog.md](https://github.com/MrLesk/Backlog.md) and
 
 ### 🔧 Changes
 
-- The session-start hook and `/groove:stats` count tasks from the files, with no CLI call.
+- The session-start hook and `/groove:stats` count tasks from the files, with no CLI call. The hook says when the task store isn't set up yet.
 - `/groove:task-archive` archives Done tasks one by one with `backlog task archive`, keeping the Groove Memory containers.
 - `.groove/handoffs/` follows `git.tasks`. The migration adds it to `.groove/.gitignore` next to `tasks/`.
 - `allowed-tools`: `Bash(beans:*)`, `Bash(linear:*)` and `Bash(gh:*)` (outside groovebook) are gone; task skills allow `Bash(backlog:*)`, session skills `Bash(herdr:*)`.

@@ -23,7 +23,7 @@ The workflow mistake is logged, its root cause is fixed in the relevant memory o
 
 ## Task store
 
-Read `tasks.storage` from `.groove/index.md`. Incidents are tasks in Backlog.md. If `tasks.storage: none`, tell the user to run `/groove:task-config backlog` and `/groove:task-install` first.
+Incidents are tasks in Backlog.md. If `backlog.config.yml` is missing at the git root, run `/groove:task-install` first.
 
 Incidents are stored as bugs under a shared "Groove Memory" milestone → "Mistakes" epic.
 
@@ -56,8 +56,7 @@ Before any operation, resolve or create the parent epic (titles must match exact
 
 ## Constraints
 
-- Read `tasks.storage` from `.groove/index.md`; memory path is always `.groove/memory/`
-- Requires `tasks.storage: backlog` — if `none`, prompt the user to set it up
+- Memory path is always `.groove/memory/`
 - Without the `backlog` CLI, read and write the task files (`${CLAUDE_PLUGIN_ROOT}/skills/task-create/format.md`)
 - Never auto-create incidents without user confirmation
 - Root cause is required before resolving — do not skip the audit step

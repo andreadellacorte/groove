@@ -25,7 +25,7 @@ Deferred items from a session are captured before they are forgotten, or existin
 
 ## Task store
 
-Read `tasks.storage` from `.groove/index.md`. Promises are tasks in Backlog.md. If `tasks.storage: none`, tell the user to run `/groove:task-config backlog` and `/groove:task-install` first.
+Promises are tasks in Backlog.md. If `backlog.config.yml` is missing at the git root, run `/groove:task-install` first.
 
 Promises are stored as tasks under a shared "Groove Memory" milestone → "Promises" epic hierarchy. This keeps them organised and out of the main work task list.
 
@@ -62,8 +62,6 @@ Use the Promises epic ID as `<parent-id>` for all promise tasks.
 
 ## Constraints
 
-- Read `tasks.storage` from `.groove/index.md` at the start of every invocation
-- Requires `tasks.storage: backlog` — if `none`, prompt the user to set it up
 - Never auto-capture promises without user confirmation — always explicit
 - Milestone/epic parent hierarchy is idempotent — always check before creating; never create duplicates
 - `To Do` is open, `Done` is resolved; `--priority deferred` signals not active work

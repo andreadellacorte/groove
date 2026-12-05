@@ -22,20 +22,19 @@ The user knows whether the task store is configured, readable and healthy. Each 
 ## Checks (run in order)
 
 1. `.groove/index.md` exists at the git root
-2. `tasks.storage` is `backlog` or `none`. Any other value, or the old `tasks.backend` key: ✗ the repo is behind.
-3. If `tasks.storage: none`: report one green line and stop.
-4. `backlog.config.yml` exists at the git root and has `backlog_directory: ".groove/tasks"`
-5. `.groove/tasks/tasks/` exists
-6. Nothing left from groove 1.x: no 1.x task files (`*--*.md`) directly in `.groove/tasks/`
-7. `backlog --version` works (ℹ, not ✗, when missing: skills fall back to the files)
-8. If the CLI is there: `backlog doctor` reports no duplicate IDs or dependency cycles
+2. No `tasks.storage` or `tasks.backend` key: groove 2.0 has none (✗ the repo is behind otherwise).
+3. `backlog.config.yml` exists at the git root and has `backlog_directory: ".groove/tasks"`
+4. `.groove/tasks/tasks/` exists
+5. Nothing left from groove 1.x: no 1.x task files (`*--*.md`) directly in `.groove/tasks/`
+6. `backlog --version` works (ℹ, not ✗, when missing: skills fall back to the files)
+7. If the CLI is there: `backlog doctor` reports no duplicate IDs or dependency cycles
 
 ## Remediation hints
 
 | Failure | Remediation |
 |---|---|
 | `.groove/index.md` missing | `/groove:admin-install` |
-| storage is a 1.x value | `/groove:admin-update` |
+| a `tasks.storage` key is left | `/groove:admin-update` |
 | `backlog.config.yml` or folders missing | `/groove:task-install` |
 | 1.x task files left over | `/groove:admin-update` (runs the 2.0 migration) |
 | CLI missing | `/groove:task-install` (links the install instructions) |

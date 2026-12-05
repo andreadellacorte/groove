@@ -22,7 +22,6 @@ A task's status, body or metadata is updated. Progress notes are appended withou
 
 ## Constraints
 
-- Read `tasks.storage` from `.groove/index.md`. If `none`, no-op with a friendly message.
 - Never mark a task Done without a Final Summary; ask the user for one if the task has none.
 - User must explicitly confirm completion — do not auto-complete.
 - **CLI** (`backlog task edit <id> … --plain`):

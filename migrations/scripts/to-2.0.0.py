@@ -12,9 +12,10 @@ Idempotent: once converted, a second run reports "nothing to migrate".
   - status, priority, type, tags, parent, blocking, order and dates are kept; the body's
     Acceptance Criteria, Progress and Summary of Changes / Reasons for Scrapping sections move
     into Backlog.md's sections, everything else stays in the description
-  - writes backlog.config.yml at the repo root, sets tasks.storage: backlog, and removes the bean
-    files and .beans.yml only after every task was written
-  - tasks.storage linear or github: no import; storage becomes none and the user gets a note
+  - writes backlog.config.yml at the repo root and creates the task folders, in every repo: tasks are
+    always on in 2.0, so the tasks.storage key is removed whatever it was
+  - removes the bean files and .beans.yml only after every task was written
+  - tasks.storage linear or github: nothing is imported; the user gets a note
 
 Usage: python3 to-2.0.0.py [--repo DIR] [--apply]
 Python 3.9 compatible, standard library only.
@@ -253,16 +254,16 @@ def as_list(v):
 
 # ---- the migration ----------------------------------------------------------------------------
 
-def set_storage(cfg, value):
-    if re.search(r"^[ \t]+storage:", cfg, re.M):
-        return re.sub(r"^([ \t]+storage:)[ \t]*\S*", r"\1 " + value, cfg, count=1, flags=re.M)
-    return re.sub(r"^([ \t]+)backend:[ \t]*\S*", r"\1storage: " + value, cfg, count=1, flags=re.M)
-
-
 def storage_of(cfg):
     m = re.search(r"^tasks:[ \t]*\n((?:[ \t]+.*\n?)*)", cfg, re.M)
     v = re.search(r"^[ \t]+(?:storage|backend):[ \t]*(\S+)", m.group(1), re.M) if m else None
     return v.group(1) if v else ""
+
+
+def drop_storage(cfg):
+    """Remove tasks.storage (or the older tasks.backend), and the tasks: header if nothing is left under it."""
+    cfg = re.sub(r"^(tasks:[ \t]*\n(?:[ \t]+.*\n)*?)[ \t]+(?:storage|backend):.*\n", r"\1", cfg, count=1, flags=re.M)
+    return re.sub(r"^tasks:[ \t]*\n(?![ \t]+\S)", "", cfg, flags=re.M)
 
 
 def graph_path(cfg):
@@ -280,24 +281,23 @@ def main():
     storage = storage_of(cfg)
     new_cfg = cfg
 
+    # groove 2.0 always keeps tasks in Backlog.md: the tasks.storage key is gone.
+    if storage:
+        new_cfg = drop_storage(new_cfg)
+        changes.append("removed tasks.storage: {} (tasks are always Backlog.md now)".format(storage))
     if storage in ("linear", "github"):
-        new_cfg = set_storage(new_cfg, "none")
-        changes.append("tasks.storage: {} → none".format(storage))
         warnings.append("groove 2.0 keeps tasks only in Backlog.md. Nothing was imported from {}: see "
-                        "\"Importing from Linear or GitHub\" in migrations/1.0.0-to-2.0.0.md, then run "
-                        "/groove:task-config backlog and /groove:task-install.".format(storage))
+                        "\"Importing from Linear or GitHub\" in migrations/1.0.0-to-2.0.0.md.".format(storage))
+    elif storage == "none":
+        warnings.append("tasks were off in this repo; groove 2.0 always tracks them, so the task store is set up "
+                        "(empty).")
 
     beans_cfg = parse_yaml(read(p(".beans.yml")))
     b = beans_cfg.get("beans") if isinstance(beans_cfg.get("beans"), dict) else {}
     beans_path = p(b.get("path") or ".beans")
     old_prefix = b.get("prefix") or ""
     beans = find_beans(beans_path, old_prefix) if os.path.isdir(beans_path) else []
-
-    if storage == "beans" or beans or os.path.exists(p(".beans.yml")):
-        if storage in ("beans", ""):
-            new_cfg = set_storage(new_cfg, "backlog")
-            changes.append("tasks.storage: beans → backlog")
-        migrate_beans(beans, old_prefix, new_cfg, beans_path)
+    migrate_beans(beans, old_prefix, new_cfg, beans_path)
 
     # Session briefs and reports (.groove/handoffs/) follow git.tasks, like the tasks themselves.
     gi_path = p(".groove", ".gitignore")
@@ -399,6 +399,8 @@ def migrate_beans(beans, old_prefix, cfg, beans_path):
         changes.append("wrote backlog.config.yml (tasks in {}, prefix {})".format(TASKS_DIR, prefix))
         if APPLY:
             write(config_path, config)
+            for folder in ("tasks", os.path.join("archive", "tasks")):
+                os.makedirs(p(TASKS_DIR, folder), exist_ok=True)
 
     if written:
         summary = ", ".join("{} {}".format(n, s) for s, n in sorted(counts.items()))

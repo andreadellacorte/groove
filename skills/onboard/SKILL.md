@@ -19,11 +19,11 @@ New contributors understand how groove works in this project: which commands to 
 
 - `GROOVE.md` exists at the project root with project-specific config values substituted
 - If `CONTRIBUTING.md` exists, it contains a "## Using groove" section linking to `GROOVE.md`
-- Content reflects actual configured values (task store, git strategy)
+- Content reflects actual configured values (git strategy)
 
 ## Steps
 
-1. Read `tasks.storage`, `memory.review_days`, `git.*` from `.groove/index.md`; memory is always `.groove/memory/`, specs is always `.groove/memory/specs/`
+1. Read `memory.review_days`, `git.*` from `.groove/index.md`; memory is always `.groove/memory/`, specs is always `.groove/memory/specs/`
 2. Ask: "Any project-specific context to include? (e.g. which tasks to pick up, team conventions) — enter to skip"
 3. Write `GROOVE.md` from the template below, substituting live config values
 4. If `CONTRIBUTING.md` exists and does not already contain `<!-- groove:onboard -->`:
@@ -75,7 +75,7 @@ groove adds its context at the start of every session by itself; `/groove:prime`
 
 | Key | Value |
 |---|---|
-| Tasks | `<tasks.storage>` |
+| Tasks | Backlog.md, in `.groove/tasks/` |
 | Memory path | `.groove/memory/` |
 | Specs path | `.groove/memory/specs/` |
 | Git strategy (memory) | `<git.memory>` |

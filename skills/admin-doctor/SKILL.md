@@ -23,9 +23,9 @@ versions
 setup
   ✓ no groove 0.x leftovers
 config
-  ✓ .groove/index.md has tasks.storage, git.memory, git.tasks, git.hooks
+  ✓ .groove/index.md has git.memory, git.tasks, git.hooks
 stores
-  ✓ tasks (backlog) — via /groove:task-doctor
+  ✓ task store — via /groove:task-doctor
   ✓ memory folders — via /groove:memory-doctor
   ✓ backlog on PATH for Claude Code
   ℹ herdr: off
@@ -47,12 +47,12 @@ All checks passed.
   - Repo behind the plugin: `✗ repo at <repo>, plugin at <plugin> — run: /groove:admin-update`
 - **0.x leftovers:** any of `.agents/skills/groove*`, `.claude/skills/groove*`, a `.claude/settings.json` command mentioning `.groove/hooks/claude/` or `.agents/skills/groove`, or files in `.groove/hooks/claude/`.
   - Found: `✗ groove 0.x setup still present (<what>) — run: /groove:admin-update`
-- **Config:** `.groove/index.md` exists and has `tasks.storage`, `git.memory`, `git.tasks`, `git.hooks`.
+- **Config:** `.groove/index.md` exists and has `git.memory`, `git.tasks`, `git.hooks`.
   - Missing file: `✗ no .groove/index.md — run: /groove:admin-install`; missing keys: `✗ missing <keys> — run: /groove:admin-config`
 - **Stores:** run `/groove:task-doctor` and `/groove:memory-doctor` and include their lines.
-- **backlog on PATH** (only when `tasks.storage` is `backlog`): `command -v backlog`. Hooks and skills run with Claude Code's PATH, not a project shell's.
+- **backlog on PATH:** `command -v backlog`. Hooks and skills run with Claude Code's PATH, not a project shell's.
   - Missing: `ℹ backlog isn't on PATH for Claude Code — skills fall back to the task files; install it where Claude Code can see it (/groove:task-install links the instructions)`
-- **Removed task stores:** `tasks.storage` is anything but `backlog` or `none`: `✗ groove 2.0 keeps tasks in Backlog.md — run: /groove:admin-update`
+- **groove 1.x task config:** `.groove/index.md` still has a `tasks.storage` or `tasks.backend` key: `✗ groove 2.0 always keeps tasks in Backlog.md — run: /groove:admin-update`
 - **herdr:** report `herdr.enabled` as `ℹ`. When on: `command -v herdr` (`✗ herdr isn't on PATH — see the herdr section of the README`), and `herdr workspace list` works (`✗ herdr isn't running`).
 - **Project settings:** `.claude/settings.json` (or `.claude/settings.local.json`) has `"groove@groove": true` under `enabledPlugins`.
   - Missing: `ℹ the groove plugin isn't turned on in this repo's settings, so teammates won't be told to install it — run: /groove:admin-install`

@@ -61,25 +61,23 @@ class SessionStart(unittest.TestCase):
         self.assertNotIn("I run the platform team.", context(repo), "CLAUDE.md already imports it")
 
     def test_legacy_setup_is_flagged(self):
-        repo = make_repo(INDEX.replace("groove-version: 1.0.0", "groove-version: 0.23.1"))
+        repo = make_repo(INDEX.replace("groove-version: 2.0.0", "groove-version: 0.23.1"))
         self.assertIn("/groove:admin-update", context(repo))
         repo = make_repo()
         (repo / ".agents" / "skills" / "groove-daily-start").mkdir(parents=True)
         self.assertIn("/groove:admin-update", context(repo))
 
     def test_task_counts_come_from_the_files(self):
-        repo = make_repo(INDEX.replace("storage: none", "storage: backlog"))
+        repo = make_repo()
+        (repo / "backlog.config.yml").write_text('backlog_directory: ".groove/tasks"\n')
         tasks = repo / ".groove" / "tasks" / "tasks"
         tasks.mkdir(parents=True)
         for i, status in enumerate(["In Progress", "To Do", "To Do", "Done"]):
             (tasks / "grv-000{} - t.md".format(i)).write_text("---\nid: GRV-000{}\nstatus: {}\n---\n".format(i, status))
         self.assertIn("Tasks: 1 In Progress, 2 To Do", context(repo, {"PATH": "/usr/bin:/bin"}))
 
-    def test_removed_task_stores_point_to_the_migration(self):
-        for storage in ("beans", "linear", "github"):
-            with self.subTest(storage=storage):
-                repo = make_repo(INDEX.replace("storage: none", "storage: " + storage))
-                self.assertIn("isn't supported since groove 2.0", context(repo))
+    def test_a_missing_task_store_is_said(self):
+        self.assertIn("Tasks: not set up yet", context(make_repo()))
 
     def test_groove_text_stays_within_budget(self):
         index = with_section(with_section(INDEX, "worklog:\n  gate: strict"), "graph:\n  path: graph/")

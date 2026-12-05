@@ -7,7 +7,6 @@ Scaffold this file at `.groove/index.md` (relative to git root) on first run of 
 groove-version: <installed plugin version>
 groovebook: andreadellacorte/groovebook
 tasks:
-  storage: backlog
   list_limit: 15
   analyse_limit: 30
 memory:
@@ -25,7 +24,6 @@ git:
 |---|---|---|---|
 | `groove-version` | installed version | semver string | The groove version this repo's state was last migrated to; `/groove:admin-update` moves it forward |
 | `groovebook` | `andreadellacorte/groovebook` | `<owner>/<repo>` or blank | Shared learning commons repo; enables `groovebook-publish` and `groovebook-review`. Blank = disabled. |
-| `tasks.storage` | `backlog` | `backlog \| none` | Where tasks live: Backlog.md files in `.groove/tasks/` (configured by `backlog.config.yml` at the git root), or none |
 | `tasks.list_limit` | `15` | positive integer | Maximum tasks shown by `/groove:task-list` |
 | `tasks.analyse_limit` | `30` | positive integer | Maximum tasks shown by `/groove:task-analyse` |
 | `memory.review_days` | `5` | positive integer | Number of recent business days (Mon–Fri) reviewed at startup, including memory file status and git activity |
@@ -42,5 +40,6 @@ git:
 
 | Path | Purpose |
 |---|---|
+| `.groove/tasks/` | Backlog.md task files, configured by `backlog.config.yml` at the git root |
 | `.groove/memory/` | Base path for memory log files |
 | `.groove/memory/specs/` | Where specs are saved and read |

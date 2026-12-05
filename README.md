@@ -29,7 +29,7 @@ you don't need to remember the commands. say what you want ("start my day", "pla
 
 ### upgrading from 1.x
 
-groove 2.0 keeps tasks only in backlog.md; beans, linear and github are gone. after the plugin updates, run `/groove:admin-update`. its migration does a dry run first, then converts every bean in `.groove/tasks/` to a backlog.md task with the same id, status, priority, parent and body, writes `backlog.config.yml` and removes `.beans.yml`. with `linear` or `github` it imports nothing and sets `tasks.storage: none`; see [the migration](migrations/1.0.0-to-2.0.0.md) for a manual import.
+groove 2.0 always tracks tasks, and only in backlog.md: beans, linear and github are gone, and tasks can't be turned off. after the plugin updates, run `/groove:admin-update`. its migration does a dry run first, then converts every bean in `.groove/tasks/` to a backlog.md task with the same id, status, priority, parent and body, writes `backlog.config.yml` and removes `.beans.yml`. the `tasks.storage` key goes away. a repo on `linear`, `github` or `none` gets an empty backlog.md store; nothing is imported from linear or github (see [the migration](migrations/1.0.0-to-2.0.0.md) for a manual import).
 
 ### upgrading from 0.x
 
@@ -75,7 +75,6 @@ its one migration removes the copied skills, links and hook scripts (and their e
 | `/groove:task-archive` | archive done tasks |
 | `/groove:task-analyse` | analyse task status |
 | `/groove:task-install` | set up the backlog.md task store |
-| `/groove:task-config` | turn tasks on (`backlog`) or off (`none`) |
 | `/groove:task-doctor` | health check the task store |
 
 **memory**
@@ -156,7 +155,6 @@ settings live in `.groove/index.md` frontmatter, created by `/groove:admin-confi
 groove-version: 2.0.0
 groovebook: andreadellacorte/groovebook
 tasks:
-  storage: backlog         # backlog | none
   list_limit: 15
   analyse_limit: 30
 memory:
@@ -184,7 +182,7 @@ memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not conf
 
 ## tasks
 
-tasks are [backlog.md](https://github.com/MrLesk/Backlog.md) markdown files: frontmatter (id, title, status, priority, type, labels, parent, dependencies) and sections for the description, acceptance criteria, notes and a final summary. the skills use the `backlog` cli where it helps, but groove depends on the file format, not the cli: the session hook and `/groove:stats` read the files directly, and the other skills fall back to them when the cli is missing. nothing is synced to an issue tracker; a task can carry a `link:` to an external issue.
+groove always tracks tasks, and there's one way to do it: [backlog.md](https://github.com/MrLesk/Backlog.md) markdown files in `.groove/tasks/`. they have frontmatter (id, title, status, priority, type, labels, parent, dependencies) and sections for the description, acceptance criteria, notes and a final summary. the skills use the `backlog` cli where it helps, but groove depends on the file format, not the cli: the session hook and `/groove:stats` read the files directly, and the other skills fall back to them when the cli is missing. nothing is synced to an issue tracker; a task can carry a `link:` to an external issue.
 
 statuses are `To Do`, `In Progress` and `Done`; scrapped work is `Done` with the label `scrapped`. priorities are `critical`, `high`, `normal`, `low`, `deferred`. groove adds a few keys of its own, which backlog.md keeps: `kind` (`ship` delivers code, `scout` produces a report), `repo`, `worktree` and `link`.
 
@@ -249,7 +247,7 @@ they follow the `git.hooks` strategy: `commit-all` shares them with the team, `i
 - claude code
 - git
 - bash and python 3.9 or later (the hooks use them), so macos or linux; windows isn't supported yet
-- the [backlog.md](https://github.com/MrLesk/Backlog.md) cli (`backlog`) on the path claude code runs with, if you track tasks (skills fall back to the files without it)
+- the [backlog.md](https://github.com/MrLesk/Backlog.md) cli (`backlog`) on the path claude code runs with (skills fall back to the task files without it)
 - [herdr](https://github.com/herdrdev/herdr), only for the optional herdr sessions
 
 ## development

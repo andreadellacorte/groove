@@ -47,7 +47,7 @@ A period retrospective is output to the conversation: session rating trend, recu
    - resolved = `status: Done` (use `updated_date` for the period), open = `In Progress`; the Final Summary says what was fixed
    - Group by title keywords to identify recurring patterns
    - Count total resolved vs open incidents
-   - If `tasks.storage: none` or no data: note "No incidents recorded yet"
+   - If there is no data: note "No incidents recorded yet"
 
 5. **Learnings** — glob `.groove/memory/learned/*.md` (exclude `signals.md`):
    - For each file: read and collect dated entries (`## YYYY-MM-DD` headings) within the date range

@@ -21,7 +21,6 @@ Done tasks (finished and scrapped) are archived: moved to `.groove/tasks/archive
 
 ## Constraints
 
-- Read `tasks.storage` from `.groove/index.md`. If `none`, no-op with a friendly message.
 - List candidates with `backlog task list -s Done --json`. With arguments (task IDs, or e.g. `scrapped`), archive only those.
 - Leave out the Groove Memory containers (the "Groove Memory" milestone and its "Promises" and "Mistakes" epics) even if Done.
 - Show the list (ID, title, `scrapped` or not) and ask for confirmation before archiving.

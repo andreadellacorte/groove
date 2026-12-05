@@ -53,7 +53,6 @@ Print the following, substituting live config values from `.groove/index.md` whe
 | `/groove:task-archive` | Archive Done tasks |
 | `/groove:task-analyse` | Analyse task status |
 | `/groove:task-install` | Set up the Backlog.md task store |
-| `/groove:task-config` | Turn tasks on (backlog) or off (none) |
 | `/groove:task-doctor` | Check the task store |
 
 **Utilities — Memory**
@@ -116,10 +115,10 @@ Print the following, substituting live config values from `.groove/index.md` whe
 **Config** (`.groove/index.md`)
 
 ```
-tasks.storage:       <value>   — task store (backlog | none)
 tasks.list_limit:    <value>   — max tasks in task-list (default 15)
 tasks.analyse_limit: <value>   — max tasks in task-analyse (default 30)
 memory.review_days:  <value>   — business days to review at daily start (default 5)
+tasks path:          .groove/tasks/ (Backlog.md, hardcoded)
 memory path:         .groove/memory/ (hardcoded)
 specs path:          .groove/memory/specs/ (hardcoded)
 git.memory:          <value>   — memory commit strategy (ignore-all | hybrid | commit-all)

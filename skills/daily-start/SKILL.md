@@ -22,7 +22,7 @@ The workday is prepared: recent days are reviewed, today's daily memory file is 
 
 ## Constraints
 
-- Read `.groove/index.md` for `tasks.storage` and `memory.review_days` config
+- Read `.groove/index.md` for `memory.review_days` config
 - Memory path is always `.groove/memory/`
 - Call `/groove:task-analyse` to get current task state
 - **Delegate the reading:** run the recent-days review below in a general-purpose agent with `model: haiku` (via the Agent tool) and ask it for the per-day lines only; present them and the task list in the main conversation
