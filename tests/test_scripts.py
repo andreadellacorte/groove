@@ -150,6 +150,15 @@ class SessionList(unittest.TestCase):
         self.assertNotIn("scratch", out)
         self.assertIn("over herdr.max_active (1)", out)
 
+    def test_says_resume_only_when_a_session_was_recorded(self):
+        """session-start resumes the Claude session recorded in the task's `session`; without one it starts anew."""
+        write_task(self.repo, "GRV-0070", "title: 'Resumable'\nstatus: In Progress\nkind: ship\nsession: 3f9c2a1e\n")
+        out = self.listing({"tabs": []}).stdout
+        self.assertIn("⚠ GRV-0070 is In Progress and had a session, but has no tab — /groove:session-start GRV-0070 "
+                      "to resume it, or park it", out)
+        self.assertIn("⚠ GRV-0060 is In Progress and had a session, but has no tab — /groove:session-start GRV-0060 "
+                      "to start a new session, or park it", out)
+
     def test_task_space_from_before_2_2(self):
         """groove 2.1 gave each task its own space: a workspace labelled with the task ID is still its session."""
         out = self.listing({"tabs": []}, {"workspaces": [{"workspace_id": "w3", "label": "GRV-0048"},

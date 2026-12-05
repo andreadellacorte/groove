@@ -6,6 +6,16 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-05
+
+### 🐞 Fixes
+
+- **`/groove:session-start` can resume a task's worker** (#23). Its resume step pointed at `herdr session`, which lists herdr's own servers, not Claude sessions, so it couldn't be followed. herdr keeps no record of a closed pane's Claude session, so groove keeps it now:
+  - **Recorded on the task:** session-start writes the worker's Claude session id to the task's `session`. `/groove:session-park` records it again before it closes the tab, because the id changes when the worker runs `/clear`.
+  - **Resumed from it:** a task with a `session` is resumed with `claude --resume`, in the folder it ran in.
+  - **`/groove:session-list`** says "resume it" only for a task that has a session to resume. Otherwise it says "start a new session".
+- CONTRIBUTING.md names grooveherdr's folder `grooveherdr/`, not `herdr/`.
+
 ## [2.2.0] - 2026-12-05
 
 herdr task sessions now fit the way a hub runs many sessions in one checkout: a task opens as a tab in your current space, in the repo itself, and gets a worktree only when it asks for one (#39).
