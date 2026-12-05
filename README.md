@@ -182,7 +182,7 @@ and set `herdr.enabled: on` with `/groove:admin-config`. optionally, `npx skills
 
 ## grooveherdr (optional)
 
-this repo also ships a second plugin, [grooveherdr](herdr/README.md), for running several groovespaces (repos with `.groove/`) in one [herdr](https://github.com/herdrdev/herdr). It lists every groovespace and its agents, and gives a grooveherdr session `/grooveherdr:status` and `/grooveherdr:upgrade`. groove doesn't need it.
+this repo also ships a second plugin, [grooveherdr](grooveherdr/README.md), for running several groovespaces (repos with `.groove/`) in one [herdr](https://github.com/herdrdev/herdr). It adds a grooveherdr space (an always-on chat with the grooveherdr next to a live board of every groovespace and agent), and gives the grooveherdr `/grooveherdr:status` and `/grooveherdr:upgrade`. groove doesn't need it.
 
 ## hooks
 
