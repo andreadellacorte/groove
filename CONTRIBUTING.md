@@ -50,7 +50,7 @@ Run `tests/run.sh` before opening a PR. It needs bash, git and python3 (standard
 - **Hooks** (`tests/test_hooks.py`): each hook file runs against fixture repos the way Claude Code calls it; every hook is silent outside groove repos; the worklog gate in its modes.
 - **Session context** (`tests/test_prime.py`): JSON and text output, survival when any config key is missing, the keep-track rule only when the gate is on, the identity file loaded once, the 0.x notice, task counts read from the Backlog.md files, the notice for a removed task store, the size budget, no network.
 - **Migration** (`tests/test_migration.py`): the 0.x → 1.0 script against a real 0.23.1 layout, and the 1.x → 2.0 script against a beans store covering every status, priority and type, the Groove Memory tree, blocking, order, archived beans and body sections; both include the second run doing nothing.
-- **Lib and scripts** (`tests/test_lib.py`): the frontmatter, config and task readers, the Groove Memory tree, the stats dashboard, 3.9 syntax for every script.
+- **Lib and scripts** (`tests/test_lib.py`, `tests/test_scripts.py`): the frontmatter, config and task readers, the Groove Memory tree, the stats dashboard, install (fresh, re-run, dry run, bad settings), doctor, session-list with fake herdr JSON, graph-render, and 3.9 syntax for every script.
 - **Task store** (`tests/test_skills.py`): no shipped skill, hook or instruction uses beans, Linear or `gh` (the groovebook skills excepted).
 - **Shell**: `bash -n` on every script, plus `shellcheck -S error` when shellcheck is installed.
 
