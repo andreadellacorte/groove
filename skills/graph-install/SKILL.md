@@ -36,7 +36,7 @@ The relationship graph is on: `graph.path` is set in `.groove/index.md`, and tha
    ✓ graph on at <path> (people/, teams/, products/, resources/, README.md)
    ✓ graph.path written to .groove/index.md
    ```
-   Then one line on git: under `.groove/memory/` the graph follows `git.memory`; anywhere else it is tracked like any other file in the repo.
+   Then one line on git: the graph is committed like any other file unless a `.gitignore` says otherwise (under `.groove/memory/`, check `.groove/.gitignore`).
 
 ## Constraints
 

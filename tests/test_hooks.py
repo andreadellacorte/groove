@@ -48,28 +48,6 @@ class OutsideGrooveRepos(unittest.TestCase):
                 self.assertFalse((repo / ".groove").exists(), "must not create .groove/")
 
 
-class GitActivityBuffer(unittest.TestCase):
-    def setUp(self):
-        self.repo = make_repo()
-        self.buf = self.repo / ".groove" / ".cache" / "git-activity-buffer.txt"
-
-    def run_case(self, command, stdout=""):
-        return run_hook(HOOKS / "git-activity-buffer.sh",
-                        {"tool_input": {"command": command}, "tool_response": {"stdout": stdout}}, self.repo)
-
-    def test_inline_message(self):
-        self.run_case('git add -A && git commit -m "feat: inline subject"')
-        self.assertIn("feat: inline subject", self.buf.read_text())
-
-    def test_heredoc_message_from_git_output(self):
-        self.run_case("git commit -F - <<EOF\nsubject\nEOF", "[main abc1234] subject from git\n 1 file changed")
-        self.assertIn("subject from git", self.buf.read_text())
-
-    def test_other_commands_are_ignored(self):
-        self.run_case("git status")
-        self.assertFalse(self.buf.exists())
-
-
 class SessionCapture(unittest.TestCase):
     def test_drafts_when_there_is_activity(self):
         repo = make_repo()
@@ -145,11 +123,22 @@ class WorklogGate(unittest.TestCase):
         os.utime(self.log, (old, old))
         self.assertIn("no entry from this session", self.gate({"transcript_path": self.tx}))
 
-    def test_no_commit_step_when_strategy_ignores_everything(self):
-        index = with_section(INDEX.replace("commit-all", "ignore-all"), "worklog:\n  gate: on")
-        (self.repo / ".groove" / "index.md").write_text(index)
+    def test_gitignore_decides_what_counts(self):
+        (self.repo / ".groove" / ".gitignore").write_text("memory/\n.cache/\n")
+        self.commit_all()
+        self.log.write_text("## Work log\n")
+        self.assertIsNone(self.gate({"transcript_path": self.tx}), "an ignored log is logged, not uncommitted")
+        (self.repo / ".groove" / ".cache").mkdir()
+        (self.repo / ".groove" / ".cache" / "pending-capture.md").write_text("x")
+        self.assertIsNone(self.gate({"transcript_path": self.tx}))
+
+    def test_no_commit_step_when_logs_are_ignored(self):
+        (self.repo / ".groove" / ".gitignore").write_text("memory/\n")
         self.commit_all()
         self.assertNotIn("commit locally", self.gate({"transcript_path": self.tx}))
+        (self.repo / ".groove" / ".gitignore").write_text("")
+        self.commit_all()
+        self.assertIn("commit locally", self.gate({"transcript_path": self.tx}))
 
     def test_short_or_unknown_sessions_pass(self):
         self.assertIsNone(self.gate({}))

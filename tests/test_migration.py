@@ -244,8 +244,9 @@ class BeansToBacklog(unittest.TestCase):
 
     def test_config_and_cleanup(self):
         index = (self.repo / ".groove" / "index.md").read_text()
-        self.assertNotIn("storage:", index)
-        self.assertIn("tasks:\n  list_limit: 15\n", index, "other task keys stay")
+        for gone in ("storage:", "tasks:", "list_limit", "review_days", "memory:", "git:"):
+            self.assertNotIn(gone, index)
+        self.assertIn("graph:\n  path: graph/\n", index, "other settings stay")
         self.assertTrue((self.repo / ".groove" / "tasks" / "archive" / "tasks").is_dir())
         config = (self.repo / "backlog.config.yml").read_text()
         self.assertIn('backlog_directory: ".groove/tasks"', config)
@@ -301,12 +302,24 @@ class BeansToBacklogEdges(unittest.TestCase):
                 self.assertTrue((repo / ".groove" / "tasks" / "tasks").is_dir())
                 self.assertEqual(migrate_2(repo).strip(), "✓ nothing to migrate")
 
-    def test_handoffs_follow_the_task_git_strategy(self):
-        repo = make_repo()
-        (repo / "backlog.config.yml").write_text("x: 1\n")
+    def test_gitignore_is_left_alone(self):
+        repo = make_repo(index_1x("beans"))
         (repo / ".groove" / ".gitignore").write_text("memory/\ntasks/\n.cache/*\n")
-        self.assertIn("handoffs/", migrate_2(repo))
-        self.assertEqual((repo / ".groove" / ".gitignore").read_text(), "memory/\ntasks/\nhandoffs/\n.cache/*\n")
+        report = migrate_2(repo)
+        self.assertIn("add handoffs/", report)
+        self.assertEqual((repo / ".groove" / ".gitignore").read_text(), "memory/\ntasks/\n.cache/*\n")
+
+    def test_drops_the_settings_2_0_removed(self):
+        index = index_1x("beans").replace("---\n", "---\nherdr:\n  enabled: on\n  max_active: 2\n  worktree_root: ../\n", 1)
+        index = index.replace("hooks: commit-all\n", "hooks: commit-all\nworklog:\n  gate: on\n")
+        repo = make_repo(index)
+        (repo / ".groove" / ".cache").mkdir()
+        (repo / ".groove" / ".cache" / "git-activity-buffer.txt").write_text("x")
+        report = migrate_2(repo)
+        self.assertIn("git.memory", report)
+        self.assertEqual((repo / ".groove" / "index.md").read_text(),
+                         "---\nherdr:\n  enabled: on\n  max_active: 2\ngroove-version: 1.0.0\nworklog:\n  gate: on\n---\n")
+        self.assertFalse((repo / ".groove" / ".cache" / "git-activity-buffer.txt").exists())
         self.assertEqual(migrate_2(repo).strip(), "✓ nothing to migrate")
 
     def test_a_2_0_repo_needs_nothing(self):

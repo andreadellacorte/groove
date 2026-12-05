@@ -153,16 +153,7 @@ settings live in `.groove/index.md` frontmatter, created by `/groove:admin-confi
 ```yaml
 ---
 groove-version: 2.0.0
-groovebook: andreadellacorte/groovebook
-tasks:
-  list_limit: 15
-  analyse_limit: 30
-memory:
-  review_days: 5           # business days reviewed at daily start
-git:
-  memory: ignore-all       # ignore-all | hybrid | commit-all
-  tasks: ignore-all        # ignore-all | commit-all
-  hooks: commit-all        # ignore-all | commit-all
+groovebook: andreadellacorte/groovebook   # only when you share learnings
 worklog:
   gate: off                # off | on | strict
 graph:
@@ -170,11 +161,12 @@ graph:
 herdr:                     # only when herdr sessions are on
   enabled: on              # on | off (default off)
   max_active: 3            # open task workspaces allowed
-  worktree_root: ../       # where task worktrees go, relative to each repo
 ---
 ```
 
-memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not configurable). tasks live in `.groove/tasks/` as backlog.md files, configured by `backlog.config.yml` at the repo root (backlog.md reads a custom folder only from there). the `git.*` keys control what gets committed and what `.groove/.gitignore` ignores.
+memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not configurable). tasks live in `.groove/tasks/` as backlog.md files, configured by `backlog.config.yml` at the repo root (backlog.md reads a custom folder only from there). that's all the config there is: groove picks sensible conventions over settings.
+
+**what's committed** is up to `.gitignore`, as in any repo. `/groove:admin-install` writes a starting `.groove/.gitignore` once, which commits everything but the `.cache/` scratch folder and has commented-out `memory/`, `tasks/` and `handoffs/` lines: uncomment one to keep that part on your machine only. groove never rewrites the file after that.
 
 **identity file**: create `.groove/IDENTITY.md` with free-form context (who you are, your role, goals, active projects). groove adds it to every session, or you can import it from `CLAUDE.md` yourself.
 
@@ -214,10 +206,9 @@ these come with the plugin and run outside the model. every one of them does not
 | hook | event | what it does |
 |---|---|---|
 | `session-start` | `SessionStart` (start, clear, compact) | adds groove's session context (see above) |
-| `git-activity-buffer` | `PostToolUse` (Bash) | buffers git commit messages for the memory log |
-| `session-capture` | `Stop` | stages a capture draft from git activity to `.groove/.cache/pending-capture.md` for next-session review |
+| `session-capture` | `Stop` | stages a capture draft from the day's commits and uncommitted changes to `.groove/.cache/pending-capture.md` for next-session review |
 | `daily-end-reminder` | `Stop` | reminds about `/groove:daily-end` during work hours (16–21h) |
-| `worklog-gate` | `Stop` | off unless `worklog.gate` is `on` or `strict`. sends the turn back once when work isn't tracked (no Work log entry from this session, or uncommitted groove files your git strategy commits; with `strict`, any uncommitted file) and tells claude to log the thread, update the task and commit. it doesn't check tasks |
+| `worklog-gate` | `Stop` | off unless `worklog.gate` is `on` or `strict`. sends the turn back once when work isn't tracked (no Work log entry from this session, or uncommitted groove files git tracks; with `strict`, any uncommitted file) and tells claude to log the thread, update the task and commit. it doesn't check tasks |
 
 a plugin's hooks can't be switched off one by one, which is why the gate has its own setting.
 
@@ -240,7 +231,7 @@ each file has a `## Actions` section; groove reads and runs each item in order.
 - Run `git push` to push today's commits
 ```
 
-they follow the `git.hooks` strategy: `commit-all` shares them with the team, `ignore-all` keeps them local.
+they're committed like the rest of `.groove/`, so the team shares them; add `hooks/` to `.groove/.gitignore` to keep yours local.
 
 ## requirements
 

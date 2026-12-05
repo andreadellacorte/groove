@@ -4,7 +4,7 @@
 Off unless `.groove/index.md` sets `worklog.gate` to `on` or `strict`. When on, it sends
 the turn back once if the work isn't tracked, with the close-out steps:
   - a session of MIN_TOOL_CALLS or more tool calls that hasn't touched today's Work log
-  - uncommitted .groove/memory or .groove/tasks files that the git.* strategy commits
+  - uncommitted files in .groove/ or the graph folder; .gitignore decides what git tracks
     (with `strict`, any uncommitted file in the repo counts)
 It does not check tasks. Silent outside groove repos. Python 3.9 compatible.
 """
@@ -43,27 +43,17 @@ def main():
     if inside.returncode != 0:
         return
     strict = gate == "strict"
-    mem = section_key(cfg, "git", "memory", "ignore-all")
-    tasks = section_key(cfg, "git", "tasks", "ignore-all")
     graph = section_key(cfg, "graph", "path", "").strip("/")
 
     reasons = []
-    # -uall lists files inside untracked folders, so a new .groove/ isn't missed
+    # -uall lists files inside untracked folders, so a new .groove/ isn't missed. git leaves out
+    # what .gitignore ignores, so the repo's own ignore rules decide what counts.
     status = subprocess.run(["git", "-C", root, "status", "--porcelain", "-uall"],
                             capture_output=True, text=True).stdout.splitlines()
     paths = [line[3:] for line in status if not line.endswith(".DS_Store")]
     if not strict:
-        keep = []
-        for p in paths:
-            if p.startswith(".groove/memory/") and mem == "commit-all":
-                keep.append(p)
-            elif p.startswith(".groove/memory/") and mem == "hybrid" and not p.startswith(".groove/memory/sessions/"):
-                keep.append(p)
-            elif p.startswith(".groove/tasks/") and tasks == "commit-all":
-                keep.append(p)
-            elif graph and not graph.startswith(".groove/") and p.startswith(graph + "/") and mem != "ignore-all":
-                keep.append(p)
-        paths = keep
+        paths = [p for p in paths if (p.startswith(".groove/") and not p.startswith(".groove/.cache/"))
+                 or (graph and p.startswith(graph + "/"))]
     if paths:
         reasons.append("{} uncommitted path(s): {}".format(len(paths), " ".join(paths[:8])))
 
@@ -89,7 +79,10 @@ def main():
     if not reasons:
         return
 
-    commit = mem != "ignore-all" or tasks == "commit-all" or strict
+    # Offer the commit step only when git tracks groove's logs here (or in strict mode).
+    ignored = subprocess.run(["git", "-C", root, "check-ignore", "-q", os.path.relpath(log, root)],
+                             capture_output=True).returncode == 0
+    commit = strict or not ignored
     step2 = "(2) update or create the matching task"
     if graph:
         step2 += ", and add or update a node in {}/ for any new person, team, product or resource (/groove:graph-node)".format(graph)

@@ -42,4 +42,4 @@ Edge keys: `reports_to`, `manages`, `member_of`, `owns`, `depends_on`, `peer_of`
 - One fact per edge; nuance goes in the body.
 - If you're unsure which node an id means (two people with the same name), say so in the body rather than guess.
 - One node per durable thing. Something that recurs, like a hiring loop or a vendor review, gets one node, not one per instance.
-- The graph can hold sensitive notes about people. Under `.groove/memory/` it follows your `git.memory` strategy; anywhere else it follows your repo. Keep the repo private if you commit it.
+- The graph can hold sensitive notes about people. It's committed unless a `.gitignore` excludes it (`.groove/.gitignore` for a graph under `.groove/memory/`). Keep the repo private if you commit it.

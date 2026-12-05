@@ -26,7 +26,16 @@ The repo is ready for groove: `.groove/index.md` exists, the task store and memo
 1. If `.groove/index.md` does not exist, run `/groove:admin-config --defaults`.
 2. Run `/groove:task-install`.
 3. Run `/groove:memory-install`.
-4. Create `.groove/hooks/` and `.groove/.cache/` if missing. `.groove/.cache/` holds hook scratch files; make sure `.groove/.gitignore` ignores it.
+4. Create `.groove/hooks/` and `.groove/.cache/` if missing. `.groove/.cache/` holds hook scratch files.
+   If `.groove/.gitignore` doesn't exist, write it once; if it exists, leave it exactly as it is. After this it's the user's file: groove never rewrites it.
+   ```
+   # groove commits everything below .groove/ except its scratch cache.
+   # Uncomment a line to keep that part on this machine only.
+   .cache/
+   # memory/
+   # tasks/
+   # handoffs/
+   ```
 5. Project settings. Read `.claude/settings.json` (default `{}`), add the entries below if they are missing, and write it back without touching anything else. If the plugin was installed with `--scope project`, Claude Code has usually written them already.
    ```json
    {

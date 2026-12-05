@@ -26,8 +26,7 @@ Tasks are summarised by status. Milestones and epics show progress. Done tasks c
 
 ## Constraints
 
-- Read `tasks.analyse_limit` (default 30) from `.groove/index.md`.
-- Open tasks: `"${CLAUDE_PLUGIN_ROOT}/skills/task-list/scripts/list-tasks-by-priority.sh" <LIMIT>`.
+- Open tasks: `"${CLAUDE_PLUGIN_ROOT}/skills/task-list/scripts/list-tasks-by-priority.sh"`; read them all, then report what matters for the period rather than every line.
 - Done tasks: `backlog task list -s Done --json`; for each one updated in the period (`updatedAt`), read its Final Summary with `backlog task view <id> --plain` (or from the file).
 - Progress for containers: count children by `parentTaskId`.
 - If a Done task has no Final Summary, say it is missing — don't omit the task.

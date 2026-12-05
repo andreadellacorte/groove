@@ -19,7 +19,16 @@ GIT_ENV = {
 
 INDEX = """---
 groove-version: 2.0.0
+---
+"""
+
+
+def index_1x(storage, version="1.0.0"):
+    """A groove 1.x index.md, with the keys 2.0 dropped."""
+    return """---
+groove-version: {}
 tasks:
+  storage: {}
   list_limit: 15
 memory:
   review_days: 5
@@ -28,13 +37,7 @@ git:
   tasks: commit-all
   hooks: commit-all
 ---
-"""
-
-
-def index_1x(storage, version="1.0.0"):
-    """A groove 1.x index.md, which still had tasks.storage."""
-    return INDEX.replace("groove-version: 2.0.0", "groove-version: " + version).replace(
-        "tasks:\n", "tasks:\n  storage: {}\n".format(storage))
+""".format(version, storage)
 
 
 def plugin_version():

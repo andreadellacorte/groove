@@ -115,21 +115,15 @@ Print the following, substituting live config values from `.groove/index.md` whe
 **Config** (`.groove/index.md`)
 
 ```
-tasks.list_limit:    <value>   — max tasks in task-list (default 15)
-tasks.analyse_limit: <value>   — max tasks in task-analyse (default 30)
-memory.review_days:  <value>   — business days to review at daily start (default 5)
 tasks path:          .groove/tasks/ (Backlog.md, hardcoded)
 memory path:         .groove/memory/ (hardcoded)
 specs path:          .groove/memory/specs/ (hardcoded)
-git.memory:          <value>   — memory commit strategy (ignore-all | hybrid | commit-all)
-git.tasks:           <value>   — tasks commit strategy (ignore-all | commit-all)
-git.hooks:           <value>   — hooks commit strategy (ignore-all | commit-all)
+what's committed:    .groove/.gitignore (yours to edit)
 worklog.gate:        <value>   — worklog gate (off | on | strict; default off)
 graph.path:          <value>   — relationship graph folder (blank = off)
 herdr.enabled:       <value>   — herdr task sessions (on | off; default off)
 herdr.max_active:    <value>   — open task workspaces allowed (default 3)
-herdr.worktree_root: <value>   — where task worktrees go (default ../)
-groovebook:          <value>   — shared learning commons repo (optional)
+groovebook:          <value>   — shared learning commons repo (blank = off)
 ```
 
 ---

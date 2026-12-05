@@ -29,7 +29,7 @@ A read-only dashboard is printed to the conversation quantifying compound-loop h
 ## Acceptance Criteria
 
 - Compound funnel shown: lessons captured (total + in period), graduated (total + in period), graduation rate
-- Adherence shown: daily-log coverage over the last `memory.review_days` business days, current streak, weekly/monthly rollup freshness, ratings count + average
+- Adherence shown: daily-log coverage over the last 5 business days, current streak, weekly/monthly rollup freshness, ratings count + average
 - Velocity shown: task open/closed counts and commit count in the period
 - Output goes to the conversation only; nothing is written
 - Absent data sources are skipped with sensible "n/a"/"NA" placeholders rather than errors
@@ -40,26 +40,24 @@ A read-only dashboard is printed to the conversation quantifying compound-loop h
 
 1. Memory path is always `.groove/memory/`. If `.groove/` is absent, stop with an install hint.
 
-2. Read `memory.review_days` (default 5) from the `.groove/index.md` frontmatter.
+2. Determine date range from $ARGUMENTS: `week` = last 7 days, `month` = last 30 days, `all` = everything. Call the start `<since>`.
 
-3. Determine date range from $ARGUMENTS: `week` = last 7 days, `month` = last 30 days, `all` = everything. Call the start `<since>`.
-
-4. **Compound funnel**:
+3. **Compound funnel**:
    - Captured: count `## YYYY-MM-DD` dated entries across `.groove/memory/learned/*.md` (exclude `signals.md`) — total, and those with date ≥ `<since>`.
    - Graduated: count `[graduated YYYY-MM-DD]` markers across the same files — total, and those ≥ `<since>`.
    - Graduation rate = graduated_total / captured_total as a percentage (`n/a` if none captured).
 
-5. **Adherence**:
-   - Daily-log coverage: of the last `review_days` business days (Mon–Fri, ending today), how many have `.groove/memory/daily/YYYY-MM-DD.md`.
+4. **Adherence**:
+   - Daily-log coverage: of the last 5 business days (Mon–Fri, ending today), how many have `.groove/memory/daily/YYYY-MM-DD.md`.
    - Streak: consecutive most-recent business days (back from today) that have a daily log; stop at the first gap.
    - Rollup freshness: `weekly` is `fresh` if a `.groove/memory/weekly/<ISO-year>-W<ISO-week>.md` exists for the current or previous week, else `stale`; `monthly` likewise for `.groove/memory/monthly/YYYY-MM.md`.
    - Ratings: parse `.groove/memory/learned/signals.md` table rows (`| YYYY-MM-DD | N/5 | note |`) with date ≥ `<since>`; report count and average (and a `▁▂▄▆█` sparkline if ≥ 3).
 
-6. **Velocity**:
+5. **Velocity**:
    - Commits: `git log --oneline --since=<since>` count.
    - Tasks: read the frontmatter of `.groove/tasks/tasks/*.md` and `.groove/tasks/archive/tasks/*.md`. Open = not `Done` (board only); closed = `Done` (board and archive); open mistakes/promises = non-Done tasks whose `parent_task_id` is the epic titled "Mistakes"/"Promises".
 
-7. Print the dashboard in the **Output format** below.
+6. Print the dashboard in the **Output format** below.
 
 ## Output format
 
@@ -71,7 +69,7 @@ Lessons captured: <N> (<n> this <period>)   Graduated: <G> (<g> this <period>)
 Graduation rate: <pct>
 
 ### 📿 Adherence
-Daily logs: <x>/<review_days> business days   Streak: <s> days
+Daily logs: <x>/5 business days   Streak: <s> days
 Rollups: weekly <fresh|stale>, monthly <fresh|stale>
 Ratings: <c> in period | avg <a>/5  <sparkline>
 

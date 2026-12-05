@@ -17,7 +17,6 @@ case "$period" in
 esac
 
 GROOVE=".groove"
-INDEX="${GROOVE}/index.md"
 if [ ! -d "$GROOVE" ]; then
   echo "stats: no .groove/ here — run from a groove project root, or /groove:admin-install" >&2
   exit 1
@@ -25,14 +24,7 @@ fi
 
 command -v python3 >/dev/null || { echo "stats: python3 not available" >&2; exit 1; }
 
-# ---- config (frontmatter) ---------------------------------------------------
-extract() { # <key> <default>  — reads a frontmatter key from .groove/index.md
-  local key="$1" default="${2:-}" val=""
-  [ -f "$INDEX" ] && val=$(sed -n '/^---$/,/^---$/p' "$INDEX" | grep "$key:" | head -1 | sed "s/.*${key}:[[:space:]]*//" | tr -d '[:space:]')
-  echo "${val:-$default}"
-}
-review_days=$(extract "review_days" "5")
-[[ "$review_days" =~ ^[0-9]+$ ]] || review_days=5
+coverage_days=5   # business days checked for a daily log: the last week
 
 # ---- date range -------------------------------------------------------------
 case "$period" in week) days=7;; month) days=30;; all) days=100000;; esac
@@ -76,7 +68,7 @@ PY
 )
 
 # ---- compute + render (local metrics in python) -----------------------------
-GROOVE="$GROOVE" PERIOD="$period" SINCE="$since" REVIEW_DAYS="$review_days" \
+GROOVE="$GROOVE" PERIOD="$period" SINCE="$since" COVERAGE_DAYS="$coverage_days" \
 TASKS_OPEN="$tasks_open" TASKS_CLOSED="$tasks_closed" GIT_COMMITS="$git_commits" \
 MISTAKES_OPEN="$mistakes_open" PROMISES_OPEN="$promises_open" \
 python3 - <<'PY'
@@ -85,7 +77,7 @@ import os, re, glob, datetime
 g          = os.environ["GROOVE"]
 period     = os.environ["PERIOD"]
 since      = datetime.date.fromisoformat(os.environ["SINCE"])
-review     = int(os.environ["REVIEW_DAYS"])
+review     = int(os.environ["COVERAGE_DAYS"])
 today      = datetime.date.today()
 mem        = os.path.join(g, "memory")
 learned    = os.path.join(mem, "learned")

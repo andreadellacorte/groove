@@ -13,7 +13,9 @@ Idempotent: once converted, a second run reports "nothing to migrate".
     Acceptance Criteria, Progress and Summary of Changes / Reasons for Scrapping sections move
     into Backlog.md's sections, everything else stays in the description
   - writes backlog.config.yml at the repo root and creates the task folders, in every repo: tasks are
-    always on in 2.0, so the tasks.storage key is removed whatever it was
+    always on in 2.0
+  - removes the settings 2.0 dropped (tasks.*, memory.review_days, git.*, herdr.worktree_root) and
+    leaves .groove/.gitignore exactly as it is
   - removes the bean files and .beans.yml only after every task was written
   - tasks.storage linear or github: nothing is imported; the user gets a note
 
@@ -260,10 +262,23 @@ def storage_of(cfg):
     return v.group(1) if v else ""
 
 
-def drop_storage(cfg):
-    """Remove tasks.storage (or the older tasks.backend), and the tasks: header if nothing is left under it."""
-    cfg = re.sub(r"^(tasks:[ \t]*\n(?:[ \t]+.*\n)*?)[ \t]+(?:storage|backend):.*\n", r"\1", cfg, count=1, flags=re.M)
-    return re.sub(r"^tasks:[ \t]*\n(?![ \t]+\S)", "", cfg, flags=re.M)
+# Keys groove 2.0 dropped: tasks.storage (tasks are always Backlog.md), the git.* strategy (.gitignore's
+# job), the display limits and review window (the skills decide), and herdr.worktree_root (a convention now).
+DROPPED = {"tasks": ["storage", "backend", "list_limit", "analyse_limit"], "memory": ["review_days"],
+           "git": ["memory", "tasks", "hooks"], "herdr": ["worktree_root"]}
+
+
+def drop_key(cfg, section, key):
+    """Remove section.key, and the section header if nothing is left under it. Returns (cfg, removed value)."""
+    m = re.search(r"^" + section + r":[ \t]*\n((?:[ \t]+.*\n)*)", cfg, re.M)
+    if not m:
+        return cfg, None
+    line = re.search(r"^[ \t]+" + key + r":[ \t]*(.*)\n", m.group(1), re.M)
+    if not line:
+        return cfg, None
+    body = m.group(1)[:line.start()] + m.group(1)[line.end():]
+    head = cfg[:m.start()] + (section + ":\n" + body if re.search(r"\S", body) else "")
+    return head + cfg[m.end():], line.group(1).split("#")[0].strip()
 
 
 def graph_path(cfg):
@@ -281,10 +296,14 @@ def main():
     storage = storage_of(cfg)
     new_cfg = cfg
 
-    # groove 2.0 always keeps tasks in Backlog.md: the tasks.storage key is gone.
-    if storage:
-        new_cfg = drop_storage(new_cfg)
-        changes.append("removed tasks.storage: {} (tasks are always Backlog.md now)".format(storage))
+    dropped = []
+    for section, keys in DROPPED.items():
+        for key in keys:
+            new_cfg, value = drop_key(new_cfg, section, key)
+            if value is not None:
+                dropped.append("{}.{}".format(section, key))
+    if dropped:
+        changes.append("removed settings groove 2.0 dropped: " + ", ".join(dropped))
     if storage in ("linear", "github"):
         warnings.append("groove 2.0 keeps tasks only in Backlog.md. Nothing was imported from {}: see "
                         "\"Importing from Linear or GitHub\" in migrations/1.0.0-to-2.0.0.md.".format(storage))
@@ -299,13 +318,16 @@ def main():
     beans = find_beans(beans_path, old_prefix) if os.path.isdir(beans_path) else []
     migrate_beans(beans, old_prefix, new_cfg, beans_path)
 
-    # Session briefs and reports (.groove/handoffs/) follow git.tasks, like the tasks themselves.
-    gi_path = p(".groove", ".gitignore")
-    gi = read(gi_path)
-    if re.search(r"^tasks/\s*$", gi, re.M) and not re.search(r"^handoffs/\s*$", gi, re.M):
-        changes.append("added handoffs/ to .groove/.gitignore (it follows git.tasks)")
+    # .groove/.gitignore is the user's file now: groove never rewrites it. Only say what may be worth adding.
+    gi = read(p(".groove", ".gitignore"))
+    if re.search(r"^/?tasks/?\s*$", gi, re.M) and not re.search(r"^/?handoffs/?\s*$", gi, re.M):
+        warnings.append(".groove/.gitignore ignores tasks/ but not handoffs/, where herdr session briefs and "
+                        "reports go; add handoffs/ if they should stay local too.")
+    buffer = p(".groove", ".cache", "git-activity-buffer.txt")
+    if os.path.exists(buffer):
+        changes.append("removed .groove/.cache/git-activity-buffer.txt (its hook is gone)")
         if APPLY:
-            write(gi_path, re.sub(r"^(tasks/\s*)$", r"\1\nhandoffs/", gi, count=1, flags=re.M))
+            os.remove(buffer)
 
     if new_cfg != cfg:
         if APPLY:
