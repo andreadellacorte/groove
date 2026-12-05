@@ -1,6 +1,6 @@
 ---
 name: watch
-description: "One check of grooveherdr's watch: what changed since the last check across every groovespace and the agents it follows (turns finished even while herdr shows idle, agents newly blocked, groovespaces newly behind, pull requests newly ready or failing, the board down), told to the user only when it matters. Meant to run under `/loop 2m /grooveherdr:watch` in the grooveherdr session; `config` sets what it follows."
+description: "One check of grooveherdr's watch: what changed since the last check across every groovespace and the agents it follows (turns finished even while herdr shows idle, agents newly blocked, groovespaces newly behind, pull requests newly ready or failing, the board down), told to the user only when it matters. Meant to run under `/loop 2m /grooveherdr:watch` in the grooveherdr session. `start` makes sure that loop runs (when asked to keep watch, and after a herdr restart); `config` sets what it follows."
 license: MIT
 allowed-tools: Bash(python3:*) Bash(herdr:*)
 metadata:
@@ -9,7 +9,7 @@ metadata:
 
 # watch
 
-Use $ARGUMENTS: empty for one check; `config <flags>` to change what it follows; `status` for the loop's state.
+Use $ARGUMENTS: empty for one check; `start` to make sure the loop runs; `config <flags>` to change what it follows; `status` for the loop's state.
 
 ## Outcome
 
@@ -17,6 +17,11 @@ The user hears about what changed since the last check, once, and only what need
 
 ## Steps
 
+0. **`start`** (from the user, from `/grooveherdr:status`, or sent by grooveherdr after a herdr restart): list your scheduled tasks with CronList.
+   - **One runs `/grooveherdr:watch`:** the watch is on; say so in one line. More than one: delete the extras with CronDelete.
+   - **None does:** start it with the loop skill and `2m /grooveherdr:watch` (the same as typing `/loop 2m /grooveherdr:watch`), and say so in one line.
+
+   Then stop. The loop's first run does the first check.
 1. **Check.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" check --notify`. It compares herdr's agents, the groovespaces and any followed pull requests with the last check, saves the new snapshot, and posts a herdr notification for an agent newly blocked, a groovespace newly behind, a pull request newly ready or failing, or the board down. It never reports this session's own turns.
 2. **Nothing new** (`no change`, or a `baseline` on the first run): reply with that one line and stop. No other commands.
 3. **For each change, one line**, most urgent first:

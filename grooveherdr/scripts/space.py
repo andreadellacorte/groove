@@ -210,6 +210,8 @@ def cmd_open(a):
         if result["agent"] == "running":
             import watch
             result["watch"] = watch.ensure_loop()  # no waiting here: open runs from a key binding
+            if result["watch"] and result["watch"].startswith(watch.BUSY):
+                result["watch"] = watch.ensure_loop_later()
     else:
         code, data = herdr("workspace", "create", "--cwd", home, "--label", label, "--no-focus")
         if code != 0:
