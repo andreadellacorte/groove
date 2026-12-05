@@ -3,7 +3,7 @@
 groove across [herdr](https://herdr.dev)'s terminal UI: one herdr, several **groovespaces**, and the **grooveherdr**, a Claude Code session that coordinates them. It's an optional second plugin in the groove repo. groove works without it; grooveherdr needs groove and herdr 0.9 or later.
 
 - **groovespace:** one repo with `.groove/`, with its git worktrees. herdr spaces stay what you use them for (areas of focus, for example). Which groovespace a pane belongs to comes from its folder.
-- **the grooveherdr space:** an always-on chat with the grooveherdr on the left, and a live **board** of every groovespace, herdr space and agent on the right. From the board you check in with any agent directly.
+- **the grooveherdr space:** an always-on chat with the grooveherdr on the left, and a live **board** of every herdr space and the Claude sessions in it on the right. From the board you check in with any session directly, or close one.
 - **the watch:** the grooveherdr checks every two minutes what changed (see [The watch](#the-watch)) and tells you what needs you.
 
 The plan and what comes next are in [groove#41](https://github.com/andreadellacorte/groove/issues/41).
@@ -36,9 +36,25 @@ The tab-bar entry and the board don't record that folder, which changes on every
 | Agents panel | sorted by priority, so agents that need you come first |
 | `prefix+o` | jump to the source of the grooveherdr's last notification (herdr's default key) |
 
-On the board: `↑↓` select, `enter` go to the agent, `p` peek at its last lines, `m` send it a message, `g` go to the grooveherdr chat, `r` refresh, `q` quit. The board is read-only apart from `m`.
+The board lists every herdr space in herdr's order, including spaces where no Claude session runs.
+- **Names:** each session goes by its tab's label, the name you gave the tab. A tab that still has herdr's number shows Claude's own title instead. When sessions share a tab, Claude's title follows in dim.
+- **Recaps:** one line on where each session is at: Claude's `※ recap:` line, or else the last line of its last reply.
+- **Marks:** one per session:
+  - `?` **waiting for you:** blocked on a question, or finished since you last looked with a question as its last line;
+  - `●` **working**;
+  - `✓` **done:** finished since you last looked;
+  - `○` **idle**.
 
-An agent that finished a turn since you last went to it or peeked is marked `finished` under NEEDS YOU, even when herdr shows it `idle`. herdr shows `done` only for panes that aren't focused. The header says whether the watch is on.
+  "Since you last looked" means since you went to the session or peeked, even if herdr shows it `idle`. herdr shows `done` only for panes that aren't focused.
+- **NEEDS YOU** gathers the waiting and done sessions. Each groovespace keeps a line, with its flags (behind, uncommitted). The header says whether the watch is on.
+
+Keys: `↑↓` select, `enter` go to the session, `p` peek at its last lines, `m` send it a message, `x` close the session, `X` close its space, `g` go to the grooveherdr chat, `r` refresh, `q` quit.
+
+**Closing** asks first, naming everything that will close: for a space, every tab with its sessions or `shell`.
+- **Idle or done sessions** get `/exit` first, so Claude saves them. The confirmation shows the `claude --resume <id>` that brings one back, and `closed-sessions.log` in grooveherdr's state folder keeps it.
+- **A working session, or one waiting for you,** closes only after you type `close`.
+- **A task's tab** (labelled with a task ID): closing it here skips `/groove:session-park`, and the confirmation says so.
+- **Never closed:** the grooveherdr's own space, its chat and its board.
 
 ## Commands (in the grooveherdr session)
 
@@ -84,7 +100,7 @@ They're also usable on their own, in Python 3.9 with the standard library:
 
 - `scripts/watch.py check | status | ensure-loop | config`: the watch (above). Its state is `watch.json` and `watch-heartbeat` in grooveherdr's state folder.
 - `scripts/groovespaces.py [--json | --line]` finds groovespaces in herdr's live panes, herdr's saved session, Claude Code's history and its registry (`~/.local/state/grooveherdr/groovespaces.json`). Repos under the system temp folders or the cache folder (`$XDG_CACHE_HOME`, default `~/.cache`) are skipped unless `--include-temp`. `--forget <path>` drops one for good: the registry remembers it, so it isn't added back from history. `--unforget <path>` lists it again. You can also tell the grooveherdr to forget a groovespace.
-- `scripts/board.py [--once]`: the board. `--once` prints it as text.
+- `scripts/board.py [--once]`: the board. `--once` prints it as text. It's the only script that reads panes, for the recaps.
 - `scripts/space.py open | board | config | layout` keeps the grooveherdr space. herdr's `layout.apply` builds it, and running it again never duplicates it. `open` also starts the watch loop again if it stopped. `board [--wait SECONDS]` only starts the board again if it isn't running: it never touches the chat or creates the space, so it's safe while herdr is still restoring.
 - `scripts/runner.py` writes `run` into grooveherdr's config folder: `run <script.py> [args]` runs a script from wherever herdr installed the plugin now.
 - `scripts/setup.py show | install | remove` writes the herdr settings above. They're checked with `herdr config check` before anything is written.

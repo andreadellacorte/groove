@@ -2,7 +2,7 @@
 # development `herdr plugin link /path/to/groove/grooveherdr`. Commands are argv arrays run from this directory.
 id = "grooveherdr"
 name = "grooveherdr"
-version = "0.2.2"
+version = "0.3.0"
 min_herdr_version = "0.9.0"
 description = "The grooveherdr space (an always-on chat with the grooveherdr next to a live board of every groovespace, space and agent) and a board popup."
 platforms = ["linux", "macos"]
@@ -17,7 +17,7 @@ command = ["python3", "scripts/space.py", "open"]
 [[actions]]
 id = "board"
 title = "grooveherdr: board"
-description = "The board of every groovespace, space and agent, in a popup"
+description = "The board of every space and Claude session, in a popup"
 contexts = ["global"]
 command = ["sh", "-c", "exec \"${HERDR_BIN_PATH:-herdr}\" plugin pane open --plugin grooveherdr --entrypoint board"]
 

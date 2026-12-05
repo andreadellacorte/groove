@@ -4,6 +4,27 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
+### ✨ New
+
+- **The board lists every herdr space, and names sessions as you do** (#58).
+  - **Every space** is listed in herdr's order, including spaces where no Claude session runs. The board now groups by space rather than by groovespace. Each groovespace keeps a line with its flags.
+  - **Tab names:** each session goes by its tab's label, not Claude's automatic title. A tab with herdr's default number falls back to Claude's title, and sessions sharing a tab add it in dim.
+  - **A one-line recap** shows where each session is at: Claude's `※ recap:` line, or the last line of its last reply. Only the board reads panes, cached until a session finishes another turn.
+  - **One clear mark** per session, with a legend: `?` waiting for you, `●` working, `✓` done, `○` idle.
+    - **Waiting for you:** blocked, or finished since you last looked with a question as its last line.
+    - **Done:** finished since you last looked, by the same rule as the watch.
+- **Close a session (`x`) or a space (`X`) from the board** (#58).
+  - **The confirmation names what closes:** the session, or every tab in the space.
+  - **Saved sessions:** idle and done sessions get `/exit` first, so they're saved. Their `claude --resume <id>` is shown and logged in `closed-sessions.log`.
+  - **Working sessions, and those waiting for you,** need you to type `close`.
+  - **Never closed:** the grooveherdr's own space, chat and board.
+
+### 🔧 Changes
+
+- `groovespaces.py` reports every herdr space with its tabs (`spaces`), and each agent's tab label (`tab`), read from `herdr tab list`.
+
 ## [0.2.2] - 2026-12-05
 
 ### 🐞 Fixes

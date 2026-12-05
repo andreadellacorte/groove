@@ -1,23 +1,32 @@
 #!/usr/bin/env python3
-"""grooveherdr board: every groovespace, its herdr spaces and agents, and what needs you, live in a terminal.
+"""grooveherdr board: every herdr space and the Claude sessions in it, what each is doing, and what needs you.
 
-Read-only: it never types into an agent except when you press `m` and write a message.
+Spaces are listed in herdr's order, including spaces where no Claude session runs. Each session is named by its
+herdr tab label, the name you gave the tab; when the tab still has herdr's default number, by Claude's own title
+(and when several sessions share a tab, Claude's title follows in dim). Next to it: one mark and a one-line recap
+(Claude's `※ recap:` line, or else the last line of its last reply).
 
-An agent that finished a turn since you last looked at it (went to it or peeked) is marked `finished` and listed
-under NEEDS YOU, even when herdr shows it `idle`: herdr shows `done` only for panes that aren't focused. What you've
-seen is kept in <state dir>/board-seen.json, so the marks survive a restart of the board.
+Marks:  ? waiting for you   blocked on a question, or finished since you last looked with a question as its last line
+        ● working           ✓ done: finished since you last looked        ○ idle
+"Since you last looked" is the watch's rule: herdr's completion_seq went up since you went to the session or peeked
+(<state dir>/board-seen.json keeps what you've seen), because herdr shows a focused pane `idle`, never `done`.
 
-Keys:  ↑↓ (or k j) select an agent    enter  go to it (herdr agent focus)    p  peek at its last lines
-       m  send it a message           g      go to the grooveherdr chat       r  refresh now    q  quit
+Keys:  ↑↓ (or k j) select    enter  go to the session    p  peek at its last lines    m  send it a message
+       x  close the session  X      close its space      g  go to the grooveherdr      r  refresh    q  quit
+Closing asks first and names everything that will close. An idle or done session gets `/exit` first, so it's
+saved; the board shows and logs (<state dir>/closed-sessions.log) the `claude --resume <id>` that brings it back.
+A working session, or one waiting for you, closes only after you type `close`. The grooveherdr's own space, chat
+and board are never closed. Apart from closing and `m`, the board never types into anything.
 
-Usage: board.py [--once] [--report FILE] [--interval SECONDS]
+Usage: board.py [--once] [--json] [--report FILE] [--interval SECONDS]
   --once      print the board as plain text and exit (also used when there is no terminal)
-  --report    read a saved `groovespaces.py --json` report instead of asking herdr (for tests)
+  --report    read a saved `groovespaces.py --json` report instead of asking herdr (for tests); no recaps
 Python 3.9, standard library only.
 """
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -25,18 +34,109 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import groovespaces  # noqa: E402
 
-GLYPH = {"blocked": "?", "done": "✓", "finished": "✓", "working": "●", "idle": "○", "unknown": "·"}
+GLYPH = {"waiting": "?", "working": "●", "done": "✓", "idle": "○"}
+LABEL = {"waiting": "waiting", "working": "working", "done": "done", "idle": "idle"}
+LEGEND = "? waiting for you  ● working  ✓ done  ○ idle"
 # herdr redraws panes and pins the 8 basic colours to standard xterm values (red becomes #cd0000), whatever the
 # terminal's theme. 256-colour indices pass through as they are, so the board uses ones close to Catppuccin.
-COLORS_256 = {"blocked": 211, "done": 151, "finished": 151, "working": 223, "warn": 216, "idle": 245, "unknown": 245,
-              "dim": 243}
+COLORS_256 = {"waiting": 211, "done": 151, "working": 223, "warn": 216, "idle": 245, "dim": 243}
 SELECTED_BG_256 = 237
-COLORS_8 = {"blocked": 1, "done": 2, "finished": 2, "working": 3, "warn": 3, "idle": -1, "unknown": -1, "dim": -1}
-ORDER = {"blocked": 0, "done": 1, "finished": 1, "working": 2, "idle": 3, "unknown": 4}
+COLORS_8 = {"waiting": 1, "done": 2, "working": 3, "warn": 3, "idle": -1, "dim": -1}
+ORDER = {"waiting": 0, "done": 1, "working": 2, "idle": 3}
 COORDINATOR = "grooveherdr"
+TASK_ID = re.compile(r"^[A-Za-z]+-\d+(\.\d+)*$")
 
 
-# ---------------------------------------------------------------- model
+# ---------------------------------------------------------------- what a session is doing
+
+def asks(text):
+    """True when a line ends with a question."""
+    return (text or "").rstrip().rstrip("`*\"' ").endswith("?")
+
+
+def mark(state, finished_unseen=False, recap=""):
+    """One of waiting / working / done / idle. herdr's `done` and a turn finished since you last looked count as done,
+    or as waiting when their last line asks you something."""
+    if state == "blocked":
+        return "waiting"
+    if state == "working":
+        return "working"
+    if state == "done" or finished_unseen:
+        return "waiting" if asks(recap) else "done"
+    return "idle"
+
+
+TOOL_CALL = re.compile(r"^([A-Z][a-z]+[A-Z][A-Za-z]*(\(|$)|[A-Z][A-Za-z]*\()")  # CronList, Bash(…), Skill(…)
+
+
+def recap_of(text):
+    """One line on where a session is at, from its pane's last lines: the last `※ recap:` line Claude Code prints in
+    an idle session, or else the last line of its last reply (tool calls and their output skipped)."""
+    lines = [l.rstrip() for l in (text or "").splitlines()]
+    for l in reversed(lines):
+        m = re.match(r"^\s*※\s*recap:\s*(.*)$", l)
+        if m:
+            return re.sub(r"\s*\(turn off recaps in /config\)\s*$", "", m.group(1)).strip()
+    blocks, block = [], None
+    for l in lines:
+        m = re.match(r"^⏺\s+(.*)$", l)
+        if m:
+            body = m.group(1).strip()
+            block = None if TOOL_CALL.match(body) else [body]
+            if block is not None:
+                blocks.append(block)
+        elif block is not None and l.startswith("  ") and l.strip() and not l.strip().startswith("⎿"):
+            block.append(l.strip())
+        elif block is not None and l.strip() and not l.startswith("  "):
+            block = None  # a status line, the prompt or a rule ends the reply
+    return blocks[-1][-1] if blocks else ""
+
+
+def herdr(*args, timeout=15):
+    try:
+        p = subprocess.run(["herdr"] + list(args), capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout or p.stderr
+    except Exception as e:
+        return 1, str(e)
+
+
+def herdr_json(*args):
+    code, out = herdr(*args)
+    try:
+        data = json.loads(out) if out.strip().startswith("{") else {}
+    except ValueError:
+        data = {}
+    return (data.get("result") or {}) if code == 0 and "error" not in data else {}
+
+
+def peek(pane_id, lines=60):
+    code, out = herdr("agent", "read", pane_id, "--source", "recent-unwrapped", "--lines", str(lines))
+    return out if code == 0 else "couldn't read {}: {}".format(pane_id, out.strip()[:200])
+
+
+class Recaps:
+    """Recaps read from the panes, kept until the session finishes another turn or changes state, and read again on a
+    full refresh (Claude Code prints `※ recap:` some time after a session goes idle). Only the board reads panes:
+    groovespaces.py, which the watch and the tab bar run often, doesn't."""
+
+    def __init__(self, read=None):
+        self.read = read or (lambda pane: peek(pane, 80))
+        self.cache = {}
+
+    def update(self, report, full=False):
+        out = {}
+        for a in all_agents(report):
+            pane = a.get("pane_id")
+            key = (a.get("completion_seq"), a.get("state"))
+            hit = self.cache.get(pane)
+            if hit and hit[0] == key and not full:
+                out[pane] = hit[1]
+                continue
+            text = recap_of(self.read(pane))
+            self.cache[pane] = (key, text)
+            out[pane] = text
+        return out
+
 
 class Seen:
     """The completion_seq of each agent when you last looked at it, saved in the state folder. An agent seen for
@@ -61,9 +161,9 @@ class Seen:
             self.save()
         return self.seqs
 
-    def look(self, agent):
-        if agent.get("pane_id"):
-            self.seqs[agent["pane_id"]] = agent.get("seq", 0)
+    def look(self, item):
+        if item.get("kind") == "session" and item.get("pane_id"):
+            self.seqs[item["pane_id"]] = item.get("seq", 0)
             self.save()
 
     def save(self):
@@ -81,99 +181,231 @@ def all_agents(report):
     return [a for g in report.get("groovespaces", []) for a in g.get("agents_detail", [])] + report.get("other_agents", [])
 
 
-def build_model(report, seen=None):
+# ---------------------------------------------------------------- model
+
+def build_model(report, seen=None, recaps=None):
     """What the board shows, independent of how it's drawn.
 
-    needs_you: blocked agents, then done and finished ones (a turn finished since you last looked; `seen` maps
-               pane → completion_seq when you last looked), across every groovespace
-    sections:  one per groovespace (plus "outside groovespaces"), each with its spaces and their agents
-    order:     every agent once, in the order the selection moves through them
+    needs_you:    sessions waiting for you, then done ones
+    groovespaces: one line each (version, tasks, today's log) with its flags (behind, uncommitted)
+    spaces:       every herdr space in herdr's order, each with its sessions in tab order (none for an empty space)
+    order:        what the selection moves through: the sessions, and empty spaces (so `X` can close one)
     """
-    sections, order, needs = [], [], []
+    recaps = recaps or {}
+    gs_of = {a.get("pane_id"): g["name"] for g in report.get("groovespaces", []) for a in g.get("agents_detail", [])}
+    agents = all_agents(report)
+    per_tab = {}
+    for a in agents:
+        per_tab[a.get("tab_id")] = per_tab.get(a.get("tab_id"), 0) + 1
 
-    def agent(a, gs):
-        seq, state = int(a.get("completion_seq") or 0), a.get("state") or "unknown"
-        if (seen is not None and state == "idle" and a.get("name") != COORDINATOR
-                and seq > seen.get(a.get("pane_id"), seq)):
-            state = "finished"  # herdr says idle (its pane is focused), but it finished a turn you haven't seen
-        return {"pane_id": a.get("pane_id"), "space": a.get("workspace") or "?", "state": state, "seq": seq,
-                "title": (a.get("title") or a.get("agent") or "").strip(), "groovespace": gs}
+    def session(a):
+        state, seq, pane = a.get("state") or "unknown", int(a.get("completion_seq") or 0), a.get("pane_id")
+        unseen = (seen is not None and state == "idle" and a.get("name") != COORDINATOR and seq > seen.get(pane, seq))
+        recap = recaps.get(pane) or ""
+        title = (a.get("title") or a.get("agent") or "").strip()
+        tab = groovespaces.tab_name(a.get("tab"))
+        return {"kind": "session", "pane_id": pane, "tab_id": a.get("tab_id"), "workspace_id": a.get("workspace_id"),
+                "space": a.get("workspace") or "?", "name": tab or title or pane,
+                "detail": title if tab and title and per_tab.get(a.get("tab_id"), 0) > 1 else "",
+                "tab": tab, "mark": mark(state, unseen, recap), "state": state, "seq": seq, "recap": recap,
+                "groovespace": gs_of.get(pane), "agent_name": a.get("name") or "", "cwd": a.get("cwd") or ""}
 
+    sessions = [session(a) for a in agents]
+    spaces, placed = [], set()
+    for w in report.get("spaces") or []:
+        tab_order = {t.get("tab_id"): i for i, t in enumerate(w.get("tabs", []))}
+        mine = sorted((s for s in sessions if s["workspace_id"] == w.get("workspace_id")),
+                      key=lambda s: (tab_order.get(s["tab_id"], 99), s["pane_id"] or ""))
+        placed.update(id(s) for s in mine)
+        spaces.append({"kind": "space", "workspace_id": w.get("workspace_id"), "space": w.get("label") or "?",
+                       "sessions": mine, "tabs": w.get("tabs", [])})
+    rest = {}
+    for s in sessions:  # reports without `spaces` (older ones, tests): group by the space's label
+        if id(s) not in placed:
+            rest.setdefault(s["space"], []).append(s)
+    for label in sorted(rest, key=str.lower):
+        spaces.append({"kind": "space", "workspace_id": rest[label][0]["workspace_id"], "space": label,
+                       "sessions": sorted(rest[label], key=lambda s: (ORDER[s["mark"]], s["name"])), "tabs": []})
+
+    needs = sorted((s for s in sessions if s["mark"] in ("waiting", "done")), key=lambda s: (ORDER[s["mark"]], s["name"]))
+    groove = []
     for g in report.get("groovespaces", []):
-        agents = [agent(a, g["name"]) for a in g.get("agents_detail", [])]
-        tasks = ", ".join("{} {}".format(n, s) for s, n in sorted(g.get("tasks", {}).items())) or "no tasks"
+        tasks = ", ".join("{} {}".format(n, st) for st, n in sorted(g.get("tasks", {}).items())) or "no tasks"
         flags = list(g.get("needs_upgrade", []))
         if g.get("uncommitted"):
             flags.append("{} uncommitted".format(g["uncommitted"]))
-        sections.append({"name": g["name"], "summary": "groove {} · {} · log today {}".format(
-            g.get("groove_version") or "?", tasks, "✓" if g.get("daily_log_today") else "–"),
-            "flags": flags, "spaces": group(agents)})
-    other = [agent(a, None) for a in report.get("other_agents", [])]
-    if other:
-        sections.append({"name": "outside groovespaces", "summary": "", "flags": [], "spaces": group(other)})
-    for sec in sections:
-        for sp in sec["spaces"]:
-            for a in sp["agents"]:
-                if a["state"] in ("blocked", "done", "finished"):
-                    needs.append(a)
-    needs.sort(key=lambda a: ORDER.get(a["state"], 9))
-    order = list(needs) + [a for sec in sections for sp in sec["spaces"] for a in sp["agents"] if a not in needs]
+        groove.append({"name": g["name"], "summary": "groove {} · {} · log today {}".format(
+            g.get("groove_version") or "?", tasks, "✓" if g.get("daily_log_today") else "–"), "flags": flags})
+    order = list(needs)
+    for sp in spaces:
+        rest_of = [s for s in sp["sessions"] if s not in needs]
+        order += rest_of if sp["sessions"] else [sp]
     watch = {"running": "watch on", "stale": "watch off"}.get(groovespaces.watch_state(), "")
-    return {"needs_you": needs, "sections": sections, "order": order,
-            "counts": {"groovespaces": len(report.get("groovespaces", [])), "agents": len(order), "needs_you": len(needs)},
+    return {"needs_you": needs, "groovespaces": groove, "spaces": spaces, "order": order,
+            "counts": {"spaces": len(spaces), "sessions": len(sessions), "needs_you": len(needs)},
             "notes": report.get("notes", []), "watch": watch}
 
 
-def group(agents):
-    spaces = {}
-    for a in agents:
-        spaces.setdefault(a["space"], []).append(a)
-    return [{"space": name, "agents": sorted(items, key=lambda a: (ORDER.get(a["state"], 9), a["title"]))}
-            for name, items in sorted(spaces.items(), key=lambda kv: kv[0].lower())]
+def session_text(s):
+    """The parts of a session's row: mark, name, dim detail and recap."""
+    return ("{} {:<8}".format(GLYPH[s["mark"]], LABEL[s["mark"]]), s["name"],
+            " · " + s["detail"] if s["detail"] else "", " — " + s["recap"] if s["recap"] else "")
 
 
 # ---------------------------------------------------------------- plain text
 
 def render_text(model, width=100):
     c = model["counts"]
-    lines = ["grooveherdr board · {} groovespaces · {} agents · {} need you{}".format(
-        c["groovespaces"], c["agents"], c["needs_you"], " · " + model["watch"] if model.get("watch") else ""), ""]
+    lines = ["grooveherdr board · {} spaces · {} sessions · {} need you{}".format(
+        c["spaces"], c["sessions"], c["needs_you"], " · " + model["watch"] if model.get("watch") else ""), LEGEND, ""]
     lines.append("NEEDS YOU" if model["needs_you"] else "NEEDS YOU  nothing")
-    for a in model["needs_you"]:
-        lines.append("  {} {:<8} {} · {} · {}".format(GLYPH[a["state"]], a["state"], a["groovespace"] or "–",
-                                                    a["space"], a["title"])[:width])
-    for sec in model["sections"]:
-        lines.append("")
-        lines.append("{}  {}".format(sec["name"], sec["summary"]).rstrip()[:width])
-        for f in sec["flags"]:
-            lines.append("  ⚠ " + f)
-        for sp in sec["spaces"]:
-            glyphs = " ".join(GLYPH.get(a["state"], "·") for a in sp["agents"])
-            lines.append("  {:<22} {}".format(sp["space"][:22], glyphs)[:width])
+    for s in model["needs_you"]:
+        m, name, detail, recap = session_text(s)
+        lines.append("  {} {}{} · {}{}".format(m, name, detail, s["space"], recap)[:width])
+    if model["groovespaces"]:
+        lines += ["", "GROOVESPACES"]
+        for g in model["groovespaces"]:
+            lines.append("  {}  {}".format(g["name"], g["summary"])[:width])
+            lines += ["    ⚠ " + f for f in g["flags"]]
+    for sp in model["spaces"]:
+        lines += ["", sp["space"]]
+        if not sp["sessions"]:
+            lines.append("  (no Claude sessions)")
+        for s in sp["sessions"]:
+            m, name, detail, recap = session_text(s)
+            lines.append("  {} {}{}{}".format(m, name, detail, recap)[:width])
     for n in model["notes"]:
-        lines.append("")
-        lines.append("note: " + n)
+        lines += ["", "note: " + n]
     return "\n".join(lines)
 
 
-# ---------------------------------------------------------------- herdr actions
+# ---------------------------------------------------------------- closing
 
-def herdr(*args, timeout=15):
+def protected_spaces():
+    """Workspace ids the board never closes: the grooveherdr space (its label from space.py's settings), the space of
+    the agent named grooveherdr, and the space the board itself runs in."""
+    ids = set()
     try:
-        p = subprocess.run(["herdr"] + list(args), capture_output=True, text=True, timeout=timeout)
-        return p.returncode, p.stdout or p.stderr
-    except Exception as e:
-        return 1, str(e)
+        import space
+        label = space.load_config().get("label", COORDINATOR)
+    except Exception:
+        label = COORDINATOR
+    for w in herdr_json("workspace", "list").get("workspaces", []):
+        if (w.get("label") or "").lower() == label.lower():
+            ids.add(w.get("workspace_id"))
+    coordinator = herdr_json("agent", "get", COORDINATOR).get("agent") or {}
+    if coordinator.get("workspace_id"):
+        ids.add(coordinator["workspace_id"])
+    if os.environ.get("HERDR_WORKSPACE_ID"):
+        ids.add(os.environ["HERDR_WORKSPACE_ID"])
+    return ids
 
 
-def peek(pane_id, lines=60):
-    code, out = herdr("agent", "read", pane_id, "--source", "recent-unwrapped", "--lines", str(lines))
-    return out if code == 0 else "couldn't read {}: {}".format(pane_id, out.strip()[:200])
+def session_id(pane):
+    return ((herdr_json("agent", "get", pane).get("agent") or {}).get("agent_session") or {}).get("value") or ""
+
+
+def session_plan(s, protected):
+    """What closing a session means, before asking: {"refuse": why} or {"lines": [...], "word": "close"|None, "id": sid}."""
+    if s.get("agent_name") == COORDINATOR or s.get("workspace_id") in protected \
+            or s.get("pane_id") == os.environ.get("HERDR_PANE_ID"):
+        return {"refuse": "that's the grooveherdr's own space or session; the board doesn't close it"}
+    sid = session_id(s["pane_id"])
+    lines = ["Close {} in {}?".format(s["name"], s["space"])]
+    if sid:
+        lines.append("Its Claude session is kept: `claude --resume {}`{}.".format(
+            sid, " in {}".format(s["cwd"]) if s.get("cwd") else ""))
+    if TASK_ID.match(s.get("tab") or ""):
+        lines.append("This is task {}'s tab: closing it here skips /groove:session-park.".format(s["tab"]))
+    word = None
+    if s["mark"] in ("working", "waiting"):
+        lines.append("It's {} right now.".format("working" if s["mark"] == "working" else "waiting for you"))
+        word = "close"
+    return {"lines": lines, "word": word, "id": sid}
+
+
+def log_closed(space, name, sid, cwd):
+    if not sid:
+        return
+    try:
+        path = os.path.join(groovespaces.state_dir(), "closed-sessions.log")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as f:
+            f.write("{} · {} · {} · claude --resume {}{}\n".format(time.strftime("%Y-%m-%d %H:%M"), space, name, sid,
+                                                                  " · " + cwd if cwd else ""))
+    except Exception:
+        pass
+
+
+def exit_session(pane, state, wait=15.0, sleep=time.sleep):
+    """`/exit` an idle or done session so Claude saves it, and wait until herdr no longer lists its agent. A working or
+    blocked session would take `/exit` as input to its turn or its dialog, so it isn't sent one."""
+    if state not in ("idle", "done"):
+        return
+    herdr("agent", "prompt", pane, "/exit")
+    end = time.time() + wait
+    while time.time() < end and herdr_json("agent", "get", pane).get("agent"):
+        sleep(0.5)
+
+
+def close_session(s, sid, sleep=time.sleep):
+    exit_session(s["pane_id"], s["state"], sleep=sleep)
+    code, out = herdr("pane", "close", s["pane_id"])
+    log_closed(s["space"], s["name"], sid, s.get("cwd"))
+    if code != 0 and "not found" not in out:
+        return "couldn't close {}: {}".format(s["name"], out.strip()[:120])
+    return "closed {}{}".format(s["name"], "; resume: claude --resume {}".format(sid) if sid else "")
+
+
+def space_plan(sp, model, protected):
+    """What closing a space means: every tab in it, with its sessions (and their resume ids) or `shell`."""
+    if sp.get("workspace_id") in protected:
+        return {"refuse": "that's the grooveherdr's own space (or the board's); the board doesn't close it"}
+    wid = sp["workspace_id"]
+    known = {s["pane_id"]: s for s in model.get("order", []) + model.get("needs_you", []) if s.get("kind") == "session"}
+    for other in model.get("spaces", []):
+        for s in other["sessions"]:
+            known.setdefault(s["pane_id"], s)
+    tabs = herdr_json("tab", "list", "--workspace", wid).get("tabs", [])
+    panes = herdr_json("pane", "list", "--workspace", wid).get("panes", [])
+    lines, sessions, word = ["Close the space {} and everything in it?".format(sp["space"])], [], None
+    for t in sorted(tabs, key=lambda t: t.get("number") or 0):
+        here = [p for p in panes if p.get("tab_id") == t.get("tab_id")]
+        label = t.get("label") or "?"
+        parts = []
+        for p in here:
+            s = known.get(p.get("pane_id"))
+            if p.get("agent") and s:
+                sid = session_id(p["pane_id"])
+                sessions.append((s, sid))
+                notes = [LABEL[s["mark"]]] + (["claude --resume " + sid] if sid else [])
+                if TASK_ID.match(s.get("tab") or ""):
+                    notes.append("skips /groove:session-park")
+                parts.append("{} ({})".format(s["name"], ", ".join(notes)))
+                if s["mark"] in ("working", "waiting"):
+                    word = "close"
+            else:
+                parts.append("shell")
+        lines.append("  tab {}: {}".format(label, "; ".join(parts) or "empty"))
+    if word:
+        lines.append("Something in it is working or waiting for you.")
+    return {"lines": lines, "word": word, "sessions": sessions}
+
+
+def close_space(sp, sessions, sleep=time.sleep):
+    for s, sid in sessions:
+        exit_session(s["pane_id"], s["state"], sleep=sleep)
+        log_closed(sp["space"], s["name"], sid, s.get("cwd"))
+    code, out = herdr("workspace", "close", sp["workspace_id"])
+    if code != 0:
+        return "couldn't close {}: {}".format(sp["space"], out.strip()[:120])
+    ids = [sid for _, sid in sessions if sid]
+    return "closed {}{}".format(sp["space"], "; sessions kept, see closed-sessions.log" if ids else "")
 
 
 # ---------------------------------------------------------------- curses UI
 
-def run_ui(load, interval, look=lambda agent: None):
+def run_ui(load, interval, look=lambda item: None):
     import curses
 
     def main(scr):
@@ -209,6 +441,8 @@ def run_ui(load, interval, look=lambda agent: None):
             if key == -1:
                 continue
             message = ""
+            item = order[sel] if order else None
+            is_session = bool(item) and item.get("kind") == "session"
             if key in (ord("q"), 27):
                 return
             if key in (curses.KEY_DOWN, ord("j")):
@@ -220,22 +454,41 @@ def run_ui(load, interval, look=lambda agent: None):
             elif key == ord("g"):
                 code, out = herdr("agent", "focus", COORDINATOR)
                 message = "went to the grooveherdr" if code == 0 else "no agent named grooveherdr"
-            elif order and key in (curses.KEY_ENTER, 10, 13):
-                code, out = herdr("agent", "focus", order[sel]["pane_id"])
-                message = "went to {}".format(order[sel]["title"] or order[sel]["pane_id"]) if code == 0 else out[:120]
+            elif is_session and key in (curses.KEY_ENTER, 10, 13):
+                code, out = herdr("agent", "focus", item["pane_id"])
+                message = "went to {}".format(item["name"]) if code == 0 else out[:120]
                 if code == 0:
-                    look(order[sel])
+                    look(item)
                     model, loaded = load(full=False), time.time()
-            elif order and key == ord("p"):
-                show(scr, curses, "peek: {} · {}".format(order[sel]["space"], order[sel]["title"]),
-                     peek(order[sel]["pane_id"]))
-                look(order[sel])
+            elif is_session and key == ord("p"):
+                show(scr, curses, "peek: {} · {}".format(item["space"], item["name"]), peek(item["pane_id"]))
+                look(item)
                 model, loaded = load(full=False), time.time()
-            elif order and key == ord("m"):
-                text = ask(scr, curses, "message to {}: ".format(order[sel]["title"] or order[sel]["pane_id"]))
+            elif is_session and key == ord("m"):
+                text = ask(scr, curses, "message to {}: ".format(item["name"]))
                 if text:
-                    code, out = herdr("agent", "prompt", order[sel]["pane_id"], text)
+                    code, out = herdr("agent", "prompt", item["pane_id"], text)
                     message = "sent" if code == 0 else "not sent: " + out.strip()[:120]
+            elif is_session and key == ord("x"):
+                plan = session_plan(item, protected_spaces())
+                if "refuse" in plan:
+                    message = plan["refuse"]
+                elif confirm(scr, curses, "close session", plan["lines"], plan["word"]):
+                    message = close_session(item, plan["id"])
+                    model, loaded = load(full=False), time.time()
+                else:
+                    message = "nothing closed"
+            elif item and key == ord("X"):
+                sp = item if item.get("kind") == "space" else next(
+                    (x for x in model["spaces"] if x["workspace_id"] == item.get("workspace_id")), None)
+                plan = space_plan(sp, model, protected_spaces()) if sp else {"refuse": "no space selected"}
+                if "refuse" in plan:
+                    message = plan["refuse"]
+                elif confirm(scr, curses, "close space", plan["lines"], plan["word"]):
+                    message = close_space(sp, plan["sessions"])
+                    model, loaded = load(full=False), time.time()
+                else:
+                    message = "nothing closed"
 
     curses.wrapper(main)
 
@@ -243,44 +496,65 @@ def run_ui(load, interval, look=lambda agent: None):
 def draw(scr, curses, model, sel, colors, message):
     scr.erase()
     h, w = scr.getmaxyx()
-    rows = []  # (text, attr, agent-or-None)
+    dim = colors.get("dim", curses.A_DIM)
+    rows = []  # ([(text, attr), ...], item-or-None)
+
+    def session_row(s, indent):
+        m, name, detail, recap = session_text(s)
+        return ([(indent + m + " ", colors.get(s["mark"], 0)), (name, curses.A_BOLD), (detail, dim), (recap, dim)], s)
+
     c = model["counts"]
-    rows.append(("grooveherdr board · {} groovespaces · {} agents · {} need you · {}{}".format(
-        c["groovespaces"], c["agents"], c["needs_you"], time.strftime("%H:%M:%S"),
-        " · " + model["watch"] if model.get("watch") else ""), curses.A_BOLD, None))
-    rows.append(("", 0, None))
-    rows.append(("NEEDS YOU" + ("" if model["needs_you"] else "  nothing"), curses.A_BOLD, None))
-    for a in model["needs_you"]:
-        rows.append(("  {} {} · {} · {}".format(GLYPH[a["state"]], a["groovespace"] or "–", a["space"], a["title"]),
-                     colors.get(a["state"], 0), a))
-    for sec in model["sections"]:
-        rows.append(("", 0, None))
-        rows.append(("{}  {}".format(sec["name"], sec["summary"]).rstrip(), curses.A_BOLD, None))
-        for f in sec["flags"]:
-            rows.append(("  ⚠ " + f, colors.get("warn", 0), None))
-        for sp in sec["spaces"]:
-            rows.append(("  " + sp["space"], colors.get("dim", curses.A_DIM), None))
-            for a in sp["agents"]:
-                if a in model["needs_you"]:
-                    continue
-                rows.append(("    {} {}".format(GLYPH.get(a["state"], "·"), a["title"] or a["pane_id"]),
-                             colors.get(a["state"], 0), a))
+    rows.append(([("grooveherdr board · {} spaces · {} sessions · {} need you · {}{}".format(
+        c["spaces"], c["sessions"], c["needs_you"], time.strftime("%H:%M:%S"),
+        " · " + model["watch"] if model.get("watch") else ""), curses.A_BOLD)], None))
+    rows.append(([(LEGEND, dim)], None))
+    rows.append(([("", 0)], None))
+    rows.append(([("NEEDS YOU" + ("" if model["needs_you"] else "  nothing"), curses.A_BOLD)], None))
+    for s in model["needs_you"]:
+        segs, _ = session_row(s, "  ")
+        rows.append((segs[:3] + [(" · " + s["space"], dim), segs[3]], s))
+    if model["groovespaces"]:
+        rows.append(([("", 0)], None))
+        rows.append(([("GROOVESPACES", curses.A_BOLD)], None))
+        for g in model["groovespaces"]:
+            rows.append(([("  " + g["name"] + "  ", curses.A_BOLD), (g["summary"], dim)], None))
+            for f in g["flags"]:
+                rows.append(([("    ⚠ " + f, colors.get("warn", 0))], None))
+    for sp in model["spaces"]:
+        rows.append(([("", 0)], None))
+        if not sp["sessions"]:
+            rows.append(([(sp["space"], curses.A_BOLD), ("  (no Claude sessions)", dim)], sp))
+            continue
+        rows.append(([(sp["space"], curses.A_BOLD)], None))
+        for s in sp["sessions"]:  # all of them, also those under NEEDS YOU: a space shows everything in it
+            rows.append(session_row(s, "  "))
     order = model["order"]
     current = order[sel] if order else None
-    sel_row = next((i for i, r in enumerate(rows) if r[2] is current and current is not None), 0)
+    sel_row = next((i for i, r in enumerate(rows) if current is not None and r[1] is current), 0)
     top = max(0, sel_row - (h - 4) // 2)
     selected = colors.get("_selected", {})
-    for y, (text, attr, a) in enumerate(rows[top:top + h - 3]):
-        if a is not None and a is current:
-            # a quiet bar with a marker, not reverse video: on herdr, reversed basic red is a solid #cd0000 block
-            attr = selected.get(a["state"], curses.A_BOLD) | curses.A_BOLD
-            text = "›" + text[1:] if text.startswith(" ") else text
-            text = text.ljust(w - 1)
-        try:
-            scr.addnstr(y, 0, text, w - 1, attr)
-        except curses.error:
-            pass
-    footer = message or "↑↓ select · enter go to agent · p peek · m message · g grooveherdr · r refresh · q quit"
+    for y, (segs, item) in enumerate(rows[top:top + h - 3]):
+        x = 0
+        chosen = item is not None and item is current
+        for i, (text, attr) in enumerate(segs):
+            if not text or x >= w - 1:
+                continue
+            if chosen:
+                # a quiet bar with a marker, not reverse video: on herdr, reversed basic red is a solid #cd0000 block
+                attr = selected.get(item.get("mark", "idle"), curses.A_BOLD) | curses.A_BOLD
+                if i == 0 and text.startswith(" "):
+                    text = "›" + text[1:]
+            try:
+                scr.addnstr(y, x, text, w - 1 - x, attr)
+            except curses.error:
+                pass
+            x += len(text)
+        if chosen and x < w - 1:
+            try:
+                scr.addnstr(y, x, " " * (w - 1 - x), w - 1 - x, selected.get(item.get("mark", "idle"), curses.A_BOLD))
+            except curses.error:
+                pass
+    footer = message or "↑↓ select · enter go · p peek · m message · x close session · X close space · g grooveherdr · r refresh · q quit"
     try:
         scr.addnstr(h - 1, 0, footer, w - 1, curses.A_DIM)
     except curses.error:
@@ -304,6 +578,35 @@ def show(scr, curses, title, text):
     scr.timeout(-1)
     scr.getch()
     scr.timeout(250)
+
+
+def confirm(scr, curses, title, lines, word=None):
+    """Show what will close and ask. Without `word`, `y` goes ahead; with it, the user has to type the word."""
+    h, w = scr.getmaxyx()
+    height = min(h - 2, len(lines) + 5)
+    win = curses.newwin(height, w - 4, max(1, (h - height) // 2), 2)
+    win.box()
+    win.addnstr(0, 2, " {} ".format(title), w - 10, curses.A_BOLD)
+    for y, line in enumerate(lines[:height - 4], 1):
+        try:
+            win.addnstr(y, 2, line, w - 9)
+        except curses.error:
+            pass
+    prompt = "type {} to go ahead, anything else cancels: ".format(word) if word else "y to go ahead, any other key cancels"
+    win.addnstr(height - 2, 2, prompt, w - 9, curses.A_BOLD)
+    win.refresh()
+    scr.timeout(-1)
+    try:
+        if word:
+            curses.echo()
+            curses.curs_set(1)
+            typed = win.getstr(height - 2, min(2 + len(prompt), w - 10), 20).decode("utf-8", "replace").strip()
+            curses.noecho()
+            curses.curs_set(0)
+            return typed == word
+        return win.getch() in (ord("y"), ord("Y"))
+    finally:
+        scr.timeout(250)
 
 
 def ask(scr, curses, prompt):
@@ -331,19 +634,19 @@ def main():
     ap.add_argument("--interval", type=float, default=3.0)
     ap.add_argument("--json", action="store_true", help="with --once: print the model as JSON")
     a = ap.parse_args()
-
     seen = Seen(persist=not a.report)  # a saved report (tests) never touches the real state folder
+    recaps = Recaps()
 
     def load(full=True):
         if a.report:
             report = json.loads(open(a.report).read())
-        else:
-            report = groovespaces.collect(history=full)
-        return build_model(report, seen.update(report))
+            return build_model(report, seen.update(report), {x.get("pane_id"): x.get("recap", "") for x in all_agents(report)})
+        report = groovespaces.collect(history=full)
+        return build_model(report, seen.update(report), recaps.update(report, full))
 
     if a.once or not sys.stdout.isatty():
         model = load(full=True)
-        print(json.dumps(model, indent=2) if a.json else render_text(model))
+        print(json.dumps(model, indent=2, default=str) if a.json else render_text(model))
         return
     run_ui(load, a.interval, seen.look)
 

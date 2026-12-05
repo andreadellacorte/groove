@@ -148,6 +148,25 @@ class Groovespaces(unittest.TestCase):
         self.assertTrue(any("beans" in n for n in old["needs_upgrade"]))
         self.assertTrue(old["plugin_available_path"].endswith("2.1.0"))
 
+    def test_every_space_with_its_tabs_and_tab_labels(self):
+        """#58: the board lists every space in herdr's order (empty ones too) and names sessions by their tab."""
+        t = self.tmp
+        tabs = json.loads((FIXTURES / "tab-list.json").read_text())
+        for tab in tabs["result"]["tabs"]:
+            if tab["tab_id"] == "w2:t1":
+                tab["label"] = "release"
+        (t / "tabs.json").write_text(json.dumps(tabs))
+        p = subprocess.run(self.base + ["--panes", str(t / "panes.json"), "--workspaces", str(t / "workspaces.json"),
+                                        "--tabs", str(t / "tabs.json"), "--no-history"], capture_output=True, text=True)
+        report = json.loads(p.stdout)
+        self.assertEqual([(sp["label"], [x["label"] for x in sp["tabs"]]) for sp in report["spaces"]],
+                         [("Area one", ["1", "notes"]), ("Area two", ["release"])])
+        agents = {a["pane_id"]: a for g in report["groovespaces"] for a in g["agents_detail"]}
+        agents.update({a["pane_id"]: a for a in report["other_agents"]})
+        self.assertTrue(agents, "the fixture has agents")
+        for a in agents.values():
+            self.assertEqual(a["tab"], "release" if a["tab_id"] == "w2:t1" else "", "a numbered tab has no name")
+
     def test_line_for_the_tab_bar(self):
         t = self.tmp
         p = subprocess.run(self.base[:2] + ["--line", "--include-temp", "--claude-dir", str(t / "claude"),
@@ -285,19 +304,22 @@ class Board(unittest.TestCase):
         import board
         self.board = board
 
-    def test_needs_you_lists_blocked_then_done_and_selection_starts_there(self):
+    def test_needs_you_lists_waiting_then_done_and_selection_starts_there(self):
         model = self.board.build_model(report_with(["idle", "done", "working", "blocked", "idle"]))
-        self.assertEqual([a["state"] for a in model["needs_you"]], ["blocked", "done"])
-        self.assertEqual([a["title"] for a in model["order"][:2]], ["thread 3", "thread 1"])
-        self.assertEqual(len(model["order"]), 6, "every agent once, including the one outside groovespaces")
-        self.assertEqual([s["name"] for s in model["sections"]], ["hub", "outside groovespaces"])
-        self.assertEqual([sp["space"] for sp in model["sections"][0]["spaces"]], ["Area 1", "Area 2"])
+        self.assertEqual([a["mark"] for a in model["needs_you"]], ["waiting", "done"], "blocked is waiting for you")
+        self.assertEqual([a["name"] for a in model["order"][:2]], ["thread 3", "thread 1"])
+        self.assertEqual(len(model["order"]), 6, "every session once, including the one outside groovespaces")
+        # #58 lists spaces first (they replace the groovespace sections); groovespaces keep a line each with their flags
+        self.assertEqual([g["name"] for g in model["groovespaces"]], ["hub"])
+        self.assertEqual([sp["space"] for sp in model["spaces"]], ["Area 1", "Area 2", "Elsewhere"],
+                         "a report without herdr's space list: grouped by the space's label")
 
     def test_text_render_and_once_mode(self):
         model = self.board.build_model(report_with(["blocked", "idle"]))
         text = self.board.render_text(model)
         self.assertIn("NEEDS YOU", text)
-        self.assertIn("? blocked", text)
+        self.assertIn("? waiting", text)
+        self.assertIn(self.board.LEGEND, text)
         self.assertIn("hub  groove 2.1.1", text)
         t = Path(tempfile.mkdtemp())
         (t / "report.json").write_text(json.dumps(report_with(["done"])))
@@ -305,6 +327,201 @@ class Board(unittest.TestCase):
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("✓ done", p.stdout)
+
+
+def spaces_report():
+    """Three spaces in herdr's order: one with a named tab and a tab with herdr's default label, one with no Claude
+    session, one tab shared by two sessions."""
+    def agent(pane, ws, tab, state, title, seq=0, name=""):
+        return {"pane_id": pane, "workspace_id": ws, "workspace": {"w1": "Area one", "w2": "Area two",
+                "w3": "Area three"}[ws], "tab_id": tab, "tab": {"w1:t1": "assessments", "w3:t1": "release"}.get(tab, ""),
+                "agent": "claude", "name": name, "state": state, "title": title, "completion_seq": seq, "cwd": "/x"}
+    return {"notes": [], "groovespaces": [], "other_agents": [
+        agent("w3:p1", "w3", "w3:t1", "working", "Cut the release"),
+        agent("w1:p2", "w1", "w1:t2", "idle", "Second thread"),
+        agent("w1:p1", "w1", "w1:t1", "done", "Commit frequency question"),
+        agent("w3:p2", "w3", "w3:t1", "idle", "Check the notes")],
+        "spaces": [
+            {"workspace_id": "w1", "label": "Area one", "number": 1,
+             "tabs": [{"tab_id": "w1:t1", "label": "assessments", "number": 1}, {"tab_id": "w1:t2", "label": "2", "number": 2}]},
+            {"workspace_id": "w2", "label": "Area two", "number": 2, "tabs": [{"tab_id": "w2:t1", "label": "1", "number": 1}]},
+            {"workspace_id": "w3", "label": "Area three", "number": 3,
+             "tabs": [{"tab_id": "w3:t1", "label": "release", "number": 1}]}]}
+
+
+class BoardSessions(unittest.TestCase):
+    """#58: sessions by tab label, a one-line recap, a clear mark, every space."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import board
+        self.board = board
+
+    def test_recap_line_or_last_line_of_the_last_reply(self):
+        pane = "\n".join([
+            "⏺ Bash(git status)", "  ⎿  clean",
+            "⏺ I opened the PR.", "", "  CI is still running.",
+            "✻ Cooked for 3s · done 21:00",
+            "※ recap: Waiting on CI for the release PR. (turn off recaps in /config)",
+            "❯ "])
+        self.assertEqual(self.board.recap_of(pane), "Waiting on CI for the release PR.")
+        no_recap = pane.replace("※ recap: Waiting on CI for the release PR. (turn off recaps in /config)", "")
+        self.assertEqual(self.board.recap_of(no_recap), "CI is still running.", "tool calls and status lines skipped")
+        self.assertEqual(self.board.recap_of("⏺ CronList\n  ⎿  No scheduled jobs\n⏺ Skill(loop)\n"), "")
+        self.assertEqual(self.board.recap_of("⏺ Done\n"), "Done", "a one-word reply isn't a tool call")
+        self.assertEqual(self.board.recap_of(""), "")
+
+    def test_marks(self):
+        mark = self.board.mark
+        self.assertEqual(mark("blocked"), "waiting")
+        self.assertEqual(mark("working"), "working")
+        self.assertEqual(mark("done"), "done")
+        self.assertEqual(mark("done", recap="Shall I push it?"), "waiting", "finished, asking you something")
+        self.assertEqual(mark("idle", finished_unseen=True), "done")
+        self.assertEqual(mark("idle", finished_unseen=True, recap="Merge it now?"), "waiting")
+        self.assertEqual(mark("idle", recap="Merge it now?"), "idle", "you've seen it already")
+        self.assertEqual(mark("unknown"), "idle")
+
+    def test_every_space_in_order_with_sessions_named_by_their_tab(self):
+        model = self.board.build_model(spaces_report(), recaps={"w1:p1": "Shall I commit the summary?"})
+        self.assertEqual([sp["space"] for sp in model["spaces"]], ["Area one", "Area two", "Area three"])
+        one, two, three = model["spaces"]
+        self.assertEqual([(s["name"], s["detail"]) for s in one["sessions"]],
+                         [("assessments", ""), ("Second thread", "")], "the tab's label; Claude's title for a numbered tab")
+        self.assertEqual(two["sessions"], [], "a space with no Claude session still shows")
+        self.assertEqual([(s["name"], s["detail"]) for s in three["sessions"]],
+                         [("release", "Cut the release"), ("release", "Check the notes")],
+                         "a shared tab: Claude's title tells its sessions apart")
+        self.assertEqual([(s["name"], s["mark"]) for s in model["needs_you"]], [("assessments", "waiting")])
+        self.assertIn(two, model["order"], "an empty space can be selected, to close it")
+        text = self.board.render_text(model)
+        self.assertIn("? waiting  assessments · Area one — Shall I commit the summary?", text)
+        self.assertIn("Area two\n  (no Claude sessions)", text)
+        self.assertIn("● working  release · Cut the release", text)
+
+
+BOARD_HERDR = """#!{python}
+# A stand-in for herdr for the board's close keys. world.json: workspaces, tabs, panes, agents (by pane:
+# agent_status, session, workspace_id, exits: whether /exit ends it). Calls are logged to calls.log.
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+path = os.path.join(here, "world.json")
+w = json.load(open(path))
+args = sys.argv[1:]
+with open(os.path.join(here, "calls.log"), "a") as f:
+    f.write(" ".join(args) + "\\n")
+def out(result):
+    print(json.dumps({{"result": result}}))
+def opt(name):
+    return args[args.index(name) + 1] if name in args else None
+if args[:2] == ["workspace", "list"]:
+    out({{"workspaces": w["workspaces"]}})
+elif args[:2] == ["tab", "list"]:
+    out({{"tabs": [t for t in w["tabs"] if t["workspace_id"] == opt("--workspace")]}})
+elif args[:2] == ["pane", "list"]:
+    out({{"panes": [p for p in w["panes"] if p["workspace_id"] == opt("--workspace")]}})
+elif args[:2] == ["agent", "get"]:
+    a = w["agents"].get(args[2]) or next((x for x in w["agents"].values() if x.get("name") == args[2]), None)
+    if a:
+        out({{"agent": dict(a, agent_session={{"value": a.get("session", "")}})}})
+    else:
+        print(json.dumps({{"error": {{"code": "agent_not_found"}}}})); sys.exit(1)
+elif args[:2] == ["agent", "prompt"] and args[3] == "/exit":
+    if w["agents"].get(args[2], {{}}).get("exits", True):
+        w["agents"].pop(args[2], None)
+    out({{"type": "ok"}})
+else:
+    out({{"type": "ok"}})
+json.dump(w, open(path, "w"))
+"""
+
+
+class BoardClose(unittest.TestCase):
+    """#58: closing a session or a space from the board, after a confirmation that names what closes."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import board
+        self.board = board
+        self.t = Path(tempfile.mkdtemp())
+        (self.t / "bin").mkdir()
+        stub = self.t / "bin" / "herdr"
+        stub.write_text(BOARD_HERDR.format(python=sys.executable))
+        stub.chmod(0o755)
+        (self.t / "cfg").mkdir()
+        (self.t / "cfg" / "space.json").write_text(json.dumps({"label": "grooveherdr"}))
+        world = {
+            "workspaces": [{"workspace_id": "wG", "label": "grooveherdr"}, {"workspace_id": "w1", "label": "Area one"}],
+            "tabs": [{"tab_id": "w1:t1", "workspace_id": "w1", "label": "GRV-0042", "number": 1},
+                     {"tab_id": "w1:t2", "workspace_id": "w1", "label": "notes", "number": 2}],
+            "panes": [{"pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "w1:t1", "agent": "claude"},
+                      {"pane_id": "w1:p2", "workspace_id": "w1", "tab_id": "w1:t2"}],
+            "agents": {"w1:p1": {"agent_status": "idle", "session": "sess-42", "workspace_id": "w1"},
+                       "wG:p2": {"agent_status": "idle", "session": "sess-g", "workspace_id": "wG", "name": "grooveherdr"}}}
+        (self.t / "bin" / "world.json").write_text(json.dumps(world))
+        self.saved = dict(os.environ)
+        os.environ.update(PATH="{}:{}".format(self.t / "bin", os.environ["PATH"]), HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"),
+                          HERDR_PLUGIN_STATE_DIR=str(self.t / "state"))
+        for k in ("HERDR_PANE_ID", "HERDR_WORKSPACE_ID"):
+            os.environ.pop(k, None)
+        self.session = {"kind": "session", "pane_id": "w1:p1", "workspace_id": "w1", "space": "Area one",
+                        "name": "GRV-0042", "tab": "GRV-0042", "mark": "idle", "state": "idle", "cwd": "/repo"}
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self.saved)
+
+    def calls(self):
+        log = self.t / "bin" / "calls.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def test_session_confirmation_names_what_closes(self):
+        protected = self.board.protected_spaces()
+        self.assertEqual(protected, {"wG"}, "the grooveherdr space, by its label and by its agent")
+        plan = self.board.session_plan(self.session, protected)
+        text = "\n".join(plan["lines"])
+        self.assertIn("Close GRV-0042 in Area one?", text)
+        self.assertIn("claude --resume sess-42` in /repo", text)
+        self.assertIn("skips /groove:session-park", text, "a task's tab")
+        self.assertIsNone(plan["word"], "idle: one key confirms")
+        busy = dict(self.session, mark="working", state="working")
+        self.assertEqual(self.board.session_plan(busy, protected)["word"], "close", "working: type close")
+        waiting = dict(self.session, mark="waiting", state="blocked")
+        self.assertEqual(self.board.session_plan(waiting, protected)["word"], "close")
+
+    def test_never_the_grooveherdrs_own(self):
+        protected = self.board.protected_spaces()
+        own = dict(self.session, pane_id="wG:p2", workspace_id="wG", agent_name="grooveherdr")
+        self.assertIn("refuse", self.board.session_plan(own, protected))
+        self.assertIn("refuse", self.board.space_plan({"workspace_id": "wG", "space": "grooveherdr"}, {}, protected))
+
+    def test_closing_an_idle_session_exits_it_first_and_logs_the_resume(self):
+        message = self.board.close_session(self.session, "sess-42", sleep=lambda s: None)
+        self.assertEqual(message, "closed GRV-0042; resume: claude --resume sess-42")
+        calls = self.calls()
+        self.assertIn("agent prompt w1:p1 /exit", calls)
+        self.assertLess(calls.index("agent prompt w1:p1 /exit"), calls.index("pane close w1:p1"))
+        log = (self.t / "state" / "closed-sessions.log").read_text()
+        self.assertIn("Area one · GRV-0042 · claude --resume sess-42 · /repo", log)
+
+    def test_a_working_session_gets_no_exit(self):
+        """/exit would go into its turn (or a blocked session's dialog): close the pane; Claude keeps the session."""
+        self.board.close_session(dict(self.session, state="working", mark="working"), "sess-42", sleep=lambda s: None)
+        self.assertNotIn("agent prompt w1:p1 /exit", self.calls())
+        self.assertIn("pane close w1:p1", self.calls())
+
+    def test_closing_a_space_lists_every_tab_then_closes_it(self):
+        model = {"spaces": [], "order": [self.session], "needs_you": []}
+        plan = self.board.space_plan({"workspace_id": "w1", "space": "Area one"}, model, self.board.protected_spaces())
+        text = "\n".join(plan["lines"])
+        self.assertIn("Close the space Area one and everything in it?", text)
+        self.assertIn("tab GRV-0042: GRV-0042 (idle, claude --resume sess-42, skips /groove:session-park)", text)
+        self.assertIn("tab notes: shell", text)
+        self.assertIsNone(plan["word"])
+        message = self.board.close_space({"workspace_id": "w1", "space": "Area one"}, plan["sessions"], sleep=lambda s: None)
+        self.assertTrue(message.startswith("closed Area one"), message)
+        calls = self.calls()
+        self.assertLess(calls.index("agent prompt w1:p1 /exit"), calls.index("workspace close w1"))
 
 
 class Space(unittest.TestCase):
@@ -665,9 +882,9 @@ class BoardFinished(unittest.TestCase):
         self.assertEqual(model["needs_you"], [], "first sight is a baseline")
         report = watch_report([("w1:p1", "idle", 6), ("w1:p2", "idle", 9, "grooveherdr")])
         model = self.board.build_model(report, seen.update(report))
-        self.assertEqual([(a["pane_id"], a["state"]) for a in model["needs_you"]], [("w1:p1", "finished")],
+        self.assertEqual([(a["pane_id"], a["mark"]) for a in model["needs_you"]], [("w1:p1", "done")],
                          "a turn finished while idle; the grooveherdr itself is never marked")
-        self.assertIn("finished", self.board.render_text(model))
+        self.assertIn("✓ done", self.board.render_text(model))
         seen.look(model["needs_you"][0])
         self.assertEqual(self.board.Seen(path=seen.path).seqs["w1:p1"], 6, "kept for the next board")
         self.assertEqual(self.board.build_model(report, seen.update(report))["needs_you"], [])
