@@ -159,7 +159,7 @@ memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not conf
 
 groove always tracks tasks, and there's one way to do it: [backlog.md](https://github.com/MrLesk/Backlog.md) markdown files in `.groove/tasks/`. they have frontmatter (id, title, status, priority, type, labels, parent, dependencies) and sections for the description, acceptance criteria, notes and a final summary. the skills use the `backlog` cli where it helps, but groove depends on the file format, not the cli: the session hook and `/groove:memory-retrospective` read the files directly, and the other skills fall back to them when the cli is missing. nothing is synced to an issue tracker; a task can carry a `link:` to an external issue.
 
-statuses are `To Do`, `In Progress` and `Done`; scrapped work is `Done` with the label `scrapped`. priorities are `critical`, `high`, `normal`, `low`, `deferred`. groove adds a few keys of its own, which backlog.md keeps: `kind` (`ship` delivers code, `scout` produces a report), `repo`, `worktree` (`true` asks a session for a git worktree; it then holds the path) and `link`.
+statuses are `To Do`, `In Progress` and `Done`; scrapped work is `Done` with the label `scrapped`. priorities are `critical`, `high`, `normal`, `low`, `deferred`. groove adds a few keys of its own, which backlog.md keeps: `kind` (`ship` delivers code, `scout` produces a report), `repo`, `worktree` (`true` asks a session for a git worktree; it then holds the path), `session` (the worker's claude session, for a resume) and `link`.
 
 you also get backlog.md's own tools for free: `backlog board` (a terminal kanban), `backlog browser` (a web board) and `backlog task list --json --watch`.
 

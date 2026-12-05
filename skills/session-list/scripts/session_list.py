@@ -110,9 +110,11 @@ def main():
                                                          space[:16], ("report ✓  " if report else "") + where).rstrip())
     for tid, t in sorted(open_tasks.items()):
         brief = os.path.exists(os.path.join(root, ".groove", "handoffs", "{}.brief.md".format(t["id"])))
-        if t.get("status") == "In Progress" and (brief or worktree_path(t)) and tid not in sessions:
+        if t.get("status") == "In Progress" and (brief or worktree_path(t) or t.get("session")) and tid not in sessions:
+            # session-start resumes only a task that recorded its worker's Claude session; otherwise it starts anew
+            how = "resume it" if t.get("session") else "start a new session"
             warnings.append("⚠ {} is In Progress and had a session, but has no tab — /groove:session-start {} to "
-                            "resume, or park it".format(t["id"], t["id"]))
+                            "{}, or park it".format(t["id"], t["id"], how))
     try:
         if len(sessions) > int(limit):
             warnings.append("⚠ {} open, over herdr.max_active ({}): park one before starting another".format(len(sessions), limit))

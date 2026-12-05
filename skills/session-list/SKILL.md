@@ -17,7 +17,7 @@ One table joins tasks, herdr tabs and agent states, with problems flagged. Nothi
 
 - Every task tab is listed with its task, kind, agent state, space, whether a report exists, and where it runs (its worktree, or the repo)
 - Tabs labelled with a task ID that has no open task are flagged
-- In Progress tasks that had a session (a brief or a worktree) but have no tab are flagged
+- In Progress tasks that had a session (a brief, a worktree or a recorded `session`) but have no tab are flagged, saying whether session-start can resume it
 - The count is compared to `herdr.max_active`
 
 ## Steps
@@ -32,7 +32,7 @@ One table joins tasks, herdr tabs and agent states, with problems flagged. Nothi
    GRV-0042  ship   working  Add the retry guard                Platform         /code/GRV-0042-retry-guard
    GRV-0051  scout  idle     Survey the queue options           Platform         report ✓  /code/notes
    ⚠ tab GRV-0007 has no open task
-   ⚠ GRV-0048 is In Progress and had a session, but has no tab — /groove:session-start GRV-0048 to resume, or park it
+   ⚠ GRV-0048 is In Progress and had a session, but has no tab — /groove:session-start GRV-0048 to resume it, or park it
    ```
 
    The last column is the task's worktree, or its repo when it runs in the repo itself. Say what the list means and which command deals with it, without running it: an `idle`/`done` agent with a report is ready for `/groove:session-park <id>`; a `blocked` one needs an answer in its pane (`herdr agent focus <pane>`).

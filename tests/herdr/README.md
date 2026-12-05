@@ -19,7 +19,7 @@ python3 tests/herdr/run.py --keep   # leave the herdr session up afterwards: her
 python3 tests/herdr/run.py --plugin-dir .   # check this checkout instead of the released plugin
 ```
 
-It drives one lead session and two workers, all on Sonnet unless you set `GROOVE_HERDR_MODEL`. One worker runs in the fixture repo itself (the default), the other in a worktree (`worktree: true`). The script exits 1 if any check fails. Results go to `~/.cache/groove-herdr-check/last-run.md`, and screens and transcript excerpts to `evidence/` beside it.
+It drives one lead session and three workers, all on Sonnet unless you set `GROOVE_HERDR_MODEL`. One worker runs in the fixture repo itself (the default), the other in a worktree (`worktree: true`). The script exits 1 if any check fails. Results go to `~/.cache/groove-herdr-check/last-run.md`, and screens and transcript excerpts to `evidence/` beside it.
 
 Settings, all optional:
 
@@ -55,7 +55,7 @@ Settings, all optional:
 | groove under test | the lead's context starts with `<!-- groove X -->`, where X is the groove being checked (the release, or `--plugin-dir`'s version), and no other groove loaded |
 | `/clear` | herdr picks up the new Claude session, and groove adds its context again (`SessionStart:clear`) |
 | question → blocked | herdr reports `blocked` at an AskUserQuestion dialog, and an answer sent with `herdr agent send-keys` reaches the agent |
-| session-start (in the repo) | `/groove:session-start <id>` for a task with no `worktree`: <ul><li>opens a tab labelled with the task ID in the lead's space, and no new space;</li><li>starts a worker agent named after it, in that tab, in the fixture repo itself;</li><li>creates no worktree, and leaves the task's `worktree` empty;</li><li>writes the brief, sets the task to In Progress with `kind`/`repo`, and writes the task's `### <id> — <title>` Work log entry.</li></ul> |
+| session-start (in the repo) | `/groove:session-start <id>` for a task with no `worktree`: <ul><li>opens a tab labelled with the task ID in the lead's space, and no new space;</li><li>starts a worker agent named after it, in that tab, in the fixture repo itself;</li><li>creates no worktree, and leaves the task's `worktree` empty;</li><li>writes the brief, sets the task to In Progress with `kind`/`repo`, and writes the task's `### <id> — <title>` Work log entry;</li><li>records the worker's Claude session as the task's `session`.</li></ul> |
 | session-start (worktree: true) | the same for a task with `worktree: true`, except that the worker runs in a new worktree `../<id>-<slug>`, and the task's `worktree` then holds its path (#39) |
 | worker (in the repo) | the worker commits `docs/hello.md` in the fixture repo, leaves the checkout on `main`, and writes its report to `.groove/handoffs/` |
 | worker in the repo is a groove session | a warning unless that worker got groove's context, from the groove under test, and the task still has one `### <id>` Work log entry |
@@ -66,5 +66,6 @@ Settings, all optional:
 | session-list | `/groove:session-list` lists both tasks |
 | session_list.py | groove's session-list script, fed herdr's live `tab list` / `workspace list` / `agent list` JSON, finds both tasks and their agents, each row ending with the task's worktree or repo. The lead can rebuild the table by hand when the script is wrong, so the skill check alone doesn't catch this (#24) |
 | session-list stays read-only | a warning if session-list asks the user anything. The script cancels the question with Esc, so session-list can't park a task before the park checks run (#27) |
-| session-park (in the repo, worktree) | Each task ends Done with a Final Summary and its tab closed. The worktree is kept, and the task's Work log entry is updated to say it was parked. The script answers park's question with Done, or confirms in the chat if park asks there |
+| session-park (in the repo, worktree) | Each task ends Done with a Final Summary and its tab closed, and still records its worker's `session`. The worktree is kept, and the task's Work log entry is updated to say it was parked. The script answers park's question with Done, or confirms in the chat if park asks there |
+| resume | A fourth task runs `/groove:session-start`, its worker finishes a turn, and the script closes the tab without parking. A second `/groove:session-start` must resume the recorded Claude session (`claude --resume`) in the same folder: the new worker reports the same session id (#23). The script accepts the resume offer, in a dialog or in the chat |
 | daily-end reminder | only fires 16:00–21:00, so outside those hours it's skipped |

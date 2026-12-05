@@ -639,6 +639,8 @@ def check_session_start(task_id, wants_worktree):
     for key in ("kind", "repo"):
         if not task_field(task_id, key):
             problems.append("task has no " + key)
+    if worker and task_field(task_id, "session") != session_id(worker):
+        problems.append("the task's session is '{}', not the worker's Claude session".format(task_field(task_id, "session")))
     # session-start writes "### <id> — <title> (session started)", but groove's keep-track rule ("one entry per
     # thread; update it") can rename that heading in the same turn, e.g. to "(worker reported)"
     if not log_entry(task_id):
@@ -869,12 +871,62 @@ def check_park(task_id, tree):
         problems.append("the worktree was removed (park should keep it until the branch is merged)")
     if not logged_as_parked(task_id):
         problems.append("the task's '### {} …' Work log entry doesn't say it was parked".format(task_id))
+    if not task_field(task_id, "session"):
+        problems.append("the task no longer records its worker's session")
     answered = " (answered: {})".format("; ".join(answers)) if answers else ""
     if problems:
         record("FAIL", name, "; ".join(problems) + answered)
     else:
         record("PASS", name, "{} Done with a Final Summary, its tab closed{}, its Work log entry updated{}".format(
             task_id, ", the worktree kept" if tree else "", answered))
+
+
+def check_resume():
+    """#23: a task whose tab was closed without a park resumes its worker's Claude session, in the folder it ran in,
+    from the `session` session-start recorded."""
+    task_id = create_task("Write a resume note", "## Goal\nAdd docs/resume.md containing the single line 'resumed', "
+                          "and commit it.\n\n## Constraints\nDon't push and don't open a PR.",
+                          ["docs/resume.md exists with the line 'resumed'"])
+    name = task_id.lower()
+    prompt(LEAD, "/groove:session-start " + task_id, timeout_ms=480000)
+    settle(LEAD, 300, "resume-start", [r"recommended", r"^(yes|continue|ok)"])
+    first, worker = task_field(task_id, "session"), agent(name)
+    if not (first and worker):
+        record("FAIL", "resume", "the first session-start left no worker or no recorded session (session '{}')".format(first))
+        return
+    settle(name, 600, "resume-worker", [r"^yes"], max_answers=3)  # a session with no finished turn can't be resumed
+    tab = task_tab(task_id)
+    try:
+        herdr("tab", "close", tab["tab_id"], check=False)
+        end = time.time() + 30
+        while agent(name) and time.time() < end:
+            time.sleep(0.5)
+        prompt(LEAD, "/groove:session-start " + task_id, timeout_ms=480000)
+        a, answers = settle(LEAD, 300, "resume", [r"resume", r"recommended", r"^(yes|continue|ok)"])
+        if a.get("agent_status") in SETTLED and not agent(name):
+            # the offer may come in the chat instead of a question dialog
+            prompt(LEAD, "Yes, resume it.", timeout_ms=300000)
+            a, more = settle(LEAD, 300, "resume-confirm", [r"resume", r"^(yes|continue|ok)"])
+            answers += ["confirmed in the chat"] + more
+        worker = agent(name)
+        resumed = session_id(worker)
+        problems = []
+        if not worker:
+            problems.append("no worker after the second session-start")
+        elif resumed != first:
+            problems.append("the worker runs Claude session {}, not the recorded {}".format(resumed, first))
+        elif not same_path(worker.get("cwd"), FIXTURE):
+            problems.append("the resumed worker runs in {}, not where it ran before".format(short(worker.get("cwd"))))
+        detail = " (answered: {})".format("; ".join(answers)) if answers else ""
+        if problems:
+            record("FAIL", "resume", "; ".join(problems) + detail)
+        else:
+            record("PASS", "resume", "after its tab closed without a park, {} resumed Claude session {} in the same "
+                   "folder{}".format(task_id, first[:8], detail))
+    finally:
+        t = task_tab(task_id)
+        if t:
+            herdr("tab", "close", t["tab_id"], check=False)
 
 
 def note_daily_end_reminder():
@@ -931,6 +983,8 @@ def main():
             check_session_list(sessions)
         for task_id, tree in sessions.items():
             check_park(task_id, tree)
+        if sessions:
+            check_resume()
         note_daily_end_reminder()
     except Exception as e:
         record("FAIL", "harness", str(e))

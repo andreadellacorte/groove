@@ -36,6 +36,7 @@ A task is created with a title, type, status, optional parent, and (for non-triv
   - `repo` — where the work happens; `/groove:session-start` asks for it.
   - `worktree` — leave it out and a session runs in the repo itself. `true` asks `/groove:session-start` for a git worktree, for parallel code changes that need isolating; it then records the worktree's path.
   - `link` — URL of an external issue. groove never syncs it.
+  - `session` — the worker's Claude session id. `/groove:session-start` and `/groove:session-park` set it, so a later session can resume.
 - **Briefs:** a task that will go to a worker (`kind` set, or `/groove:session-start`) is its brief: its description needs **Goal**, **Constraints** and **Context**, and its acceptance criteria must be checkable from a report. Layout in `${CLAUDE_PLUGIN_ROOT}/skills/task-create/templates/brief.md`; the worker's report follows `${CLAUDE_PLUGIN_ROOT}/skills/task-create/templates/report.md`. Both work without herdr: any agent can be handed the brief and asked for the report.
 - **Hierarchy:** set the parent when the task is part of a larger unit. If the caller gives none, infer it when possible.
 - Always echo the created task ID and title back to the user.
