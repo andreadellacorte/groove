@@ -1,0 +1,60 @@
+---
+name: upgrade
+description: "Bring a groovespace (a repo with .groove/) to the newest installed groove: preflight, wait until its herdr agents are idle, ask the user, update the plugin for that repo, run /groove:admin-update in a fresh herdr pane, commit, then offer the herdr restart that moves its live sessions to the new version. Use $ARGUMENTS as the groovespace name or path; `verify` after a restart."
+license: MIT
+allowed-tools: Read Glob Grep Bash(python3:*) Bash(herdr:*) Bash(git:*) Bash(claude plugin:*) AskUserQuestion
+metadata:
+  author: andreadellacorte
+---
+
+# upgrade
+
+Use $ARGUMENTS as the groovespace's name or path. `verify` (alone or with a name) checks the result after the herdr restart.
+
+## Outcome
+
+The groovespace runs the newest groove installed on this machine: its plugin is updated for that repo, its repo state is migrated by `/groove:admin-update` and committed, and, once the user agrees, herdr has been restarted so its live sessions resume on the new version with groove's new context. Nothing happens to it while one of its agents is working, and nothing changes until the user says yes.
+
+## Steps
+
+1. **Find it.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --json` and pick the groovespace by name or path. Note `groove_version`, `plugin_installed`, `plugin_available`, `plugin_available_path`, `task_store`, `agents` and `agents_detail`. If `needs_upgrade` is empty, say it's up to date and stop. Warn if `HERDR_ENV` isn't set: without herdr, this skill can update the repo but can't watch its agents or run step 6 in a pane.
+2. **Preflight.**
+   - `git -C <path> status --porcelain` must be empty. Otherwise list the files and stop: an upgrade lands as one commit on a clean tree.
+   - If `task_store` is `beans`, dry-run the task move with the new version's script: `python3 -I "<plugin_available_path>/migrations/scripts/to-2.0.0.py" --repo <path>`. Keep its `would:` lines for step 4.
+   - Check that the new version adds groove's context on resume: `<plugin_available_path>/hooks/hooks.json`'s SessionStart matcher contains `resume`. If it doesn't, sessions resumed by a herdr restart keep the old rules; say so in step 4, and plan `/clear` in those sessions instead of a restart.
+3. **Idle gate.** Every agent in `agents_detail` must be `idle` or `done`. For any that is `working`, `blocked` or `unknown`, list it (space, title) and wait for it with `herdr agent wait <pane> --until idle --until done --timeout 600000`. A `blocked` agent needs the user: show where it is and stop. Never interrupt or answer an agent.
+4. **Ask the user** with AskUserQuestion, so a lead running in herdr shows as blocked until they decide. Show:
+   - the groovespace, the version change (repo state and plugin), the preflight `would:` lines;
+   - how many sessions run there: they keep the old groove until they restart or resume.
+
+   Options: upgrade now, or not now (stop).
+5. **Update the plugin for that repo:** `cd <path> && claude plugin update groove@groove --scope project` (`--scope user` if that is where it's installed). Run groovespaces.py again: `plugin_installed` must now be the new version.
+6. **Migrate the repo state** in a fresh pane, so the new plugin's skills run:
+   - open the pane next to this one: `herdr pane split --current --direction down --cwd <path> --no-focus`, and note the pane ID it returns;
+   - start Claude there: `herdr agent start upgrade-<name> --kind claude --pane <pane id>`, using the name in lowercase, letters, digits and dashes only;
+   - run `herdr agent prompt upgrade-<name> "/groove:admin-update" --wait --timeout 900000`.
+   - When it comes back `blocked`, read the question (`herdr agent read upgrade-<name> --source recent-unwrapped --lines 60`). If it's admin-update asking to apply the migration the user approved in step 4, choose the option that applies it with `herdr agent send-keys` (arrow keys, then `enter`) and wait again. Any other question goes to the user.
+   - When it is idle, read its last report. It must say every pending migration was applied.
+7. **Check and commit.**
+   - `groove-version:` in `<path>/.groove/index.md` is the new version.
+   - For a beans repo: `.beans.yml` is gone and `backlog.config.yml` exists.
+   - If the tree isn't clean (the upgrade session may have committed already), commit everything with `chore: groove <old> → <new> (admin-update)`. Never push.
+   - Then close the pane you opened in step 6, and only that one: `herdr pane close <pane id>`.
+8. **Offer the restart.** Live sessions in the groovespace still run the old groove. A herdr restart resumes them on the new one; herdr restores every space, tab and pane.
+   - Ask with AskUserQuestion. Options:
+     - **"I'll restart herdr myself":** they quit herdr, run `herdr server stop`, then `herdr`.
+     - **"Restart it for me now":** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/restart_herdr.py"`. This session stops with the server and comes back resumed. Attached herdr windows close; the user runs `herdr` to attach again.
+     - **"Later".**
+   - Before restarting, write today's daily-log entry for the upgrade (the version change, the commit) in the groovespace this session runs in, with "after the restart: `/groove-herdr:upgrade verify`" as its open item.
+9. **`verify`**, after the restart:
+   - `herdr status`: the server is the version expected;
+   - groovespaces.py: `needs_upgrade` is empty for the groovespace;
+   - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_resume.py"`: how many of its Claude agents got groove's context again. Agents without it haven't been resumed yet (they resume when focused) or need `/clear`; list them.
+
+## Constraints
+
+- One groovespace per run. Never touch its files outside what `/groove:admin-update` and the commit in step 7 do.
+- Never stop, close or interrupt an agent or pane this skill didn't start; the only pane it closes is the one from step 6.
+- Never restart herdr without the user's yes in step 8.
+- Never push.
+- Don't run bare `herdr`: it opens the TUI.

@@ -1,6 +1,6 @@
 # Contributing to groove
 
-groove is a Claude Code plugin. This repo is both the plugin and its marketplace, so everything here ships to every user.
+groove is a Claude Code plugin. This repo is both the plugin and its marketplace, so everything here ships to every user. The marketplace also lists a second, optional plugin, groove-herdr, from `herdr/`: groove must keep working without it, and nothing at the root may depend on `herdr/`.
 
 ## Layout
 
@@ -16,6 +16,7 @@ groove/
 ├── migrations/            ← index.md, one doc per version step, scripts/ they run
 ├── tests/                 ← tests/run.sh and the suites it runs
 ├── scripts/release.sh     ← maintainer release script
+├── herdr/                 ← groove-herdr, an optional second plugin (its own .claude-plugin/, herdr-plugin.toml, skills, scripts, CHANGELOG)
 ├── CHANGELOG.md
 └── README.md
 ```

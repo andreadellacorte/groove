@@ -1,0 +1,24 @@
+# groove-herdr, the herdr side: a popup listing every groovespace (a repo with .groove/) and the agents
+# running in it. Install with `herdr plugin install andreadellacorte/groove/herdr`, or for development
+# `herdr plugin link /path/to/groove/herdr`. Commands are argv arrays run from this directory.
+id = "groove-herdr"
+name = "groove-herdr"
+version = "0.1.0"
+min_herdr_version = "0.9.0"
+description = "Every groovespace (a repo with .groove/), its tasks and the agents running in it, in a popup."
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "groovespaces"
+title = "groove: groovespaces"
+description = "Show every groovespace and the agents running in it"
+contexts = ["global"]
+command = ["sh", "-c", "exec \"${HERDR_BIN_PATH:-herdr}\" plugin pane open --plugin groove-herdr --entrypoint groovespaces"]
+
+[[panes]]
+id = "groovespaces"
+title = "groovespaces"
+placement = "popup"
+width = "80%"
+height = "80%"
+command = ["sh", "scripts/popup.sh"]

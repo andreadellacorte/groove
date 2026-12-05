@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""List the groovespaces on this machine and what is running in each. Read-only, except the registry.
+
+A groovespace is one repo with a .groove/index.md, together with its git worktrees. They are found in
+  - herdr's live panes (`herdr pane list`, `herdr workspace list`),
+  - herdr's saved session (session.json in the session directory `herdr session list --json` reports),
+  - Claude Code's history (the cwd recorded in each project's newest transcript),
+  - the registry this script keeps, so a groovespace stays listed after its panes close.
+
+For each groovespace it reports the repo's groove-version, the groove plugin version installed for it and
+the newest one available, the task store and its task counts, today's daily log, uncommitted files, and
+the herdr spaces and agents (by state) whose panes run in it.
+
+Usage:
+  groovespaces.py [--json] [--no-live] [--no-history]
+                  [--panes FILE --workspaces FILE] [--session-file FILE] [--claude-dir DIR]
+                  [--plugins-dir DIR] [--registry FILE] [--forget PATH]
+
+Groovespaces under the system temp dirs (test repos) are skipped unless --include-temp.
+--panes/--workspaces read saved `herdr pane list` / `herdr workspace list` output instead of asking herdr.
+Python 3.9, standard library only. Exits 0; problems with one source are reported as notes, never fatal.
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import date
+
+STATES = ("working", "blocked", "done", "idle", "unknown")
+TEMP_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
+
+
+def read(path, default=""):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except Exception:
+        return default
+
+
+def load_json(text):
+    try:
+        return json.loads(text)
+    except Exception:
+        return None
+
+
+def herdr_list(data, key):
+    """The list under `key` in herdr's JSON: {"result": {key: [...]}} (herdr 0.9), or {key: [...]}, or a list."""
+    if isinstance(data, dict):
+        inner = data.get("result") if isinstance(data.get("result"), dict) else data
+        value = inner.get(key)
+        return [d for d in value if isinstance(d, dict)] if isinstance(value, list) else []
+    return [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
+
+
+def run(cmd, cwd=None, timeout=10):
+    try:
+        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout
+    except Exception:
+        return 1, ""
+
+
+# ---------------------------------------------------------------- resolving a folder to its groovespace
+
+_cache = {}
+
+
+def groovespace_of(path):
+    """The groovespace root a folder belongs to, or None. Worktrees resolve to their main repo."""
+    if not path:
+        return None
+    path = os.path.realpath(os.path.expanduser(path))
+    if path in _cache:
+        return _cache[path]
+    root = None
+    if os.path.isdir(path):
+        code, out = run(["git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"])
+        common = out.strip()
+        if code == 0 and common.endswith("/.git"):
+            main = os.path.dirname(common)
+            if os.path.isfile(os.path.join(main, ".groove", "index.md")):
+                root = main
+        if root is None:
+            d = path
+            while d and d != os.path.dirname(d):
+                if os.path.isfile(os.path.join(d, ".groove", "index.md")):
+                    root = d
+                    break
+                d = os.path.dirname(d)
+    _cache[path] = root
+    return root
+
+
+# ---------------------------------------------------------------- sources
+
+def live_herdr(panes_file=None, workspaces_file=None):
+    """(panes, workspaces, note). Each pane: workspace_id, cwd, agent, agent_status."""
+    if panes_file:
+        panes = herdr_list(load_json(read(panes_file)), "panes")
+        workspaces = herdr_list(load_json(read(workspaces_file)), "workspaces") if workspaces_file else []
+        return panes, workspaces, None
+    code, out = run(["herdr", "pane", "list"])
+    if code != 0:
+        return [], [], "herdr isn't reachable, so live panes aren't included"
+    panes = herdr_list(load_json(out), "panes")
+    code, out = run(["herdr", "workspace", "list"])
+    workspaces = herdr_list(load_json(out), "workspaces") if code == 0 else []
+    return panes, workspaces, None
+
+
+def session_file():
+    """herdr's saved session for the default session (session.json in its session directory)."""
+    code, out = run(["herdr", "session", "list", "--json"])
+    data = load_json(out) if code == 0 else None
+    for s in (data or {}).get("sessions", []):
+        if s.get("default") and s.get("session_dir"):
+            return os.path.join(s["session_dir"], "session.json")
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "herdr", "session.json")
+
+
+def saved_session_cwds(path):
+    data = load_json(read(path)) or {}
+    out = []
+    for ws in data.get("workspaces", []):
+        for tab in ws.get("tabs", []):
+            for pane in (tab.get("panes") or {}).values():
+                if isinstance(pane, dict) and pane.get("cwd"):
+                    out.append(pane["cwd"])
+        if ws.get("identity_cwd"):
+            out.append(ws["identity_cwd"])
+    return out
+
+
+def history_cwds(claude_dir):
+    """The cwd recorded in each Claude Code project's newest transcript."""
+    out = []
+    for project in glob.glob(os.path.join(claude_dir, "projects", "*")):
+        transcripts = glob.glob(os.path.join(project, "*.jsonl"))
+        if not transcripts:
+            continue
+        newest = max(transcripts, key=os.path.getmtime)
+        try:
+            with open(newest, encoding="utf-8", errors="replace") as f:
+                for i, line in enumerate(f):
+                    m = re.search(r'"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"', line)
+                    if m:
+                        out.append(json.loads('"{}"'.format(m.group(1))))
+                        break
+                    if i > 200:
+                        break
+        except Exception:
+            continue
+    return out
+
+
+def is_temp(path):
+    """Folders under the system temp dirs: test repos and scratch work, not groovespaces."""
+    p = os.path.realpath(path) + "/"
+    tmp = os.path.realpath(os.environ.get("TMPDIR") or "/tmp") + "/"
+    return p.startswith(TEMP_ROOTS) or p.startswith(tmp)
+
+
+def load_registry(path):
+    data = load_json(read(path)) or {}
+    return [p for p in data.get("groovespaces", []) if isinstance(p, str)]
+
+
+def save_registry(path, roots):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"groovespaces": sorted(roots)}, f, indent=2)
+            f.write("\n")
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------- status of one groovespace
+
+def version_tuple(v):
+    try:
+        return tuple(int(x) for x in v.split(".")[:3])
+    except Exception:
+        return (0, 0, 0)
+
+
+def plugin_versions(plugins_dir, root):
+    """(installed for this repo, newest available, path of the newest cached copy) for groove@groove."""
+    installed = ""
+    data = load_json(read(os.path.join(plugins_dir, "installed_plugins.json"))) or {}
+    entries = (data.get("plugins") or data).get("groove@groove", []) if isinstance(data, dict) else []
+    for e in entries if isinstance(entries, list) else []:
+        if e.get("scope") == "project" and os.path.realpath(e.get("projectPath", "")) == root:
+            installed = e.get("version", "")
+            break
+    else:
+        installed = next((e.get("version", "") for e in entries if e.get("scope") == "user"), "")
+    cached = [os.path.basename(d) for d in glob.glob(os.path.join(plugins_dir, "cache", "groove", "groove", "*"))]
+    market = load_json(read(os.path.join(plugins_dir, "marketplaces", "groove", ".claude-plugin", "plugin.json"))) or {}
+    candidates = [v for v in cached + [market.get("version", "")] if re.match(r"^\d+\.\d+\.\d+$", v or "")]
+    available = max(candidates, key=version_tuple) if candidates else ""
+    path = os.path.join(plugins_dir, "cache", "groove", "groove", available)
+    return installed, available, path if available and os.path.isdir(path) else ""
+
+
+def task_counts(root):
+    """(store, {status: n}). Backlog.md (groove 2.x) or beans (groove 1.x)."""
+    counts = {}
+    if os.path.isfile(os.path.join(root, "backlog.config.yml")):
+        for f in glob.glob(os.path.join(root, ".groove", "tasks", "tasks", "*.md")):
+            m = re.search(r"^status:\s*['\"]?([^'\"\n]+)", read(f), re.M)
+            s = m.group(1).strip() if m else "?"
+            counts[s] = counts.get(s, 0) + 1
+        return "backlog", counts
+    beans = read(os.path.join(root, ".beans.yml"))
+    if beans:
+        m = re.search(r"^\s*path:\s*(\S+)", beans, re.M)
+        folder = os.path.join(root, m.group(1) if m else ".beans")
+        for f in glob.glob(os.path.join(folder, "**", "*.md"), recursive=True):
+            m = re.search(r"^status:\s*['\"]?([^'\"\n]+)", read(f), re.M)
+            s = m.group(1).strip() if m else "?"
+            counts[s] = counts.get(s, 0) + 1
+        return "beans", counts
+    return "none", counts
+
+
+def status(root, plugins_dir, panes, labels):
+    index = read(os.path.join(root, ".groove", "index.md"))
+    m = re.search(r"^groove-version:\s*['\"]?([\w.]+)", index, re.M)
+    repo_version = m.group(1) if m else ""
+    installed, available, available_path = plugin_versions(plugins_dir, root)
+    store, counts = task_counts(root)
+    log = os.path.join(root, ".groove", "memory", "daily", date.today().isoformat() + ".md")
+    code, out = run(["git", "-C", root, "status", "--porcelain"])
+    mine = [p for p in panes if groovespace_of(p.get("foreground_cwd") or p.get("cwd")) == root]
+    agents = {s: 0 for s in STATES}
+    for p in mine:
+        if p.get("agent"):
+            s = p.get("agent_status") if p.get("agent_status") in STATES else "unknown"
+            agents[s] += 1
+    spaces = sorted({labels.get(p.get("workspace_id"), p.get("workspace_id", "?")) for p in mine})
+    behind = []
+    if available and installed and version_tuple(installed) < version_tuple(available):
+        behind.append("plugin {} → {}".format(installed, available))
+    if repo_version and installed and version_tuple(repo_version) < version_tuple(installed):
+        behind.append("repo state {} → {} (/groove:admin-update)".format(repo_version, installed))
+    if store == "beans":
+        behind.append("tasks still in beans (groove 2.x moves them to Backlog.md)")
+    return {
+        "name": os.path.basename(root),
+        "path": root,
+        "groove_version": repo_version,
+        "plugin_installed": installed,
+        "plugin_available": available,
+        "plugin_available_path": available_path,
+        "needs_upgrade": behind,
+        "task_store": store,
+        "tasks": counts,
+        "daily_log_today": os.path.isfile(log),
+        "uncommitted": len([l for l in out.splitlines() if l.strip()]) if code == 0 else None,
+        "spaces": spaces,
+        "panes": len(mine),
+        "agents": agents,
+        "agents_detail": [{"pane_id": p.get("pane_id"), "workspace": labels.get(p.get("workspace_id"), p.get("workspace_id")),
+                           "agent": p.get("agent"), "state": p.get("agent_status"), "title": p.get("terminal_title_stripped", "")}
+                          for p in mine if p.get("agent")],
+    }
+
+
+# ---------------------------------------------------------------- output
+
+def text(report):
+    lines = []
+    spaces = report["herdr"]["spaces"]
+    lines.append("groovespaces ({}){}".format(len(report["groovespaces"]),
+                 "   herdr: {} spaces, {} agents".format(spaces, report["herdr"]["agents"]) if report["herdr"]["live"] else ""))
+    for g in report["groovespaces"]:
+        tasks = ", ".join("{} {}".format(n, s) for s, n in sorted(g["tasks"].items())) or "no tasks"
+        lines.append("")
+        lines.append("{}  groove {}  {}".format(g["name"], g["groove_version"] or "?", g["path"]))
+        lines.append("  tasks ({}): {}".format(g["task_store"], tasks))
+        busy = ", ".join("{} {}".format(n, s) for s, n in g["agents"].items() if n) or "none"
+        lines.append("  herdr: {} spaces, {} panes, agents: {}".format(len(g["spaces"]), g["panes"], busy))
+        extras = ["log today: {}".format("yes" if g["daily_log_today"] else "no")]
+        if g["uncommitted"]:
+            extras.append("{} uncommitted".format(g["uncommitted"]))
+        lines.append("  " + ", ".join(extras))
+        for b in g["needs_upgrade"]:
+            lines.append("  ⚠ " + b)
+    for n in report["notes"]:
+        lines.append("")
+        lines.append("note: " + n)
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="List the groovespaces on this machine.")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--no-live", action="store_true", help="don't ask herdr for live panes")
+    ap.add_argument("--no-history", action="store_true", help="skip herdr's saved session and Claude Code's history")
+    ap.add_argument("--panes")
+    ap.add_argument("--workspaces")
+    ap.add_argument("--session-file")
+    ap.add_argument("--claude-dir", default=os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))
+    ap.add_argument("--plugins-dir")
+    ap.add_argument("--registry", default=os.path.join(
+        os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(
+            os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "groove-herdr"),
+        "groovespaces.json"))
+    ap.add_argument("--forget", action="append", default=[], help="drop a groovespace from the registry")
+    ap.add_argument("--include-temp", action="store_true", help="keep groovespaces under the system temp dirs")
+    a = ap.parse_args()
+    plugins_dir = a.plugins_dir or os.path.join(a.claude_dir, "plugins")
+
+    notes = []
+    panes, workspaces = [], []
+    if a.panes or not a.no_live:
+        panes, workspaces, note = live_herdr(a.panes, a.workspaces)
+        if note:
+            notes.append(note)
+    labels = {w.get("workspace_id"): w.get("label") or w.get("workspace_id") for w in workspaces}
+
+    candidates = [p.get("foreground_cwd") or p.get("cwd") for p in panes]
+    if not a.no_history:
+        candidates += saved_session_cwds(a.session_file or session_file())
+        candidates += history_cwds(a.claude_dir)
+    forget = {os.path.realpath(os.path.expanduser(p)) for p in a.forget}
+    roots = {r for r in (groovespace_of(c) for c in candidates) if r}
+    roots |= {r for r in load_registry(a.registry) if os.path.isfile(os.path.join(r, ".groove", "index.md"))}
+    roots -= forget
+    if not a.include_temp:
+        roots = {r for r in roots if not is_temp(r)}
+    save_registry(a.registry, roots)
+
+    report = {
+        "herdr": {"live": bool(panes), "spaces": len(workspaces), "agents": sum(1 for p in panes if p.get("agent"))},
+        "groovespaces": sorted((status(r, plugins_dir, panes, labels) for r in roots), key=lambda g: g["name"].lower()),
+        "registry": a.registry,
+        "notes": notes,
+    }
+    print(json.dumps(report, indent=2) if a.json else text(report))
+
+
+if __name__ == "__main__":
+    main()

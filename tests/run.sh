@@ -6,9 +6,9 @@ cd "$(dirname "$0")/.."
 status=0
 while IFS= read -r f; do
   bash -n "$f" || { echo "syntax error: $f"; status=1; }
-done < <(find skills scripts hooks -name '*.sh' -type f)
+done < <(find skills scripts hooks herdr -name '*.sh' -type f)
 if command -v shellcheck >/dev/null 2>&1; then
-  find skills scripts hooks -name '*.sh' -type f -print0 | xargs -0 shellcheck -S error || status=1
+  find skills scripts hooks herdr -name '*.sh' -type f -print0 | xargs -0 shellcheck -S error || status=1
 fi
 python3 -m unittest discover -s tests -t tests -v || status=1
 exit $status
