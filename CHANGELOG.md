@@ -35,7 +35,7 @@ groove 2.1 cuts the skills from 44 to 30 and moves the deterministic parts of fo
 - **`lib/groove.py`** holds the config and task-file readers the hooks and skill scripts share, so each reads `.groove/index.md` and the Backlog.md files the same way. The session-start and worklog-gate hooks use it, and `stats.sh` is now `stats.py` on top of it.
 - The session context expands `${CLAUDE_PLUGIN_ROOT}` in groove's rules, so they can point at bundled files.
 
-## [2.0.0]
+## [2.0.0] - 2026-12-05
 
 groove 2.0 keeps tasks in [Backlog.md](https://github.com/MrLesk/Backlog.md) and adds optional [herdr](https://github.com/herdrdev/herdr) task sessions.
 
