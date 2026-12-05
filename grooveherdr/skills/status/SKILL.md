@@ -9,7 +9,7 @@ metadata:
 
 # status
 
-Use $ARGUMENTS: empty for the status, `tell <agent> <message>` to route a message.
+Use $ARGUMENTS: empty for the status, `tell <agent> <message>` to route a message, `forget <groovespace>` / `unforget <groovespace>` to drop one from the list or bring it back.
 
 ## Outcome
 
@@ -28,12 +28,14 @@ The user sees every groovespace (a repo with `.groove/`, with its worktrees) wit
 5. **The watch.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" status --json`. If `here` is true (this is the grooveherdr session), `enabled` is true and `loop` isn't `running`, start the watch the way `/grooveherdr:watch start` does: CronList first, and the loop skill with `2m /grooveherdr:watch` only if no scheduled task runs it. Say so in one line. Never start it in any other session.
 6. `tell <agent> <message>`: find the agent by name or pane ID in `agents_detail`. If it's `blocked`, show what it's asking (`herdr agent read <pane> --source recent-unwrapped --lines 40`) and ask the user instead of sending. Otherwise send it with `herdr agent prompt <pane> "<message>"`, without waiting, and say where it went.
 
+7. `forget <groovespace>` (also "stop listing …", "that's not a real groovespace"): find its path in the report, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --forget <path>`, and say it stays off the list. It changes no files in that repo. `unforget <groovespace>` runs it with `--unforget <path>`; the report's `forgotten` lists the paths.
+
 ## Where this runs
 
 The grooveherdr space (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" open`, or herdr's `grooveherdr.open` action) puts this session, named `grooveherdr`, next to the live board (`scripts/board.py`). The board shows the same data and lets the user check in with any agent directly. Point the user to it instead of repeating long lists.
 
 ## Constraints
 
-- Read-only, apart from messages the user asked to route and starting the watch loop in step 5.
+- Read-only, apart from messages the user asked to route, starting the watch loop in step 5, and the list of forgotten groovespaces in step 7.
 - Never stop, close, restart or answer anything here: upgrades go through `/grooveherdr:upgrade`, which asks first.
 - Don't run bare `herdr`: it opens the TUI.

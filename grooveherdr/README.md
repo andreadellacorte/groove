@@ -83,7 +83,7 @@ The tab bar and the board say `watch off` when no check has run for 6 minutes.
 They're also usable on their own, in Python 3.9 with the standard library:
 
 - `scripts/watch.py check | status | ensure-loop | config`: the watch (above). Its state is `watch.json` and `watch-heartbeat` in grooveherdr's state folder.
-- `scripts/groovespaces.py [--json | --line]` finds groovespaces in herdr's live panes, herdr's saved session, Claude Code's history and its registry (`~/.local/state/grooveherdr/groovespaces.json`). Repos under the system temp folders are skipped unless `--include-temp`; `--forget <path>` drops one.
+- `scripts/groovespaces.py [--json | --line]` finds groovespaces in herdr's live panes, herdr's saved session, Claude Code's history and its registry (`~/.local/state/grooveherdr/groovespaces.json`). Repos under the system temp folders or the cache folder (`$XDG_CACHE_HOME`, default `~/.cache`) are skipped unless `--include-temp`. `--forget <path>` drops one for good: the registry remembers it, so it isn't added back from history. `--unforget <path>` lists it again. You can also tell the grooveherdr to forget a groovespace.
 - `scripts/board.py [--once]`: the board. `--once` prints it as text.
 - `scripts/space.py open | board | config | layout` keeps the grooveherdr space. herdr's `layout.apply` builds it, and running it again never duplicates it. `open` also starts the watch loop again if it stopped. `board [--wait SECONDS]` only starts the board again if it isn't running: it never touches the chat or creates the space, so it's safe while herdr is still restoring.
 - `scripts/runner.py` writes `run` into grooveherdr's config folder: `run <script.py> [args]` runs a script from wherever herdr installed the plugin now.

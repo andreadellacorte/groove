@@ -4,6 +4,16 @@ grooveherdr is the optional second plugin in the groove repo (`herdr/`). Its ver
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-05
+
+### 🐞 Fixes
+
+- **Scratch groovespaces in the cache folder aren't listed** (#49). `groovespaces.py` skips repos under `$XDG_CACHE_HOME` (default `~/.cache`), as it already skipped the system temp folders. One example is the groove × herdr check's fixture in `~/.cache/groove-herdr-check/`, which used to show up in every status, on the board and in the tab-bar line. `--include-temp` still lists them.
+- **Forgetting a groovespace is for good** (#49).
+  - **Before:** `--forget` removed a path from the registry, but the next run that read Claude Code's history added it back.
+  - **Now:** the registry keeps a `forgotten` list that live panes and history can't undo. `--unforget` lists a groovespace again, and the report includes `forgotten`.
+  - **By asking:** you can tell the grooveherdr to forget a groovespace (`/grooveherdr:status forget <groovespace>`).
+
 ## [0.2.1] - 2026-12-05
 
 ### 🐞 Fixes
