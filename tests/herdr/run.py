@@ -884,8 +884,11 @@ def check_park(task_id, tree):
 def check_resume():
     """#23: a task whose tab was closed without a park resumes its worker's Claude session, in the folder it ran in,
     from the `session` session-start recorded."""
+    # a worker that stops half-way: its first turn ends without the work done and without a report, so there's
+    # something to resume (a worker that already reported has nothing left, and session-start says so)
     task_id = create_task("Write a resume note", "## Goal\nAdd docs/resume.md containing the single line 'resumed', "
-                          "and commit it.\n\n## Constraints\nDon't push and don't open a PR.",
+                          "and commit it.\n\n## Constraints\nIn your first turn, only reply with the word 'ready' and "
+                          "stop: change nothing until you're told to continue. Don't push and don't open a PR.",
                           ["docs/resume.md exists with the line 'resumed'"])
     name = task_id.lower()
     prompt(LEAD, "/groove:session-start " + task_id, timeout_ms=480000)
@@ -903,6 +906,9 @@ def check_resume():
             time.sleep(0.5)
         prompt(LEAD, "/groove:session-start " + task_id, timeout_ms=480000)
         a, answers = settle(LEAD, 300, "resume", [r"resume", r"recommended", r"^(yes|continue|ok)"])
+        if report_path(task_id):
+            record("WARN", "resume", "the worker reported before its tab closed, so there was nothing to resume")
+            return
         if a.get("agent_status") in SETTLED and not agent(name):
             # the offer may come in the chat instead of a question dialog
             prompt(LEAD, "Yes, resume it.", timeout_ms=300000)
