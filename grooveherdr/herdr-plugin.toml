@@ -1,24 +1,30 @@
-# grooveherdr, the herdr side: a popup listing every groovespace (a repo with .groove/) and the agents
-# running in it. Install with `herdr plugin install andreadellacorte/groove/grooveherdr`, or for development
-# `herdr plugin link /path/to/groove/grooveherdr`. Commands are argv arrays run from this directory.
+# grooveherdr, the herdr side. Install with `herdr plugin install andreadellacorte/groove/grooveherdr`, or for
+# development `herdr plugin link /path/to/groove/grooveherdr`. Commands are argv arrays run from this directory.
 id = "grooveherdr"
 name = "grooveherdr"
 version = "0.1.0"
 min_herdr_version = "0.9.0"
-description = "Every groovespace (a repo with .groove/), its tasks and the agents running in it, in a popup."
+description = "The grooveherdr space (an always-on chat with the grooveherdr next to a live board of every groovespace, space and agent) and a board popup."
 platforms = ["linux", "macos"]
 
 [[actions]]
-id = "groovespaces"
-title = "groove: groovespaces"
-description = "Show every groovespace and the agents running in it"
+id = "open"
+title = "grooveherdr: open"
+description = "Go to the grooveherdr space, creating it (chat + board) if it doesn't exist"
 contexts = ["global"]
-command = ["sh", "-c", "exec \"${HERDR_BIN_PATH:-herdr}\" plugin pane open --plugin grooveherdr --entrypoint groovespaces"]
+command = ["python3", "scripts/space.py", "open"]
+
+[[actions]]
+id = "board"
+title = "grooveherdr: board"
+description = "The board of every groovespace, space and agent, in a popup"
+contexts = ["global"]
+command = ["sh", "-c", "exec \"${HERDR_BIN_PATH:-herdr}\" plugin pane open --plugin grooveherdr --entrypoint board"]
 
 [[panes]]
-id = "groovespaces"
-title = "groovespaces"
+id = "board"
+title = "grooveherdr board"
 placement = "popup"
-width = "80%"
-height = "80%"
-command = ["sh", "scripts/popup.sh"]
+width = "85%"
+height = "85%"
+command = ["python3", "scripts/board.py"]

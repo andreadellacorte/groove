@@ -12,10 +12,11 @@ the newest one available, the task store and its task counts, today's daily log,
 the herdr spaces and agents (by state) whose panes run in it.
 
 Usage:
-  groovespaces.py [--json] [--no-live] [--no-history]
+  groovespaces.py [--json | --line] [--no-live] [--no-history]
                   [--panes FILE --workspaces FILE] [--session-file FILE] [--claude-dir DIR]
                   [--plugins-dir DIR] [--registry FILE] [--forget PATH]
 
+--line prints one short status line for herdr's tab bar (live panes and the registry only, so it's quick).
 Groovespaces under the system temp dirs (test repos) are skipped unless --include-temp.
 --panes/--workspaces read saved `herdr pane list` / `herdr workspace list` output instead of asking herdr.
 Python 3.9, standard library only. Exits 0; problems with one source are reported as notes, never fatal.
@@ -299,52 +300,91 @@ def text(report):
     return "\n".join(lines)
 
 
-def main():
-    ap = argparse.ArgumentParser(description="List the groovespaces on this machine.")
-    ap.add_argument("--json", action="store_true")
-    ap.add_argument("--no-live", action="store_true", help="don't ask herdr for live panes")
-    ap.add_argument("--no-history", action="store_true", help="skip herdr's saved session and Claude Code's history")
-    ap.add_argument("--panes")
-    ap.add_argument("--workspaces")
-    ap.add_argument("--session-file")
-    ap.add_argument("--claude-dir", default=os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))
-    ap.add_argument("--plugins-dir")
-    ap.add_argument("--registry", default=os.path.join(
-        os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(
-            os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "grooveherdr"),
-        "groovespaces.json"))
-    ap.add_argument("--forget", action="append", default=[], help="drop a groovespace from the registry")
-    ap.add_argument("--include-temp", action="store_true", help="keep groovespaces under the system temp dirs")
-    a = ap.parse_args()
-    plugins_dir = a.plugins_dir or os.path.join(a.claude_dir, "plugins")
+def default_registry():
+    return os.path.join(os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "grooveherdr"), "groovespaces.json")
 
+
+def collect(live=True, history=True, panes_file=None, workspaces_file=None, session_path=None, claude_dir=None,
+            plugins_dir=None, registry=None, forget=(), include_temp=False):
+    """The report: every groovespace with its status, plus herdr's agents outside any groovespace."""
+    claude_dir = claude_dir or os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    plugins_dir = plugins_dir or os.path.join(claude_dir, "plugins")
+    registry = registry or default_registry()
     notes = []
     panes, workspaces = [], []
-    if a.panes or not a.no_live:
-        panes, workspaces, note = live_herdr(a.panes, a.workspaces)
+    if panes_file or live:
+        panes, workspaces, note = live_herdr(panes_file, workspaces_file)
         if note:
             notes.append(note)
     labels = {w.get("workspace_id"): w.get("label") or w.get("workspace_id") for w in workspaces}
 
     candidates = [p.get("foreground_cwd") or p.get("cwd") for p in panes]
-    if not a.no_history:
-        candidates += saved_session_cwds(a.session_file or session_file())
-        candidates += history_cwds(a.claude_dir)
-    forget = {os.path.realpath(os.path.expanduser(p)) for p in a.forget}
+    if history:
+        candidates += saved_session_cwds(session_path or session_file())
+        candidates += history_cwds(claude_dir)
+    gone = {os.path.realpath(os.path.expanduser(p)) for p in forget}
     roots = {r for r in (groovespace_of(c) for c in candidates) if r}
-    roots |= {r for r in load_registry(a.registry) if os.path.isfile(os.path.join(r, ".groove", "index.md"))}
-    roots -= forget
-    if not a.include_temp:
+    roots |= {r for r in load_registry(registry) if os.path.isfile(os.path.join(r, ".groove", "index.md"))}
+    roots -= gone
+    if not include_temp:
         roots = {r for r in roots if not is_temp(r)}
-    save_registry(a.registry, roots)
+    save_registry(registry, roots)
 
-    report = {
-        "herdr": {"live": bool(panes), "spaces": len(workspaces), "agents": sum(1 for p in panes if p.get("agent"))},
+    other = [{"pane_id": p.get("pane_id"), "workspace": labels.get(p.get("workspace_id"), p.get("workspace_id")),
+              "agent": p.get("agent"), "state": p.get("agent_status"), "title": p.get("terminal_title_stripped", ""),
+              "cwd": p.get("foreground_cwd") or p.get("cwd")}
+             for p in panes if p.get("agent") and groovespace_of(p.get("foreground_cwd") or p.get("cwd")) not in roots]
+    return {
+        "herdr": {"live": bool(panes), "spaces": len(workspaces), "agents": sum(1 for p in panes if p.get("agent")),
+                  "space_labels": [labels[k] for k in labels]},
         "groovespaces": sorted((status(r, plugins_dir, panes, labels) for r in roots), key=lambda g: g["name"].lower()),
-        "registry": a.registry,
+        "other_agents": other,
+        "registry": registry,
         "notes": notes,
     }
-    print(json.dumps(report, indent=2) if a.json else text(report))
+
+
+def line(report):
+    """One short status line for herdr's tab bar: what needs the user, which groovespaces are behind."""
+    agents = [a for g in report["groovespaces"] for a in g["agents_detail"]] + report.get("other_agents", [])
+    blocked = sum(1 for a in agents if a.get("state") == "blocked")
+    done = sum(1 for a in agents if a.get("state") == "done")
+    behind = [g["name"] for g in report["groovespaces"] if g["needs_upgrade"]]
+    parts = ["groove"]
+    if blocked:
+        parts.append("{} blocked".format(blocked))
+    if done:
+        parts.append("{} done".format(done))
+    if behind:
+        parts.append("{} behind".format(behind[0] if len(behind) == 1 else len(behind)))
+    if len(parts) == 1:
+        parts.append("all quiet")
+    return " · ".join(parts)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="List the groovespaces on this machine.")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--line", action="store_true", help="one short status line, for herdr's tab bar")
+    ap.add_argument("--no-live", action="store_true", help="don't ask herdr for live panes")
+    ap.add_argument("--no-history", action="store_true", help="skip herdr's saved session and Claude Code's history")
+    ap.add_argument("--panes")
+    ap.add_argument("--workspaces")
+    ap.add_argument("--session-file")
+    ap.add_argument("--claude-dir")
+    ap.add_argument("--plugins-dir")
+    ap.add_argument("--registry")
+    ap.add_argument("--forget", action="append", default=[], help="drop a groovespace from the registry")
+    ap.add_argument("--include-temp", action="store_true", help="keep groovespaces under the system temp dirs")
+    a = ap.parse_args()
+    report = collect(live=not a.no_live, history=not (a.no_history or a.line), panes_file=a.panes,
+                     workspaces_file=a.workspaces, session_path=a.session_file, claude_dir=a.claude_dir,
+                     plugins_dir=a.plugins_dir, registry=a.registry, forget=a.forget, include_temp=a.include_temp)
+    if a.line:
+        print(line(report))
+    else:
+        print(json.dumps(report, indent=2) if a.json else text(report))
 
 
 if __name__ == "__main__":

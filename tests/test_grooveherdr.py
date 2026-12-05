@@ -143,6 +143,14 @@ class Groovespaces(unittest.TestCase):
         self.assertTrue(any("beans" in n for n in old["needs_upgrade"]))
         self.assertTrue(old["plugin_available_path"].endswith("2.1.0"))
 
+    def test_line_for_the_tab_bar(self):
+        t = self.tmp
+        p = subprocess.run(self.base[:2] + ["--line", "--include-temp", "--claude-dir", str(t / "claude"),
+                                            "--registry", str(t / "registry.json"), "--panes", str(t / "panes.json"),
+                                            "--workspaces", str(t / "workspaces.json")], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), "groove · old behind")
+
     def test_registry_keeps_groovespaces_and_forget_drops_one(self):
         t = self.tmp
         self.report("--panes", str(t / "panes.json"), "--workspaces", str(t / "workspaces.json"),
@@ -211,6 +219,94 @@ class RestartHerdr(unittest.TestCase):
         self.assertIn("session work", p.stdout)
         self.assertIn("herdr --session work server", p.stdout)
         self.assertFalse((t / "state" / "grooveherdr" / "last-restart.json").exists())
+
+
+def report_with(states):
+    """A minimal groovespaces report: one groovespace with one agent per state, in two spaces."""
+    agents = [{"pane_id": "w1:p{}".format(i), "workspace": "Area {}".format(i % 2 + 1), "agent": "claude",
+               "state": st, "title": "thread {}".format(i)} for i, st in enumerate(states)]
+    return {"herdr": {"live": True}, "notes": [], "other_agents": [
+        {"pane_id": "w9:p1", "workspace": "Elsewhere", "agent": "claude", "state": "working", "title": "outside"}],
+        "groovespaces": [{"name": "hub", "groove_version": "2.1.1", "tasks": {"To Do": 2}, "daily_log_today": True,
+                          "needs_upgrade": [], "uncommitted": 0, "agents_detail": agents}]}
+
+
+class Board(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import board
+        self.board = board
+
+    def test_needs_you_lists_blocked_then_done_and_selection_starts_there(self):
+        model = self.board.build_model(report_with(["idle", "done", "working", "blocked", "idle"]))
+        self.assertEqual([a["state"] for a in model["needs_you"]], ["blocked", "done"])
+        self.assertEqual([a["title"] for a in model["order"][:2]], ["thread 3", "thread 1"])
+        self.assertEqual(len(model["order"]), 6, "every agent once, including the one outside groovespaces")
+        self.assertEqual([s["name"] for s in model["sections"]], ["hub", "outside groovespaces"])
+        self.assertEqual([sp["space"] for sp in model["sections"][0]["spaces"]], ["Area 1", "Area 2"])
+
+    def test_text_render_and_once_mode(self):
+        model = self.board.build_model(report_with(["blocked", "idle"]))
+        text = self.board.render_text(model)
+        self.assertIn("NEEDS YOU", text)
+        self.assertIn("? blocked", text)
+        self.assertIn("hub  groove 2.1.1", text)
+        t = Path(tempfile.mkdtemp())
+        (t / "report.json").write_text(json.dumps(report_with(["done"])))
+        p = subprocess.run([sys.executable, str(SCRIPTS / "board.py"), "--once", "--report", str(t / "report.json")],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("✓ done", p.stdout)
+
+
+class Space(unittest.TestCase):
+    def test_layout_is_chat_beside_board(self):
+        p = subprocess.run([sys.executable, str(SCRIPTS / "space.py"), "layout", "--home", "/tmp"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        root = json.loads(p.stdout)
+        self.assertEqual(root["type"], "split")
+        self.assertEqual(root["first"]["label"], "chat")
+        self.assertNotIn("command", root["first"], "the chat pane is a shell the Claude session starts in")
+        self.assertEqual(root["second"]["label"], "board")
+        self.assertTrue(root["second"]["command"][-1].endswith("board.py"))
+
+
+class Setup(unittest.TestCase):
+    def setUp(self):
+        self.t = Path(tempfile.mkdtemp())
+        stub = self.t / "bin" / "herdr"
+        stub.parent.mkdir()
+        stub.write_text("#!/bin/sh\necho 'config: ok'\n")
+        stub.chmod(0o755)
+        self.env = dict(os.environ, PATH="{}:{}".format(stub.parent, os.environ["PATH"]))
+
+    def setup(self, *args):
+        p = subprocess.run([sys.executable, str(SCRIPTS / "setup.py")] + list(args), capture_output=True, text=True,
+                           env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout
+
+    def test_install_is_idempotent_and_remove_restores_the_file(self):
+        cfg = self.t / "config.toml"
+        original = 'onboarding = false\n\n[ui.toast]\ndelivery = "system"\n'
+        cfg.write_text(original)
+        self.setup("install", "--config", str(cfg))
+        text = cfg.read_text()
+        self.assertIn('command = "grooveherdr.open"', text)
+        self.assertIn('agent_panel_sort = "priority"', text)
+        self.assertIn("--line", text)
+        self.assertIn("already set up", self.setup("install", "--config", str(cfg)))
+        self.setup("remove", "--config", str(cfg))
+        self.assertEqual(cfg.read_text(), original)
+
+    def test_an_existing_ui_table_is_left_alone(self):
+        cfg = self.t / "config.toml"
+        cfg.write_text('[ui]\nsidebar_width = 30\n')
+        self.setup("install", "--config", str(cfg))
+        text = cfg.read_text()
+        self.assertEqual(text.count("[ui]"), 1, "a second [ui] table would be invalid TOML")
+        self.assertNotIn("agent_panel_sort", text)
 
 
 if __name__ == "__main__":

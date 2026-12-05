@@ -24,7 +24,12 @@ The user sees every groovespace (a repo with `.groove/`, with its worktrees) wit
    - `done` agents: finished and waiting for a look.
    - each `needs_upgrade` line: `/grooveherdr:upgrade <name>`.
    - a groovespace with no daily log on a workday, or uncommitted groove files.
-4. `tell <agent> <message>`: find the agent by name or pane ID in `agents_detail`. If it's `blocked`, show what it's asking (`herdr agent read <pane> --source recent-unwrapped --lines 40`) and ask the user instead of sending. Otherwise send it with `herdr agent prompt <pane> "<message>"`, without waiting, and say where it went.
+4. **Tell the user when they're elsewhere.** When something needs their decision, or a job they asked you to watch finishes, post a notification as well as answering here: `herdr notification show "grooveherdr" --body "<what, and where: groovespace · space · agent>" --sound request`. herdr's `open_notification_target` key (default `prefix+o`) jumps there. Notify only when you're blocked on the user or work they asked about has finished, not for routine status.
+5. `tell <agent> <message>`: find the agent by name or pane ID in `agents_detail`. If it's `blocked`, show what it's asking (`herdr agent read <pane> --source recent-unwrapped --lines 40`) and ask the user instead of sending. Otherwise send it with `herdr agent prompt <pane> "<message>"`, without waiting, and say where it went.
+
+## Where this runs
+
+The grooveherdr space (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" open`, or herdr's `grooveherdr.open` action) puts this session, named `grooveherdr`, next to the live board (`scripts/board.py`). The board shows the same data and lets the user check in with any agent directly. Point the user to it instead of repeating long lists.
 
 ## Constraints
 

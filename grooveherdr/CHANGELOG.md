@@ -8,10 +8,16 @@ grooveherdr is the optional second plugin in the groove repo (`herdr/`). Its ver
 
 ### ✨ New
 
-- **Groovespace discovery** (`scripts/groovespaces.py`) from herdr's live panes, herdr's saved session, Claude Code's history and a registry. Worktrees belong to their main repo. For each groovespace it reports the groove version, the plugin installed and available, tasks, today's log and the herdr agents by state.
-- **`/grooveherdr:status`:** a status across groovespaces, what needs you, and routing a message to any agent.
+- **The grooveherdr space** (`scripts/space.py open`, herdr action `grooveherdr.open`, `prefix+alt+g`): an always-on chat with the grooveherdr, a Claude Code session named `grooveherdr`, next to a live board. herdr's `layout.apply` builds it. It's idempotent, and if the chat's Claude session exited it starts it again.
+- **The board** (`scripts/board.py`, also a popup via `grooveherdr.board` / `prefix+alt+b`):
+  - every groovespace, herdr space and agent, with a "needs you" desk (blocked agents, then done ones);
+  - keys to go to an agent, peek at it, or message it. Read-only apart from messages you write.
+- **herdr settings** (`scripts/setup.py install | remove`):
+  - the keys above, a tab-bar status line (`groovespaces.py --line`) and the priority Agents panel;
+  - written in one marked block of `config.toml` and checked with `herdr config check` first.
+- **Groovespace discovery** (`scripts/groovespaces.py`) from herdr's live panes, herdr's saved session, Claude Code's history and a registry. Worktrees belong to their main repo. For each groovespace it reports the groove version, the plugin installed and available, tasks, today's log and the herdr agents by state. Agents outside any groovespace are reported too.
+- **`/grooveherdr:status`:** a status across groovespaces, what needs you, routing a message to any agent, and a notification when it's blocked on you or a job you asked about finishes.
 - **`/grooveherdr:upgrade <groovespace>`:**
   - preflight, then an idle gate, then a checkpoint where you approve;
   - the plugin update, then `/groove:admin-update` in a fresh herdr pane, then a commit;
   - an optional herdr restart (`scripts/restart_herdr.py`), with `verify` (`scripts/check_resume.py`) afterwards.
-- **herdr plugin** (`herdr-plugin.toml`): a groovespaces popup and an action to open it.
