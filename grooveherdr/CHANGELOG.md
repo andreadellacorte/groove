@@ -6,6 +6,7 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ### 🐞 Fixes
 
+- **`setup.py install` takes an inline `tab_bar_right`.** A config.toml with `tab_bar_right = [{ type = "zoom" }, ...]` under `[ui]` made herdr's check reject the result, because grooveherdr adds a `[[ui.tab_bar_right]]` table. Setup now rewrites the array as tables, in the same order, and keeps the old file as `config.toml.bak-grooveherdr`.
 - **The watch's first check counts groovespaces right.** Its baseline line counted grooveherdr's own version entry as a groovespace, so one groovespace read `2 groovespaces`.
 
 ## [0.4.0] - 2026-12-06

@@ -1040,6 +1040,34 @@ class Setup(unittest.TestCase):
         self.assertEqual(text.count("[ui]"), 1, "a second [ui] table would be invalid TOML")
         self.assertNotIn("agent_panel_sort", text)
 
+    def test_an_inline_tab_bar_array_becomes_tables(self):
+        cfg = self.t / "config.toml"
+        original = ('[ui]\naccent = "blue"\ntab_bar_right = [{ type = "zoom" }, '
+                    '{ type = "command", command = "echo a, b", interval_seconds = 5 }]\n'
+                    'window_title = "{hostname}"\n\n[ui.toast]\ndelivery = "herdr"\n')
+        cfg.write_text(original)
+        out = self.setup("install", "--config", str(cfg))
+        self.assertIn("rewrote tab_bar_right", out)
+        self.assertEqual((self.t / "config.toml.bak-grooveherdr").read_text(), original)
+        text = cfg.read_text()
+        self.assertNotRegex(text, r"(?m)^tab_bar_right")
+        self.assertIn('window_title = "{hostname}"', text, "the rest of [ui] stays")
+        self.assertEqual(text.count("\n[[ui.tab_bar_right]]"), 3)
+        self.assertLess(text.index('type = "zoom"'), text.index('command = "echo a, b"'))
+        self.assertLess(text.index('command = "echo a, b"'), text.index("groovespaces.py --line"),
+                        "the user's entries keep their order, grooveherdr's comes last")
+        try:
+            import tomllib
+        except ImportError:  # Python < 3.11
+            tomllib = None
+        if tomllib:
+            bar = tomllib.loads(text)["ui"]["tab_bar_right"]
+            self.assertEqual([e["type"] for e in bar], ["zoom", "command", "command"])
+            self.assertEqual(bar[1]["interval_seconds"], 5)
+        self.assertIn("already set up", self.setup("install", "--config", str(cfg)))
+        self.setup("remove", "--config", str(cfg))
+        self.assertEqual(cfg.read_text().count("\n[[ui.tab_bar_right]]"), 2, "remove keeps the user's own entries")
+
 
 class Runner(unittest.TestCase):
     """runner.py: a script in grooveherdr's config folder that finds the plugin's current install folder."""
