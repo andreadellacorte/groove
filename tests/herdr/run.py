@@ -573,7 +573,12 @@ def check_clear():
     if after == before:
         record("FAIL", "/clear", "herdr still reports the old session id after /clear")
         return
+    # herdr reports the new session id before Claude Code has written the hook's output to its transcript
+    end = time.time() + 15
     text = read_text(transcript(after))
+    while time.time() < end and not (GROOVE_MARKER in text and "SessionStart:clear" in text):
+        time.sleep(0.5)
+        text = read_text(transcript(after))
     if GROOVE_MARKER in text and "SessionStart:clear" in text:
         record("PASS", "/clear", "herdr picked up the new session {} and groove re-added its context".format(after[:8]))
     else:

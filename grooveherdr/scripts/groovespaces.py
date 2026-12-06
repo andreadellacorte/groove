@@ -21,6 +21,9 @@ Usage:
   groovespaces.py [--json | --line] [--no-live] [--no-history]
                   [--panes FILE --workspaces FILE [--agents FILE] [--tabs FILE]] [--session-file FILE] [--claude-dir DIR]
                   [--plugins-dir DIR] [--registry FILE] [--forget PATH] [--unforget PATH] [--herdr-plugins FILE]
+                  [--refresh]
+--refresh first brings Claude Code's copy of the groove marketplace up to date when it's more than an hour old
+(`claude plugin marketplace update groove`), so a new groove or grooveherdr release shows as `behind`.
 
 --line prints one short status line for herdr's tab bar (live panes and the registry only, so it's quick).
 Groovespaces under the system temp dirs or the cache folder ($XDG_CACHE_HOME, default ~/.cache: test repos and
@@ -302,6 +305,41 @@ def own_versions(plugins_dir, herdr_plugins):
             "projects": sorted({e.get("projectPath", "") for e in entries if e.get("projectPath")})}
 
 
+MARKETPLACE = "groove"
+REFRESH_EVERY = 3600  # seconds: how stale Claude Code's copy of the marketplace may get before a refresh
+
+
+def marketplace_age(plugins_dir, name=MARKETPLACE, now=None):
+    """Seconds since Claude Code last refreshed its copy of the marketplace (its own `lastUpdated`), or None."""
+    import time
+    from datetime import datetime
+    data = load_json(read(os.path.join(plugins_dir, "known_marketplaces.json"))) or {}
+    stamp = (data.get(name) or {}).get("lastUpdated") if isinstance(data, dict) else None
+    if not stamp:
+        return None
+    try:
+        when = datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+    return (now or time.time()) - when
+
+
+def refresh_marketplace(plugins_dir=None, name=MARKETPLACE, every=REFRESH_EVERY, now=None):
+    """Bring Claude Code's copy of the marketplace up to date when it's older than `every` seconds: the versions
+    `behind` compares with come from it, and Claude Code refreshes it only now and then. Returns fresh, refreshed,
+    no marketplace, or failed: <why>. Never raises."""
+    plugins_dir = plugins_dir or os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"),
+                                              "plugins")
+    data = load_json(read(os.path.join(plugins_dir, "known_marketplaces.json"))) or {}
+    if not (isinstance(data, dict) and name in data):
+        return "no marketplace"
+    age = marketplace_age(plugins_dir, name, now)
+    if age is not None and age < every:
+        return "fresh"
+    code, out = run(["claude", "plugin", "marketplace", "update", name], timeout=120)
+    return "refreshed" if code == 0 else "failed: " + (out.strip().splitlines() or ["claude didn't answer"])[-1][:160]
+
+
 def task_counts(root):
     """(store, {status: n}). Backlog.md (groove 2.x) or beans (groove 1.x)."""
     counts = {}
@@ -323,7 +361,22 @@ def task_counts(root):
     return "none", counts
 
 
-def status(root, plugins_dir, panes, labels):
+COORDINATOR_AGENT = "grooveherdr"  # space.AGENT: the herdr agent name of the grooveherdr chat
+
+
+def coordinator_home():
+    """The grooveherdr session's home folder (space.json's `home`), or ""."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import runner
+        with open(os.path.join(runner.config_dir(), "space.json")) as f:
+            home = json.load(f).get("home") or ""
+        return os.path.realpath(home) if home else ""
+    except Exception:
+        return ""
+
+
+def status(root, plugins_dir, panes, labels, home=""):
     index = read(os.path.join(root, ".groove", "index.md"))
     m = re.search(r"^groove-version:\s*['\"]?([\w.]+)", index, re.M)
     repo_version = m.group(1) if m else ""
@@ -361,6 +414,11 @@ def status(root, plugins_dir, panes, labels):
         "panes": len(mine),
         "agents": agents,
         "agents_detail": [agent_detail(p, labels) for p in mine if p.get("agent")],
+        # grooveherdr's home: only the grooveherdr writes there; any other agent in it is flagged
+        "home": bool(home) and os.path.realpath(root) == home,
+        "others_in_home": ([p.get("agent_name") or p.get("terminal_title_stripped") or p.get("pane_id")
+                            for p in mine if p.get("agent") and p.get("agent_name") != COORDINATOR_AGENT]
+                           if home and os.path.realpath(root) == home else []),
     }
 
 
@@ -444,7 +502,7 @@ def watch_state(now=None):
     return "running" if (now or time.time()) - ticks[-1] < WATCH_STALE else "stale"
 
 
-def collect(live=True, history=True, panes_file=None, workspaces_file=None, session_path=None, claude_dir=None,
+def collect(live=True, history=True, panes_file=None, workspaces_file=None, session_path=None, claude_dir=None, home=None,
             plugins_dir=None, registry=None, forget=(), include_temp=False, agents_file=None, unforget=(),
             tabs_file=None, herdr_plugins_file=None):
     """The report: every groovespace with its status, plus herdr's agents outside any groovespace."""
@@ -485,7 +543,8 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
     return {
         "herdr": {"live": bool(panes), "spaces": len(workspaces), "agents": sum(1 for p in panes if p.get("agent")),
                   "space_labels": [labels[k] for k in labels]},
-        "groovespaces": sorted((status(r, plugins_dir, panes, labels) for r in roots), key=lambda g: g["name"].lower()),
+        "groovespaces": sorted((status(r, plugins_dir, panes, labels, coordinator_home() if home is None else home)
+                                for r in roots), key=lambda g: g["name"].lower()),
         "spaces": [{"workspace_id": w.get("workspace_id"), "label": w.get("label") or w.get("workspace_id"),
                     "number": w.get("number") or 0, "tabs": w.get("tabs", [])}
                    for w in sorted(workspaces, key=lambda w: w.get("number") or 0)],
@@ -530,6 +589,8 @@ def main():
     ap.add_argument("--agents")
     ap.add_argument("--tabs")
     ap.add_argument("--herdr-plugins", help="saved `herdr plugin list --json` output")
+    ap.add_argument("--refresh", action="store_true",
+                    help="refresh Claude Code's copy of the groove marketplace first, if it's over an hour old")
     ap.add_argument("--session-file")
     ap.add_argument("--claude-dir")
     ap.add_argument("--plugins-dir")
@@ -539,10 +600,14 @@ def main():
     ap.add_argument("--include-temp", action="store_true",
                     help="keep groovespaces under the system temp dirs and the cache folder")
     a = ap.parse_args()
+    refreshed = refresh_marketplace(a.plugins_dir or (os.path.join(a.claude_dir, "plugins") if a.claude_dir else None)) \
+        if a.refresh else ""
     report = collect(live=not a.no_live, history=not (a.no_history or a.line), panes_file=a.panes,
                      workspaces_file=a.workspaces, session_path=a.session_file, claude_dir=a.claude_dir,
                      plugins_dir=a.plugins_dir, registry=a.registry, forget=a.forget, include_temp=a.include_temp,
                      agents_file=a.agents, unforget=a.unforget, tabs_file=a.tabs, herdr_plugins_file=a.herdr_plugins)
+    if refreshed.startswith("failed"):
+        report["notes"].append("couldn't refresh the groove marketplace, so new releases may not show: " + refreshed)
     if a.line:
         print(line(report))
     else:

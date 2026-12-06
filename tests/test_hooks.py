@@ -10,7 +10,7 @@ import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from helpers import HOOKS, INDEX, ROOT, git, make_repo, run_hook, with_section
+from helpers import HOOKS, INDEX, ROOT, SESSION_START, git, make_repo, run_hook, with_section
 
 HOOK_FILES = sorted(p for p in HOOKS.iterdir() if p.suffix in {".sh", ".py"})
 
@@ -173,6 +173,45 @@ class Syntax(unittest.TestCase):
                     if shutil.which("shellcheck"):
                         r = subprocess.run(["shellcheck", "-S", "error", str(f)], capture_output=True, text=True)
                         self.assertEqual(r.returncode, 0, r.stdout)
+
+
+
+class WorkerWorktree(unittest.TestCase):
+    """#22: a herdr worker in a task's worktree gets a worker note instead of groove, and no gate."""
+
+    def setUp(self):
+        self.hub = make_repo(with_section(INDEX, "worklog:\n  gate: on"))
+        self.wt = self.hub.parent / (self.hub.name + "-GT-0001-x")
+        git(self.hub, "worktree", "add", "-q", "-b", "GT-0001-x", str(self.wt))
+        folder = self.hub / ".groove" / "tasks" / "tasks"
+        folder.mkdir(parents=True)
+        (folder / "gt-0001 - x.md").write_text(
+            "---\nid: GT-0001\ntitle: 'x'\nstatus: In Progress\nworktree: {}\n---\n".format(self.wt))
+        self.tx = transcript()
+
+    def test_the_worker_gets_a_note_not_groove(self):
+        out = run_hook(SESSION_START, {}, self.wt).stdout
+        text = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("worker for GT-0001", text)
+        self.assertIn("{}/.groove/handoffs/GT-0001.brief.md".format(os.path.realpath(str(self.hub))), text)
+        self.assertNotIn("/groove:daily-start", text)
+
+    def test_no_gate_and_no_capture_in_the_worker(self):
+        self.assertEqual(run_hook(HOOKS / "worklog-gate.py", {"transcript_path": self.tx}, self.wt).stdout.strip(), "")
+        run_hook(HOOKS / "session-capture.sh", {}, self.wt)
+        (self.wt / "x.txt").write_text("x")
+        run_hook(HOOKS / "session-capture.sh", {}, self.wt)
+        self.assertFalse((self.wt / ".groove" / ".cache" / "pending-capture.md").exists())
+
+    def test_the_hub_and_other_worktrees_keep_groove(self):
+        self.assertIn("/groove:daily-start", run_hook(SESSION_START, {}, self.hub).stdout)
+        other = self.hub.parent / (self.hub.name + "-scratch")
+        git(self.hub, "worktree", "add", "-q", "-b", "scratch", str(other))
+        self.assertNotIn("worker for", run_hook(SESSION_START, {}, other).stdout, "not a task's worktree")
+
+    def test_the_env_marks_a_worker_directly(self):
+        out = run_hook(SESSION_START, {}, self.hub, extra_env={"GROOVE_WORKER": "GT-0009", "GROOVE_HUB": "/h"}).stdout
+        self.assertIn("worker for GT-0009", out)
 
 
 if __name__ == "__main__":

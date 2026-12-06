@@ -14,6 +14,7 @@ A session is in one of four states, the words grooveherdr and groove use everywh
 
 Keys:  ↑↓ (or k j) select    enter  go to the session    p  peek at its last lines    m  send it a message
        x  close the session  X      close its space      g  go to the grooveherdr      r  refresh    q  quit
+       R  reload the board's code (after an update: it starts again in the same pane, from the plugin's current folder)
 Closing asks first and names everything that will close. herdr closes a space with its last tab, so when a session
 is the last thing in its space, the board leaves an empty shell tab there and the space stays. An idle or done
 session gets `/exit` first, so it's saved; the board shows and logs (<state dir>/closed-sessions.log) the `claude --resume <id>` that brings it back.
@@ -199,6 +200,8 @@ def build_model(report, recaps=None):
         flags = list(g.get("needs_upgrade", []))
         if g.get("uncommitted"):
             flags.append("{} uncommitted".format(g["uncommitted"]))
+        for name in g.get("others_in_home") or []:
+            flags.append("{} in the grooveherdr's home".format(name))
         groove.append({"name": g["name"], "summary": "groove {} · {} · log today {}".format(
             g.get("groove_version") or "?", tasks, "✓" if g.get("daily_log_today") else "–"), "flags": flags})
     own = report.get("grooveherdr") or {}
@@ -442,7 +445,9 @@ def run_ui(load, interval):
             item = order[sel] if order else None
             is_session = bool(item) and item.get("kind") == "session"
             if key in (ord("q"), 27):
-                return
+                return None
+            if key == ord("R"):
+                return "reload"
             if key in (curses.KEY_DOWN, ord("j")):
                 sel += 1
             elif key in (curses.KEY_UP, ord("k")):
@@ -485,7 +490,19 @@ def run_ui(load, interval):
                 else:
                     message = "nothing closed"
 
-    curses.wrapper(main)
+    return curses.wrapper(main)
+
+
+def reload_in_place():
+    """Replace this process with the board started through the runner, which finds the plugin's current folder: the
+    new code after an update, in the same pane. (Quitting instead would close the pane: herdr closes a pane when its
+    command ends.)"""
+    try:
+        import runner
+        path = runner.ensure_runner()
+        os.execv(path, [path, "board.py"] + sys.argv[1:])
+    except Exception:
+        os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
 
 
 def draw(scr, curses, model, sel, colors, message):
@@ -643,7 +660,8 @@ def main():
         model = load(full=True)
         print(json.dumps(model, indent=2, default=str) if a.json else render_text(model))
         return
-    run_ui(load, a.interval)
+    if run_ui(load, a.interval) == "reload":
+        reload_in_place()
 
 
 if __name__ == "__main__":

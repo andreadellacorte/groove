@@ -6,6 +6,11 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### 🐞 Fixes
+
+- **The herdr end-to-end check's `/clear` step waits for the transcript** (up to 15s): herdr reports the new session before Claude Code writes the SessionStart output, so the check could fail on a session that did get groove's context.
+- **A herdr worker in a task's worktree no longer gets groove** (#22). The worktree has the hub's committed `.groove/`, so the worker got groove's context and the worklog gate, logged on the task branch, and the merge conflicted. groove's hooks now stand down there: the worker gets a short note instead (its brief and report are in the hub; don't write `.groove/` here), and no gate, capture or daily-end reminder. A worker is known by `GROOVE_WORKER`/`GROOVE_HUB`, which `/groove:session-start` now sets on a worktree's tab, or else by being a linked worktree whose path is an open task's `worktree:` in the main checkout. The hub, workers in the repo itself and other worktrees keep groove.
+
 ## [2.3.0] - 2026-12-06
 
 ### ✨ New

@@ -18,7 +18,7 @@ from datetime import date
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import config, get, plugin_version, read, tasks as task_files, version_tuple, worklog_gate  # noqa: E402
+from groove import config, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
 
 
 def rules(cfg):
@@ -135,7 +135,24 @@ def build():
     return "\n\n".join(parts)
 
 
+def worker_note(task_id, hub):
+    """A worker in a task's worktree gets this instead of groove's context (#22): its record belongs in the hub."""
+    where = hub or "the hub repo"
+    return ("<!-- groove {} -->\n\n# groove: worker for {}\n\nThis session is a herdr worker for task {}, in that task's "
+            "worktree. groove's daily loop isn't for this checkout: don't write or commit anything under `.groove/` "
+            "here (no daily log, no task edits), since the task branch must merge cleanly. Your brief is "
+            "`{}/.groove/handoffs/{}.brief.md`; write your report where it says, in the hub. The hub logs your work "
+            "when it parks the task.").format(plugin_version(), task_id, task_id, where, task_id)
+
+
 def main():
+    if os.path.exists(os.path.join(ROOT, ".groove", "index.md")):
+        w = worker(ROOT)
+        if w:
+            note = worker_note(*w)
+            print(note if "--text" in sys.argv else json.dumps(
+                {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note}}))
+            return
     text = build()
     if not text:
         if "--text" in sys.argv:
