@@ -4,6 +4,10 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+### 🐞 Fixes
+
+- **The watch's first check counts groovespaces right.** Its baseline line counted grooveherdr's own version entry as a groovespace, so one groovespace read `2 groovespaces`.
+
 ## [0.4.0] - 2026-12-06
 
 ### ⚠️ Changes in what you see

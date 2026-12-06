@@ -799,7 +799,8 @@ class Watch(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stderr)
             return p.stdout
 
-        self.assertIn("baseline: 1 agents watched", check(("w1:p1", "idle", 4)))
+        self.assertIn("baseline: 1 agents watched, 1 groovespaces", check(("w1:p1", "idle", 4)),
+                      "grooveherdr's own version entry is not a groovespace")
         self.assertEqual(check(("w1:p1", "idle", 4)).strip(), "no change")
         out = check(("w1:p1", "idle", 6))
         self.assertIn("1 change since", out)
