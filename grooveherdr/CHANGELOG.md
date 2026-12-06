@@ -4,6 +4,12 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-06
+
+### 🐞 Fixes
+
+- **The board's selection reaches done sessions in their space.** A session under NEEDS YOU is also listed in its space, but the selection visited it only once, at the top, so moving down through the spaces skipped every done or waiting session. The selection now moves through every row as drawn: from NEEDS YOU or from its space, you can select any session. It also stays on the same row when the board refreshes.
+
 ## [0.3.1] - 2026-12-05
 
 ### ✨ New

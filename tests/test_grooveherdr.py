@@ -358,7 +358,12 @@ class Board(unittest.TestCase):
         model = self.board.build_model(report_with(["idle", "done", "working", "blocked", "idle"]))
         self.assertEqual([a["mark"] for a in model["needs_you"]], ["waiting", "done"], "blocked is waiting for you")
         self.assertEqual([a["name"] for a in model["order"][:2]], ["thread 3", "thread 1"])
-        self.assertEqual(len(model["order"]), 6, "every session once, including the one outside groovespaces")
+        self.assertEqual(len(model["order"]), 8, "NEEDS YOU's two, then every session in its space, the one outside "
+                                                 "groovespaces included")
+        done = model["needs_you"][1]
+        where = [i for i, x in enumerate(model["order"]) if x is done]
+        self.assertEqual(len(where), 2, "a done session can be selected under NEEDS YOU and in its space")
+        self.assertGreaterEqual(where[1], 2, "the second time is in its space's list, after NEEDS YOU")
         # #58 lists spaces first (they replace the groovespace sections); groovespaces keep a line each with their flags
         self.assertEqual([g["name"] for g in model["groovespaces"]], ["hub"])
         self.assertEqual([sp["space"] for sp in model["spaces"]], ["Area 1", "Area 2", "Elsewhere"],

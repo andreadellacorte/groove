@@ -190,7 +190,9 @@ def build_model(report, seen=None, recaps=None):
     needs_you:    sessions waiting for you, then done ones
     groovespaces: one line each (version, tasks, today's log) with its flags (behind, uncommitted)
     spaces:       every herdr space in herdr's order, each with its sessions in tab order (none for an empty space)
-    order:        what the selection moves through: the sessions, and empty spaces (so `X` can close one)
+    order:        what the selection moves through, row by row as drawn: NEEDS YOU, then each space's sessions (a
+                  session under NEEDS YOU comes again in its space, so it can be reached from either), or the space
+                  itself when it's empty (so `X` can close it)
     """
     recaps = recaps or {}
     gs_of = {a.get("pane_id"): g["name"] for g in report.get("groovespaces", []) for a in g.get("agents_detail", [])}
@@ -243,8 +245,7 @@ def build_model(report, seen=None, recaps=None):
                        "flags": list(own["behind"])})
     order = list(needs)
     for sp in spaces:
-        rest_of = [s for s in sp["sessions"] if s not in needs]
-        order += rest_of if sp["sessions"] else [sp]
+        order += sp["sessions"] or [sp]
     watch = {"running": "watch on", "stale": "watch off"}.get(groovespaces.watch_state(), "")
     return {"needs_you": needs, "groovespaces": groove, "spaces": spaces, "order": order,
             "counts": {"spaces": len(spaces), "sessions": len(sessions), "needs_you": len(needs)},
@@ -445,10 +446,28 @@ def run_ui(load, interval, look=lambda item: None):
         scr.timeout(250)
         model, loaded, sel, message = load(full=True), time.time(), 0, ""
         full_at = time.time()
+
+        def reload(full):
+            # keep the selection on the same row after a reload: the same session or space, under NEEDS YOU or in
+            # its space as before, although rows above it may have come or gone
+            nonlocal model, loaded, sel
+            old = model["order"]
+            was = old[sel] if old and sel < len(old) else None
+            in_needs = was is not None and any(x is was for x in model["needs_you"]) and \
+                sel < len(model["needs_you"])
+            model, loaded = load(full=full), time.time()
+            if was is not None:
+                key = lambda x: (x.get("kind"), x.get("pane_id") or x.get("workspace_id"))  # noqa: E731
+                hits = [i for i, x in enumerate(model["order"]) if key(x) == key(was)]
+                needs_n = len(model["needs_you"])
+                pick = [i for i in hits if (i < needs_n) == in_needs] or hits
+                if pick:
+                    sel = pick[0]
+
         while True:
             if time.time() - loaded > interval:
                 full = time.time() - full_at > 60
-                model, loaded = load(full=full), time.time()
+                reload(full)
                 if full:
                     full_at = time.time()
             order = model["order"]
@@ -467,7 +486,7 @@ def run_ui(load, interval, look=lambda item: None):
             elif key in (curses.KEY_UP, ord("k")):
                 sel -= 1
             elif key == ord("r"):
-                model, loaded = load(full=True), time.time()
+                reload(True)
             elif key == ord("g"):
                 code, out = herdr("agent", "focus", COORDINATOR)
                 message = "went to the grooveherdr" if code == 0 else "no agent named grooveherdr"
@@ -476,11 +495,11 @@ def run_ui(load, interval, look=lambda item: None):
                 message = "went to {}".format(item["name"]) if code == 0 else out[:120]
                 if code == 0:
                     look(item)
-                    model, loaded = load(full=False), time.time()
+                    reload(False)
             elif is_session and key == ord("p"):
                 show(scr, curses, "peek: {} · {}".format(item["space"], item["name"]), peek(item["pane_id"]))
                 look(item)
-                model, loaded = load(full=False), time.time()
+                reload(False)
             elif is_session and key == ord("m"):
                 text = ask(scr, curses, "message to {}: ".format(item["name"]))
                 if text:
@@ -545,14 +564,15 @@ def draw(scr, curses, model, sel, colors, message):
         rows.append(([(sp["space"], curses.A_BOLD)], None))
         for s in sp["sessions"]:  # all of them, also those under NEEDS YOU: a space shows everything in it
             rows.append(session_row(s, "  "))
-    order = model["order"]
-    current = order[sel] if order else None
-    sel_row = next((i for i, r in enumerate(rows) if current is not None and r[1] is current), 0)
+    # rows with an item are selectable, in the same sequence as model["order"]: the selection is the sel-th of them
+    # (a session under NEEDS YOU and in its space is two rows, and only the selected one is highlighted)
+    slots = [i for i, r in enumerate(rows) if r[1] is not None]
+    sel_row = slots[sel] if 0 <= sel < len(slots) else 0
     top = max(0, sel_row - (h - 4) // 2)
     selected = colors.get("_selected", {})
     for y, (segs, item) in enumerate(rows[top:top + h - 3]):
         x = 0
-        chosen = item is not None and item is current
+        chosen = top + y == sel_row and item is not None
         for i, (text, attr) in enumerate(segs):
             if not text or x >= w - 1:
                 continue
