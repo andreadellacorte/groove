@@ -635,6 +635,10 @@ elif args[:2] == ["pane", "process-info"]:
     out({{"process_info": {{"foreground_processes": [{{"argv": argv}}]}}}})
 elif args[:2] == ["pane", "run"]:
     st["running"] = True
+    st["starts"] = st.get("starts", 0) + 1
+    out({{"type": "ok"}})
+elif args[:2] == ["pane", "send-keys"] and args[-1] == "R":
+    st["reloads"] = st.get("reloads", 0) + 1  # the board execs itself: still running, in the same pane
     out({{"type": "ok"}})
 else:
     out({{"type": "ok"}})
@@ -675,6 +679,15 @@ class SpaceBoard(unittest.TestCase):
     def test_no_space_creates_nothing(self):
         result, _ = self.board({"space": False, "running": False})
         self.assertEqual(result, {"space": None, "board": "no grooveherdr space"})
+
+    def test_restart_reloads_the_running_board_in_its_pane(self):
+        """After `herdr plugin update`, --restart loads the new board without a herdr restart. It sends `R`: quitting
+        with `q` would close the pane, since herdr closes a pane when its command ends."""
+        result, calls = self.board({"space": True, "running": True}, "--restart")
+        self.assertEqual(result["board"], "reloaded")
+        self.assertIn("pane send-keys w1:p2 R", calls)
+        self.assertNotIn("pane send-keys w1:p2 q", calls)
+        self.assertFalse(any(c.startswith("pane run") for c in calls), "no new board typed into the pane")
 
     def test_waits_for_the_board_pane_to_come_back(self):
         """Right after a restart herdr may not have restored the board pane yet."""
@@ -846,6 +859,100 @@ elif args[:2] == ["agent", "prompt"]:
 else:
     out({{"type": "ok"}})
 """
+
+
+FAKE_CLAUDE = """#!/bin/sh
+echo "$@" >> "$(dirname "$0")/claude.log"
+[ -f "$(dirname "$0")/fail" ] && exit 1
+exit 0
+"""
+
+
+class Freshness(unittest.TestCase):
+    """New releases show as `behind` without a hand refresh: Claude Code's copy of the marketplace is refreshed when
+    it's over an hour old (its own lastUpdated says when)."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import groovespaces
+        self.g = groovespaces
+        self.t = Path(tempfile.mkdtemp())
+        (self.t / "bin").mkdir()
+        (self.t / "bin" / "claude").write_text(FAKE_CLAUDE)
+        (self.t / "bin" / "claude").chmod(0o755)
+        self.plugins = self.t / "plugins"
+        self.plugins.mkdir()
+        self.saved = os.environ["PATH"]
+        os.environ["PATH"] = "{}:{}".format(self.t / "bin", self.saved)
+
+    def tearDown(self):
+        os.environ["PATH"] = self.saved
+
+    def known(self, ago):
+        stamp = datetime.fromtimestamp(time.time() - ago, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        (self.plugins / "known_marketplaces.json").write_text(json.dumps(
+            {"groove": {"source": {"source": "github", "repo": "andreadellacorte/groove"}, "lastUpdated": stamp}}))
+
+    def calls(self):
+        log = self.t / "bin" / "claude.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def test_refreshes_only_when_over_an_hour_old(self):
+        self.known(600)
+        self.assertEqual(self.g.refresh_marketplace(str(self.plugins)), "fresh")
+        self.assertEqual(self.calls(), [])
+        self.known(7200)
+        self.assertEqual(self.g.refresh_marketplace(str(self.plugins)), "refreshed")
+        self.assertEqual(self.calls(), ["plugin marketplace update groove"])
+
+    def test_failures_and_no_marketplace_never_raise(self):
+        self.known(7200)
+        (self.t / "bin" / "fail").write_text("")
+        self.assertTrue(self.g.refresh_marketplace(str(self.plugins)).startswith("failed"))
+        (self.plugins / "known_marketplaces.json").write_text("{}")
+        self.assertEqual(self.g.refresh_marketplace(str(self.plugins)), "no marketplace")
+
+
+class AutoUpgrade(unittest.TestCase):
+    """With auto-upgrade on, what's behind is due for `/grooveherdr:upgrade <target> --auto`, at most once an hour."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        self.w = watch
+        self.report = {"groovespaces": [{"name": "hub", "needs_upgrade": ["plugin 2.2.1 → 2.2.2"], "agents_detail": []},
+                                        {"name": "notes", "needs_upgrade": [], "agents_detail": []}],
+                       "other_agents": [], "grooveherdr": {"behind": ["herdr side 0.4.0 → 0.4.1"]}}
+
+    def test_off_unless_turned_on(self):
+        self.assertEqual(self.w.upgrades_due(self.report, {"auto_upgrade": False}, {}, 1000.0), [])
+        self.assertEqual(self.w.upgrades_due(self.report, {"auto_upgrade": True}, {}, 10000.0), ["hub", "grooveherdr"])
+
+    def test_at_most_once_an_hour_each(self):
+        now = 100000.0
+        tried = {"hub": now - 600}
+        self.assertEqual(self.w.upgrades_due(self.report, {"auto_upgrade": True}, tried, now), ["grooveherdr"])
+        self.assertEqual(self.w.upgrades_due(self.report, {"auto_upgrade": True}, {"hub": now - 3700}, now),
+                         ["hub", "grooveherdr"])
+
+    def test_check_prints_it_and_remembers_the_attempt(self):
+        state = Path(tempfile.mkdtemp())
+        (state / "cfg").mkdir()
+        env = dict(os.environ, HERDR_PLUGIN_STATE_DIR=str(state), HERDR_PLUGIN_CONFIG_DIR=str(state / "cfg"))
+        report = state / "report.json"
+        report.write_text(json.dumps(self.report))
+        check = [sys.executable, str(SCRIPTS / "watch.py"), "check", "--report", str(report)]
+        subprocess.run(check, capture_output=True, text=True, env=env)  # the baseline
+        self.assertEqual(subprocess.run(check, capture_output=True, text=True, env=env).stdout.strip(), "no change",
+                         "auto-upgrade is off by default")
+        subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "config", "--auto-upgrade", "on"],
+                       capture_output=True, text=True, env=env)
+        out = subprocess.run(check, capture_output=True, text=True, env=env).stdout
+        self.assertIn("upgrade due: hub (run /grooveherdr:upgrade hub --auto)", out)
+        self.assertIn("upgrade due: grooveherdr (run /grooveherdr:upgrade grooveherdr --auto)", out)
+        self.assertNotIn("change", out, "nothing else changed")
+        again = subprocess.run(check, capture_output=True, text=True, env=env).stdout
+        self.assertEqual(again.strip().splitlines()[0], "no change", "tried a moment ago: not due again yet")
 
 
 class WatchLoop(unittest.TestCase):
