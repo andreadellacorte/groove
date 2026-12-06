@@ -16,7 +16,13 @@ before it writes, and nothing the user owns is overwritten.
   .claude/settings.json       groove's marketplace and enabledPlugins entries merged in; every other key kept
 Then it runs admin-doctor's checks and prints them.
 
-Usage: install.py [--prefix GRV] [--project NAME] [--no-backlog-install] [--no-doctor] [--dry-run]
+With --grooveherdr it also sets up grooveherdr, groove's optional herdr coordinator, with this repo as its home:
+the Claude Code plugin (project scope), the herdr plugin (`herdr plugin install … --yes`), then the herdr plugin's
+own `setup.py install --home <repo>` (keys, tab bar, reload). groove reaches grooveherdr only through those
+installs, never through files in its own repo. Without the flag, when herdr is on PATH and grooveherdr isn't
+installed in it, one ℹ line says so.
+
+Usage: install.py [--prefix GRV] [--project NAME] [--grooveherdr] [--no-backlog-install] [--no-doctor] [--dry-run]
   --prefix   Backlog.md task prefix, letters only (default: from the repo name)
 Exit 0 done; 2 bad arguments; 3 the repo needs /groove:admin-update first (nothing written).
 """
@@ -104,6 +110,47 @@ def backlog_version(root):
     return out.splitlines()[0] if code == 0 and out else ""
 
 
+GROOVEHERDR_SOURCE = "andreadellacorte/groove/grooveherdr"
+
+
+def herdr_plugin_root(root):
+    """Where herdr installed grooveherdr, or "" when it isn't installed (or herdr can't say)."""
+    code, out = quiet(["herdr", "plugin", "list", "--json"], root, 30)
+    try:
+        plugins = json.loads(out).get("result", {}).get("plugins", []) if code == 0 else []
+    except ValueError:
+        plugins = []
+    return next((p.get("plugin_root", "") for p in plugins if p.get("plugin_id") == "grooveherdr"), "")
+
+
+def grooveherdr(root):
+    """Set up grooveherdr on both sides with this repo as its home. Lines to print."""
+    if not shutil.which("herdr"):
+        return ["✗ grooveherdr needs herdr, which isn't on PATH — install herdr (herdr.dev), then run this again"]
+    lines = []
+    if shutil.which("claude"):
+        code, out = quiet(["claude", "plugin", "install", "grooveherdr@groove", "--scope", "project"], root)
+        lines.append("✓ grooveherdr: Claude Code plugin installed for this repo" if code == 0 else
+                     "✗ grooveherdr: claude plugin install failed ({})".format((out.splitlines() or ["?"])[-1]))
+    else:
+        lines.append("ℹ grooveherdr: claude isn't on PATH — run: claude plugin install grooveherdr@groove --scope project")
+    plugin = herdr_plugin_root(root)
+    if not plugin:
+        code, out = quiet(["herdr", "plugin", "install", GROOVEHERDR_SOURCE, "--yes"], root)
+        plugin = herdr_plugin_root(root) if code == 0 else ""
+        if not plugin:
+            return lines + ["✗ grooveherdr: herdr plugin install failed ({})".format((out.splitlines() or ["?"])[-1])]
+        lines.append("✓ grooveherdr: herdr plugin installed")
+    else:
+        lines.append("✓ grooveherdr: herdr plugin already installed")
+    setup = os.path.join(plugin, "scripts", "setup.py")
+    code, out = quiet([sys.executable, setup, "install", "--home", root], root, 60)
+    detail = "; ".join(l for l in out.splitlines() if l.strip())
+    lines.append(("✓ grooveherdr: herdr set up ({}) — prefix+alt+g opens its space" if code == 0 else
+                  "✗ grooveherdr: setup failed ({})").format(detail))
+    return lines
+
+
 def needs_update(root, cfg):
     if os.path.isdir(os.path.join(root, ".groove", "hooks", "claude")) or glob.glob(os.path.join(root, ".agents", "skills", "groove*")):
         return "a groove 0.x setup is still here"
@@ -116,6 +163,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prefix")
     ap.add_argument("--project")
+    ap.add_argument("--grooveherdr", action="store_true", help="also set up grooveherdr, with this repo as its home")
     ap.add_argument("--no-backlog-install", action="store_true", help="don't install the backlog CLI when it's missing")
     ap.add_argument("--no-doctor", action="store_true", help="don't run the health checks at the end")
     ap.add_argument("--dry-run", action="store_true")
@@ -245,6 +293,12 @@ def main():
         if changed:
             write(settings_path, json.dumps(settings, indent=2) + "\n", "settings")
         lines.append("✓ project settings: groove plugin on for this repo")
+
+    if a.grooveherdr and not a.dry_run:
+        lines += grooveherdr(root)
+    elif shutil.which("herdr") and not herdr_plugin_root(root):
+        lines.append("ℹ herdr found: grooveherdr (a coordinator chat and a live board of every groovespace) isn't set "
+                     "up — /groove:admin-install can do it in one step")
 
     if a.dry_run:
         print("Dry run — would write: " + (", ".join(done) if done else "nothing"))

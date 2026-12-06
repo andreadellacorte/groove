@@ -4,6 +4,11 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+### ✨ New
+
+- **Setup in one step.** `setup.py install` sets the grooveherdr session's home (`--home`, or the current folder when it's a groovespace and none is set) and reloads a running herdr, so `space.py config` and `herdr server reload-config` are no longer separate steps. groove 2.3.0's `/groove:admin-install` offers the whole setup, both sides, when herdr is installed.
+- **`/grooveherdr:watch` typed by hand starts its loop** when it isn't running, the way `/grooveherdr:status` already does, so nobody types `/loop 2m /grooveherdr:watch`.
+
 ### 🐞 Fixes
 
 - **The grooveherdr chat isn't sent back by groove's worklog gate.** It starts with `--settings '{"env": {"GROOVE_WORKLOG_GATE": "off"}}'` (unless your own `claude_args` pass `--settings`), so a status check no longer ends with a close-out request. Needs groove 2.3.0; an existing chat picks it up the next time the space starts it.

@@ -1040,6 +1040,24 @@ class Setup(unittest.TestCase):
         self.assertEqual(text.count("[ui]"), 1, "a second [ui] table would be invalid TOML")
         self.assertNotIn("agent_panel_sort", text)
 
+    def test_install_sets_the_home_and_reloads_herdr(self):
+        cfg = self.t / "config.toml"
+        home = self.t / "hub"
+        (home / ".groove").mkdir(parents=True)
+        (home / ".groove" / "index.md").write_text("---\n---\n")
+        p = subprocess.run([sys.executable, str(SCRIPTS / "setup.py"), "install", "--config", str(cfg)],
+                           capture_output=True, text=True, env=self.env, cwd=str(home))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("home: {}".format(os.path.realpath(str(home))), p.stdout, "a groovespace's own folder")
+        self.assertIn("herdr reloaded", p.stdout)
+        saved = json.loads((self.cfg / "space.json").read_text())
+        self.assertEqual(saved["home"], os.path.realpath(str(home)))
+        other = self.t / "other"
+        other.mkdir()
+        self.assertIn("home: {}".format(os.path.realpath(str(other))),
+                      self.setup("install", "--config", str(cfg), "--home", str(other)))
+        self.assertIn("(kept)", self.setup("install", "--config", str(cfg)), "a home already set is kept")
+
     def test_an_inline_tab_bar_array_becomes_tables(self):
         cfg = self.t / "config.toml"
         original = ('[ui]\naccent = "blue"\ntab_bar_right = [{ type = "zoom" }, '

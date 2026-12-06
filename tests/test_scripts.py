@@ -110,6 +110,35 @@ class Install(unittest.TestCase):
         with open(os.path.join(bindir, "npm-args")) as f:
             self.assertEqual(f.read().strip(), "install -g backlog.md")
 
+    def test_grooveherdr_in_one_step(self):
+        repo = make_repo(index_md=None)
+        plugin = tempfile.mkdtemp(prefix="grooveherdr-")
+        os.makedirs(os.path.join(plugin, "scripts"))
+        with open(os.path.join(plugin, "scripts", "setup.py"), "w") as f:
+            f.write("import sys; print('setup', *sys.argv[1:])\n")
+        log = os.path.join(tempfile.mkdtemp(), "calls")
+        listing = json.dumps({"result": {"plugins": [{"plugin_id": "grooveherdr", "plugin_root": plugin}]}})
+        flag = log + ".installed"
+        bindir = stub_bin(
+            claude='echo "claude $*" >> {}'.format(log),
+            herdr='echo "herdr $*" >> {log}\n'
+                  'case "$*" in\n'
+                  '  "plugin list --json") [ -f {flag} ] && echo \'{listing}\' || echo \'{{"result": {{"plugins": []}}}}\' ;;\n'
+                  '  "plugin install"*) touch {flag} ;;\n'
+                  'esac'.format(log=log, flag=flag, listing=listing))
+        env = {"PATH": bindir + ":/usr/bin:/bin"}
+        r = run(INSTALL, repo, "--no-doctor", env=env)
+        self.assertIn("ℹ herdr found: grooveherdr", r.stdout, "offered, not done, without the flag")
+        r = run(INSTALL, repo, "--no-doctor", "--grooveherdr", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(log) as f:
+            calls = f.read()
+        self.assertIn("claude plugin install grooveherdr@groove --scope project", calls)
+        self.assertIn("herdr plugin install andreadellacorte/groove/grooveherdr --yes", calls)
+        self.assertIn("✓ grooveherdr: herdr set up (setup install --home {})".format(repo), r.stdout)
+        r = run(INSTALL, repo, "--no-doctor", "--grooveherdr", env=env)
+        self.assertIn("herdr plugin already installed", r.stdout, "re-running doesn't install it twice")
+
     def test_rerun_keeps_what_the_user_owns(self):
         repo = make_repo()
         run(INSTALL, repo, "--prefix", "GRV")

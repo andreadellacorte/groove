@@ -22,6 +22,8 @@ The user hears about what changed since the last check, once, and only what need
    - **None does:** start it with the loop skill and `2m /grooveherdr:watch` (the same as typing `/loop 2m /grooveherdr:watch`), and say so in one line.
 
    Then stop. The loop's first run does the first check.
+
+   **Empty `$ARGUMENTS`, typed by hand:** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" status --json` first. If `here` is true, `enabled` is true and `loop` isn't `running`, do the CronList check above (start the loop only if no scheduled task runs `/grooveherdr:watch`), say so in one line, then carry on with the check. Nobody has to type `/loop`.
 1. **Check.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" check --notify`. It compares herdr's agents, the groovespaces and any followed pull requests with the last check, saves the new snapshot, and posts a herdr notification for an agent newly blocked, a groovespace newly behind, a pull request newly ready or failing, or the board down. It never reports this session's own turns.
 2. **Nothing new** (`no change`, or a `baseline` on the first run): reply with that one line and stop. No other commands.
 3. **For each change, one line**, most urgent first:
