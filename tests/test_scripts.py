@@ -1,6 +1,7 @@
 """The skill scripts that do the deterministic parts of admin-install, admin-doctor, session-list and graph-render."""
 import json
 import os
+import tempfile
 import unittest
 
 from helpers import INDEX, ROOT, SKILLS, git, make_repo, run_hook, with_section
@@ -9,7 +10,8 @@ INSTALL = SKILLS / "admin-install" / "scripts" / "install.py"
 DOCTOR = SKILLS / "admin-doctor" / "scripts" / "doctor.py"
 SESSIONS = SKILLS / "session-list" / "scripts" / "session_list.py"
 GRAPH = SKILLS / "graph-render" / "scripts" / "graph_render.py"
-NO_CLI = {"PATH": "/usr/bin:/bin"}  # keep a developer's backlog or herdr out of the results
+# keep a developer's backlog, herdr and Claude Code plugin installs out of the results
+NO_CLI = {"PATH": "/usr/bin:/bin", "CLAUDE_CONFIG_DIR": tempfile.mkdtemp(prefix="groove-claude-")}
 
 
 def run(script, repo, *args):
@@ -99,6 +101,27 @@ class Doctor(unittest.TestCase):
                      "✗ missing memory folders", "✗ graph.path is graph", "✗ CLAUDE.md doesn't import AGENTS.md"]:
             self.assertIn(text, r.stdout)
         self.assertIn("6 issues found.", r.stdout)
+
+    def test_a_moved_folder_has_no_install_record(self):
+        repo = make_repo(index_md=None)
+        run(INSTALL, repo, "--prefix", "GRV")
+        home = tempfile.mkdtemp(prefix="groove-claude-")
+        os.makedirs(os.path.join(home, "plugins"))
+
+        def doctor(*records):
+            with open(os.path.join(home, "plugins", "installed_plugins.json"), "w") as f:
+                json.dump({"version": 2, "plugins": {"groove@groove": list(records)}}, f)
+            return run_hook(DOCTOR, {}, repo, extra_env=dict(NO_CLI, CLAUDE_CONFIG_DIR=home))
+
+        old = {"scope": "project", "installPath": str(ROOT), "projectPath": "/gone/herd"}
+        r = doctor(old)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("✗ Claude Code has no groove install for this folder (installed for /gone/herd: moved?)", r.stdout)
+        self.assertIn("claude plugin install groove@groove --scope project", r.stdout)
+        self.assertEqual(doctor(old, dict(old, projectPath=str(repo))).returncode, 0, "installed here too")
+        self.assertEqual(doctor({"scope": "user", "installPath": str(ROOT)}).returncode, 0, "a user install covers it")
+        self.assertEqual(doctor(dict(old, installPath="/elsewhere")).returncode, 0,
+                         "groove running from a checkout (--plugin-dir): the records say nothing about it")
 
     def test_no_groove(self):
         r = run(DOCTOR, make_repo(index_md=None))

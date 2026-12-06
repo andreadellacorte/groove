@@ -6,6 +6,10 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### 🐞 Fixes
+
+- **`/groove:admin-doctor` notices a moved folder.** A project-scope install is tied to its folder's path, so after a move or a fresh clone the repo's settings turn groove on but Claude Code doesn't load it. Doctor now reports that, with the folder it's installed for, and the one-line reinstall.
+
 ## [2.2.2] - 2026-12-06
 
 ### 🔧 Changes
