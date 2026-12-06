@@ -6,6 +6,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-06
+
 ### 🐞 Fixes
 
 - **The herdr end-to-end check's `/clear` step waits for the transcript** (up to 15s): herdr reports the new session before Claude Code writes the SessionStart output, so the check could fail on a session that did get groove's context.
