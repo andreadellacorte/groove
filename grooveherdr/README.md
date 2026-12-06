@@ -46,7 +46,7 @@ The board lists every herdr space in herdr's order, including spaces where no Cl
   - `○` **idle:** waiting for your next message, nothing new.
 - **NEEDS YOU** gathers the asking and unread sessions. Each groovespace keeps a line, with its flags (behind, uncommitted). The header says whether the watch is on.
 
-Keys: `↑↓` select, `enter` go to the session, `p` peek at its last lines, `m` send it a message, `x` close the session, `X` close its space, `g` go to the grooveherdr chat, `r` refresh, `q` quit.
+Keys: `↑↓` select, `enter` go to the session, `p` peek at its last lines, `m` send it a message, `x` close the session, `X` close its space, `g` go to the grooveherdr chat, `r` refresh, `R` reload the board's code after an update (in the same pane), `q` quit.
 
 **Closing** asks first, naming everything that will close: for a space, every tab with its sessions or `shell`.
 - **Idle or done sessions** get `/exit` first, so Claude saves them. The confirmation shows the `claude --resume <id>` that brings one back, and `closed-sessions.log` in grooveherdr's state folder keeps it.
@@ -75,6 +75,13 @@ Every two minutes the grooveherdr session runs `/grooveherdr:watch` (`scripts/wa
 
 A check with nothing new costs one command and a one-line reply.
 
+**New releases show up by themselves.** "Behind" compares with the newest versions in Claude Code's copy of the groove marketplace, and Claude Code refreshes that copy only now and then. So each check runs `claude plugin marketplace update groove` first when the copy is over an hour old; `/grooveherdr:status` does the same.
+
+**Upgrading on its own.** Tell the grooveherdr to "upgrade on your own" (`watch.py config --auto-upgrade on`). It's off unless turned on. With it on, whatever is behind comes up as `upgrade due` at most once an hour each, and the grooveherdr runs `/grooveherdr:upgrade <target> --auto`. That mode:
+- **Asks nothing,** for a groovespace whose upgrade only moves the plugin and `groove-version`, and for grooveherdr itself.
+- **Stops and notifies you instead** when a migration would change a repo's state, the tree isn't clean, or agents are busy. It tries again an hour later.
+- **Never restarts herdr.** It reloads the board in place, logs the upgrade, and tells you once that a herdr restart loads the rest.
+
 **Settings**, kept in grooveherdr's config folder:
 
 ```bash
@@ -100,7 +107,7 @@ They're also usable on their own, in Python 3.9 with the standard library:
 - `scripts/watch.py check | status | ensure-loop | config`: the watch (above). Its state is `watch.json` and `watch-heartbeat` in grooveherdr's state folder.
 - `scripts/groovespaces.py [--json | --line]` finds groovespaces in herdr's live panes, herdr's saved session, Claude Code's history and its registry (`~/.local/state/grooveherdr/groovespaces.json`). Repos under the system temp folders or the cache folder (`$XDG_CACHE_HOME`, default `~/.cache`) are skipped unless `--include-temp`. `--forget <path>` drops one for good: the registry remembers it, so it isn't added back from history. `--unforget <path>` lists it again. You can also tell the grooveherdr to forget a groovespace.
 - `scripts/board.py [--once]`: the board. `--once` prints it as text. It's the only script that reads panes, for the recaps.
-- `scripts/space.py open | board | config | layout` keeps the grooveherdr space. herdr's `layout.apply` builds it, and running it again never duplicates it. `open` also starts the watch loop again if it stopped. `board [--wait SECONDS]` only starts the board again if it isn't running: it never touches the chat or creates the space, so it's safe while herdr is still restoring.
+- `scripts/space.py open | board [--restart] | config | layout` keeps the grooveherdr space. herdr's `layout.apply` builds it, and running it again never duplicates it. `open` also starts the watch loop again if it stopped. `board [--wait SECONDS]` only starts the board again if it isn't running: it never touches the chat or creates the space, so it's safe while herdr is still restoring.
 - `scripts/runner.py` writes `run` into grooveherdr's config folder: `run <script.py> [args]` runs a script from wherever herdr installed the plugin now.
 - `scripts/setup.py show | install | remove` writes the herdr settings above. They're checked with `herdr config check` before anything is written.
 - `scripts/restart_herdr.py [--no-board] [--no-watch] [--dry-run]` restarts the herdr server it runs in, from inside it. It detaches, stops the server and starts it headless, and herdr's restore resumes the panes. herdr re-runs only agents, so it then starts the board again (`space.py board`, on the restarted session). Once the grooveherdr session is ready and idle, it sends `/grooveherdr:watch start`. Attached windows close; run `herdr` to attach again.

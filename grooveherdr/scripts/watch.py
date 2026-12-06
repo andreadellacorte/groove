@@ -15,16 +15,21 @@
                watch. So a loop that survived a restart isn't doubled, and there's no need to wait and see. It sends
                only to a ready, idle session, never into a shell; --wait SECONDS keeps polling until the session is
                ready and idle, instead of giving up while it's busy. restart_herdr.py and `space.py open` run it.
+  Each check first refreshes Claude Code's copy of the groove marketplace when it's over an hour old, so new
+  releases of groove and grooveherdr show up as `behind` without anyone refreshing by hand. With auto-upgrade on
+  (config --auto-upgrade on), whatever is behind is also printed as `upgrade due`, at most once an hour each,
+  for the grooveherdr to run `/grooveherdr:upgrade <target> --auto`.
   config       --follow DIR / --unfollow DIR: agents outside any groovespace to watch too, by folder (agents in
                groovespaces are always watched). --repo OWNER/NAME / --no-repo OWNER/NAME: repositories whose
-               pull requests to watch (needs `gh`). --on / --off: the watch as a whole.
+               pull requests to watch (needs `gh`). --on / --off: the watch as a whole. --auto-upgrade on|off:
+               let the grooveherdr upgrade groovespaces and itself on its own (off unless turned on).
 
 What it watches: every agent in a groovespace, and agents whose folder is under a followed one; never the
 grooveherdr session itself (its own checks would count as finished turns). After a herdr restart the sequence
 numbers start again, so an agent whose number went down is re-baselined, not reported.
 
 Usage: watch.py check [--notify] [--json] [--report FILE] | status [--json] | ensure-loop [--wait S] [--since UNIX] [--later]
-       | config [--follow DIR] [--unfollow DIR] [--repo R] [--no-repo R] [--on | --off]
+       | config [--follow DIR] [--unfollow DIR] [--repo R] [--no-repo R] [--on | --off] [--auto-upgrade on|off]
 State: <state dir>/watch.json and watch-heartbeat. Settings: <config dir>/watch.json. Python 3.9, standard library only.
 """
 import argparse
@@ -44,6 +49,7 @@ COORDINATOR = "grooveherdr"
 LOOP_PROMPT = "/grooveherdr:watch start"  # the session checks CronList and starts the loop only if it's missing
 POLL = 5.0  # seconds between looks at a busy or not yet resumed grooveherdr session
 NOTIFY = ("asking", "behind", "pr-ready", "pr-failing", "board")
+UPGRADE_EVERY = 3600  # seconds between automatic upgrade attempts for the same target
 
 
 # ---------------------------------------------------------------- files
@@ -75,7 +81,8 @@ def save(path, data):
 
 def settings():
     s = load(settings_path(), {})
-    return {"follow": s.get("follow", []), "repos": s.get("repos", []), "enabled": s.get("enabled", True)}
+    return {"follow": s.get("follow", []), "repos": s.get("repos", []), "enabled": s.get("enabled", True),
+            "auto_upgrade": s.get("auto_upgrade", False)}
 
 
 def beat(now):
@@ -234,6 +241,17 @@ def describe(e):
     return json.dumps(e)
 
 
+def upgrades_due(report, cfg, tried, now):
+    """With auto-upgrade on: the targets for `/grooveherdr:upgrade <target> --auto`, each groovespace behind and
+    grooveherdr itself, unless one was tried in the last UPGRADE_EVERY seconds. `tried`: {target: unix time}."""
+    if not cfg.get("auto_upgrade"):
+        return []
+    targets = [g["name"] for g in report.get("groovespaces", []) if g.get("needs_upgrade")]
+    if (report.get("grooveherdr") or {}).get("behind"):
+        targets.append("grooveherdr")
+    return [t for t in targets if now - tried.get(t, 0) >= UPGRADE_EVERY]
+
+
 def notify(e):
     body = describe(e).split(None, 1)[-1]
     herdr("notification", "show", "grooveherdr", "--body", "{}: {}".format(e["kind"], body), "--sound", "request")
@@ -252,9 +270,11 @@ def cmd_check(a):
     now = time.time()
     beat(now)
     cfg = settings()
+    refreshed = ""
     if a.report:
         report, prs, board = json.load(open(a.report)), {}, ""
     else:
+        refreshed = groovespaces.refresh_marketplace()  # at most once an hour: new releases show as behind
         report = groovespaces.collect(history=False)
         prs, board = pull_requests(cfg["repos"]), board_state()
     new = snapshot(report, cfg, os.environ.get("HERDR_PANE_ID"), prs, board)
@@ -267,23 +287,30 @@ def cmd_check(a):
             if e["kind"] in NOTIFY:
                 notify(e)
                 notified.append(e["kind"])
-    save(snapshot_path(), {"at": now, "snapshot": new})
+    tried = (stored.get("upgrades") if isinstance(stored, dict) else None) or {}
+    due = upgrades_due(report, cfg, tried, now)
+    tried.update({t: now for t in due})
+    save(snapshot_path(), {"at": now, "snapshot": new, "upgrades": tried})
     warning = loop_note(now)
+    if refreshed.startswith("failed"):
+        warning = (warning + "; " if warning else "") + "couldn't refresh the groove marketplace (" + refreshed + ")"
     if a.json:
         print(json.dumps({"baseline": old is None, "events": events, "notified": notified, "warning": warning,
-                          "agents": len(new["agents"])}, indent=2))
+                          "agents": len(new["agents"]), "upgrade_due": due, "refresh": refreshed}, indent=2))
         return
     if old is None:
         asking = [x for x in new["agents"].values() if x["state"] == "blocked"]
         print("baseline: {} agents watched, {} groovespaces{}".format(
             len(new["agents"]), len(new["behind"]), ", {} asking".format(len(asking)) if asking else ""))
-    elif not events:
+    elif not events and not due:
         print("no change")
-    else:
+    elif events:
         print("{} change{} since {}:".format(len(events), "" if len(events) == 1 else "s",
                                              time.strftime("%H:%M", time.localtime(stored.get("at", now)))))
         for e in events:
             print("  " + describe(e))
+    for t in due:
+        print("upgrade due: {} (run /grooveherdr:upgrade {} --auto)".format(t, t))
     if warning:
         print("⚠ " + warning)
 
@@ -383,6 +410,8 @@ def cmd_config(a):
     s.update(follow=follow, repos=repos)
     if a.on or a.off:
         s["enabled"] = bool(a.on)
+    if a.auto_upgrade:
+        s["auto_upgrade"] = a.auto_upgrade == "on"
     save(settings_path(), s)
     print(json.dumps(settings(), indent=2))
 
@@ -411,6 +440,7 @@ def main():
     g.add_argument("--no-repo", action="append", default=[])
     g.add_argument("--on", action="store_true")
     g.add_argument("--off", action="store_true")
+    g.add_argument("--auto-upgrade", choices=("on", "off"))
     a = ap.parse_args()
     if a.cmd == "check":
         cmd_check(a)

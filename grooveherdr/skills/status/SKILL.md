@@ -17,7 +17,7 @@ The user sees every groovespace (a repo with `.groove/`, with its worktrees) wit
 
 ## Steps
 
-1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --json`. It reads herdr's live panes, herdr's saved session, Claude Code's history and its own registry, and writes nothing else. If its notes say herdr isn't reachable, say that live agents are missing (this session may not be running inside herdr).
+1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --json --refresh`. It reads herdr's live panes, herdr's saved session, Claude Code's history and its own registry. `--refresh` first brings Claude Code's copy of the groove marketplace up to date if it's over an hour old, so new releases show as behind. If its notes say herdr isn't reachable, say that live agents are missing (this session may not be running inside herdr).
 2. Show one block per groovespace: name, groove version, task counts, herdr spaces and agents by state, today's log, uncommitted files.
 3. Then **Needs you**, most urgent first:
    - **asking** sessions (herdr's `blocked`): where they are (space, title) and `herdr agent focus <pane>` to answer them. Never answer for the user.

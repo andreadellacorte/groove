@@ -4,6 +4,19 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-06
+
+### ✨ New
+
+- **New releases show as behind without a hand refresh.** grooveherdr compares with Claude Code's copy of the groove marketplace, which Claude Code refreshes only now and then. On 6 Dec it still said grooveherdr 0.3.0 while 0.3.2 was out. Now:
+  - each watch check refreshes it first (`claude plugin marketplace update groove`) when Claude Code's own `lastUpdated` is over an hour old;
+  - `/grooveherdr:status` does the same (`groovespaces.py --refresh`).
+- **The grooveherdr can upgrade on its own.** It's off unless you turn it on: tell it "upgrade on your own" (`watch.py config --auto-upgrade on`).
+  - **What's due:** the watch then prints `upgrade due: <target>` for each groovespace behind, and for grooveherdr itself, at most once an hour each.
+  - **`/grooveherdr:upgrade <target> --auto`** runs it with no questions. It stops and notifies you instead when a migration would change a repo's state, the tree isn't clean, or agents are busy.
+  - **No herdr restart:** it never restarts herdr. It reloads the board in place and tells you once.
+- **The board reloads its own code in place:** `R` on the board, or `space.py board --restart`. After an update it starts again in the same pane, from the plugin's current folder, without a herdr restart. Quitting instead would close the pane: herdr closes a pane when its command ends. Boards before 0.4.1 don't know `R` and need one herdr restart.
+
 ## [0.4.0] - 2026-12-06
 
 ### ⚠️ Changes in what you see
