@@ -4,6 +4,8 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
 ### ✨ New
 
 - **Setup in one step.** `setup.py install` sets the grooveherdr session's home (`--home`, or the current folder when it's a groovespace and none is set) and reloads a running herdr, so `space.py config` and `herdr server reload-config` are no longer separate steps. groove 2.3.0's `/groove:admin-install` offers the whole setup, both sides, when herdr is installed.
