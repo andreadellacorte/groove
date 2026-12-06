@@ -1069,6 +1069,19 @@ class Setup(unittest.TestCase):
         self.assertEqual(cfg.read_text().count("\n[[ui.tab_bar_right]]"), 2, "remove keeps the user's own entries")
 
 
+class CoordinatorArgs(unittest.TestCase):
+    """The grooveherdr chat runs with groove's worklog gate off: it coordinates, it doesn't do tracked work."""
+
+    def test_gate_off_unless_the_user_passes_settings(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import space
+        args = space.coordinator_args(["--model", "sonnet"])
+        self.assertEqual(args[:1], ["--settings"])
+        self.assertEqual(json.loads(args[1]), {"env": {"GROOVE_WORKLOG_GATE": "off"}})
+        self.assertEqual(args[2:], ["--model", "sonnet"])
+        self.assertEqual(space.coordinator_args(["--settings", "mine.json"]), ["--settings", "mine.json"])
+
+
 class Runner(unittest.TestCase):
     """runner.py: a script in grooveherdr's config folder that finds the plugin's current install folder."""
 
