@@ -9,12 +9,15 @@
           touches any other space.
   board   start the board in the space's board pane if it isn't running, and nothing else: no space is created
           and the chat is left alone, so it's safe while herdr is still restoring after a restart (restart_herdr.py
-          runs it). --wait SECONDS retries until the board runs, for panes that aren't back yet.
+          runs it). --wait SECONDS retries until the board runs, for panes that aren't back yet. --restart makes a
+          running board reload itself (its `R` key: it starts again in the same pane, from the plugin's current
+          folder): after a `herdr plugin update`, the new board without a herdr restart. Boards before 0.5.1 don't
+          know `R`; they need one herdr restart.
   config  save settings: --home (the folder the chat runs in, ideally a groovespace so it has memory),
           --claude-args (passed to claude, e.g. "--model sonnet"), --label (default "grooveherdr")
   layout  print the layout.apply tree it would use (for checking)
 
-Usage: space.py open [--no-focus] [--home DIR] [--claude-args "..."] | board [--wait SECONDS]
+Usage: space.py open [--no-focus] [--home DIR] [--claude-args "..."] | board [--wait SECONDS] [--restart]
        | config [--home DIR] [--claude-args "..."] [--label NAME] | layout
 Settings live in <herdr plugin config dir>/space.json. Python 3.9, standard library only.
 """
@@ -150,6 +153,15 @@ def cmd_board(a):
     at a shell prompt before its session resumes. `open` would start a second Claude there; this doesn't."""
     label = load_config().get("label", "grooveherdr")
     deadline = time.time() + max(0.0, a.wait)
+    if getattr(a, "restart", False):
+        ws = find_space(label)
+        pane = next((p for p in panes_of(ws["workspace_id"]) if (p.get("label") or "") == "board"), None) if ws else None
+        if pane and board_running(pane["pane_id"]):
+            herdr("pane", "send-keys", pane["pane_id"], "R")  # not `q`: herdr closes a pane when its command ends
+            time.sleep(2)
+            ok = board_running(pane["pane_id"])
+            print(json.dumps({"space": ws["workspace_id"], "board": "reloaded" if ok else "not running after the reload"}))
+            return
     while True:
         ws = find_space(label)
         result = {"space": ws["workspace_id"] if ws else None,
@@ -256,6 +268,7 @@ def main():
     o.add_argument("--claude-args", help="for this run only; `config --claude-args` saves them")
     b = sub.add_parser("board")
     b.add_argument("--wait", type=float, default=0.0, help="retry for up to this many seconds until the board runs")
+    b.add_argument("--restart", action="store_true", help="quit a running board first, so the new code starts")
     c = sub.add_parser("config")
     c.add_argument("--home")
     c.add_argument("--claude-args")

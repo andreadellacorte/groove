@@ -1,6 +1,6 @@
 ---
 name: upgrade
-description: "Bring a groovespace (a repo with .groove/) to the newest installed groove: preflight, wait until its herdr agents are idle, ask the user, update the plugin for that repo, run /groove:admin-update in a fresh herdr pane, commit, then offer the herdr restart that moves its live sessions to the new version. Use $ARGUMENTS as the groovespace name or path; `verify` after a restart; `grooveherdr` to update grooveherdr itself, on both its Claude Code and herdr sides."
+description: "Bring a groovespace (a repo with .groove/) to the newest installed groove: preflight, wait until its herdr agents are idle, ask the user, update the plugin for that repo, run /groove:admin-update in a fresh herdr pane, commit, then offer the herdr restart that moves its live sessions to the new version. Use $ARGUMENTS as the groovespace name or path; `verify` after a restart; `grooveherdr` to update grooveherdr itself, on both its Claude Code and herdr sides. `--auto` (from the watch, with auto-upgrade on) asks nothing and never restarts herdr."
 license: MIT
 allowed-tools: Read Glob Grep Bash(python3:*) Bash(herdr:*) Bash(git:*) Bash(claude plugin:*) AskUserQuestion
 metadata:
@@ -9,7 +9,7 @@ metadata:
 
 # upgrade
 
-Use $ARGUMENTS as the groovespace's name or path. `verify` (alone or with a name) checks the result after the herdr restart. `grooveherdr` updates grooveherdr itself (see the end); so does a plain request like "update grooveherdr".
+Use $ARGUMENTS as the groovespace's name or path. `verify` (alone or with a name) checks the result after the herdr restart. `grooveherdr` updates grooveherdr itself (see the end); so does a plain request like "update grooveherdr". `--auto` runs it on the grooveherdr's own (see "Auto mode").
 
 ## Outcome
 
@@ -51,6 +51,23 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
    - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board`: the grooveherdr board is `running`, or it was down and is now `restarted`. Say which. It never touches the chat or creates the space. `no board pane` or `busy` means the space needs a look; suggest `space.py open`;
    - groovespaces.py: `needs_upgrade` is empty for the groovespace;
    - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_resume.py"`: its Claude agents are `fresh` (groove's new context arrived on resume), `no turn yet`, or `stale`. A resumed session writes its hook entries only with its next turn, so `no turn yet` is normal. `stale` means it worked since the restart without the new context; list those and suggest `/clear` in each.
+
+## Auto mode (`--auto`)
+
+The watch's `upgrade due` lines ask for this, with auto-upgrade on (`watch.py config --auto-upgrade on`, or the user saying "upgrade on your own"). It's the same steps with no questions, and stricter about when to stop:
+
+- **Stop and notify instead of upgrading a groovespace** (`herdr notification show "grooveherdr" --body "<what needs deciding> · <groovespace>" --sound request`):
+  - when its tree isn't clean;
+  - when its agents aren't all idle after the idle gate. A busy groovespace is tried again an hour later, so don't wait long;
+  - when `/groove:admin-update` would run a migration between the two versions (rows in `<plugin_available_path>/migrations/index.md` whose `To` is above the repo's `groove-version`). A migration changes repo state, which the user decides.
+
+  An upgrade that only moves the plugin and `groove-version` goes ahead: steps 1–3 and 5–7 run without step 4's question.
+- **Never restart herdr** (step 8). Instead:
+  - log the upgrade in today's daily log as step 8 says, with the open item "loaded at the next herdr restart (or /clear in each session)";
+  - notify the user once, with what was upgraded, so they can restart herdr when it suits them.
+- **For grooveherdr itself:** steps 1, 3 and 4 below, without step 2's question.
+  - Then start the board again from the new plugin, without a herdr restart: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board --restart`.
+  - This session's skills load at the next herdr restart; say so in the notification.
 
 ## Updating grooveherdr itself (`grooveherdr`)
 
