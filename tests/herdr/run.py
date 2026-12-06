@@ -290,6 +290,9 @@ def ensure_session():
         env = dict(clean_env(), ANTHROPIC_MODEL=MODEL)
         if PLUGIN_DIR:
             env["PATH"] = str(write_shim()) + os.pathsep + env.get("PATH", "")
+            shell = write_shell()
+            if shell:
+                env["SHELL"] = shell
         subprocess.Popen(["herdr", "--session", SESSION, "server"], stdout=logf, stderr=logf,
                          env=env, start_new_session=True)
         STARTED_SERVER = True
@@ -313,6 +316,24 @@ def write_shim():
     shim.write_text('#!/bin/sh\nexec {} --plugin-dir {} "$@"\n'.format(shlex.quote(real), shlex.quote(PLUGIN_DIR)))
     shim.chmod(0o755)
     return SHIM
+
+
+def write_shell():
+    """A login shell for the herdr server's panes that puts the shim back in front of PATH after the user's rc.
+
+    herdr types `claude …` into each pane's interactive shell, and an rc can reorder PATH so the shim loses: Omarchy's
+    env-bootstrap moves mise's command-wrappers folder to the front on every shell start. For bash, the panes run a
+    wrapper that starts bash with an rc file sourcing ~/.bashrc first, then prepending the shim's folder. Other shells
+    keep the PATH shim alone. Returns the wrapper's path, or "" when the user's shell isn't bash."""
+    real = os.environ.get("SHELL") or shutil.which("bash") or ""
+    if os.path.basename(real) != "bash":
+        return ""
+    rc = SHIM / "bashrc"
+    rc.write_text('[ -f ~/.bashrc ] && . ~/.bashrc\nPATH={}:$PATH\nhash -r\n'.format(shlex.quote(str(SHIM))))
+    wrapper = SHIM / "shell"
+    wrapper.write_text('#!/bin/sh\nexec {} --rcfile {} "$@"\n'.format(shlex.quote(real), shlex.quote(str(rc))))
+    wrapper.chmod(0o755)
+    return str(wrapper)
 
 
 def set_frontmatter_block(text, section, body):

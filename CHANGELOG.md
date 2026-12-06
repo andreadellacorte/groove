@@ -25,6 +25,7 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ### 🐞 Fixes
 
+- **`tests/herdr/run.py --plugin-dir` works when the shell's rc reorders PATH.** herdr types `claude` into each pane's interactive shell, and Omarchy's rc moves mise's command wrappers to the front, so the `--plugin-dir` shim lost and the run checked no groove at all. For bash, the herdr server's panes now start with an rc that sources `~/.bashrc` and then puts the shim first.
 - **A session can turn the worklog gate off or on for itself** with `GROOVE_WORKLOG_GATE` (`off`, `on` or `strict`), which wins over `worklog.gate`. It covers both the gate and the keep-track rule in the session context. grooveherdr's coordinator chat uses it: it only reads and coordinates, and was being sent back to log a status check.
 - **`/groove:admin-doctor` notices a moved folder.** A project-scope install is tied to its folder's path, so after a move or a fresh clone the repo's settings turn groove on but Claude Code doesn't load it. Doctor now reports that, with the folder it's installed for, and the one-line reinstall.
 
