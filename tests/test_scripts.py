@@ -69,6 +69,13 @@ class Install(unittest.TestCase):
         index = (repo / ".groove" / "index.md").read_text()
         self.assertIn("gate: on", index, "the worklog gate is on by default")
         self.assertNotIn("herdr:", index, "no herdr on PATH, no herdr sessions")
+        self.assertIn("graph:\n  path: .groove/memory/graph", index, "the graph is on by default")
+        graph = repo / ".groove" / "memory" / "graph"
+        for d in ["people", "teams", "products", "resources"]:
+            self.assertTrue((graph / d).is_dir(), d)
+        self.assertTrue((graph / "README.md").exists())
+        self.assertIn("# memory/graph/", (repo / ".groove" / ".gitignore").read_text())
+        self.assertIn("✓ graph at .groove/memory/graph (0 nodes)", r.stdout)
         identity = (repo / ".groove" / "IDENTITY.md").read_text()
         self.assertIn("- Ada Lovelace", identity)
         self.assertIn("groove doctor", r.stdout, "it ends with the health checks")

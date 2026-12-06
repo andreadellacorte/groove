@@ -11,7 +11,7 @@ metadata:
 
 ## Outcome
 
-The repo is ready for groove in one run, with groove's defaults decided rather than asked: a git repository, `.groove/index.md` (worklog gate on, herdr sessions on when herdr is installed), the task store and the backlog CLI, the memory folders, a starter `.groove/IDENTITY.md`, and the repo's committed `.claude/settings.json` turning the groove plugin on, so teammates who clone it are told to install it. It ends with groove's health checks. groove's skills and hooks come from the plugin; nothing is copied into the repo.
+The repo is ready for groove in one run, with groove's defaults decided rather than asked: a git repository, `.groove/index.md` (worklog gate on, the relationship graph on, herdr sessions on when herdr is installed), the task store and the backlog CLI, the memory folders, a starter `.groove/IDENTITY.md`, and the repo's committed `.claude/settings.json` turning the groove plugin on, so teammates who clone it are told to install it. It ends with groove's health checks. groove's skills and hooks come from the plugin; nothing is copied into the repo.
 
 ## Acceptance Criteria
 
@@ -24,7 +24,8 @@ The repo is ready for groove in one run, with groove's defaults decided rather t
 
 1. Run `python3 "${CLAUDE_SKILL_DIR}/scripts/install.py"`. Don't ask anything first. Exit 3 means the repo still has a 0.x setup or a 1.x task config: nothing was written; run `/groove:admin-update` instead. It is safe to re-run and never overwrites what the user owns:
    - `git init` when the folder isn't a repository yet
-   - `.groove/index.md`, when missing: `groove-version`, `worklog.gate: on`, and `herdr.enabled: on` when `herdr` is on PATH
+   - `.groove/index.md`, when missing: `groove-version`, `worklog.gate: on`, `graph.path: .groove/memory/graph`, and `herdr.enabled: on` when `herdr` is on PATH
+   - the graph folder (`people/`, `teams/`, `products/`, `resources/` and a README), empty until `/groove:graph-node` adds a node
    - `backlog.config.yml` from `${CLAUDE_SKILL_DIR}/templates/backlog.config.yml`, when missing, with a prefix made from the repo name (`groove` → `GRV`); an existing one pointing elsewhere is reported, not changed (ask before changing it: the tasks may live there)
    - the backlog CLI with `npm install -g backlog.md`, when it's missing and npm is there
    - the task folders, `.groove/memory/{daily,weekly,monthly,specs,learned,docs}`, `.groove/hooks/` and `.groove/.cache/`
@@ -35,7 +36,7 @@ The repo is ready for groove in one run, with groove's defaults decided rather t
 3. Show the script's output as it is. For an `✗`, explain it and offer the fix.
 4. After it, in at most three lines, say what can be changed:
    - the task prefix: `task_prefix` in `backlog.config.yml`, letters only, before the first task
-   - the defaults: `/groove:admin-config` (worklog gate, herdr)
+   - the defaults: `/groove:admin-config` (worklog gate, graph, herdr); to keep the graph off git, uncomment `memory/graph/` in `.groove/.gitignore`
    - `.groove/IDENTITY.md`: who they are, their role and projects; filled in as they go
 5. If the repo has a `CLAUDE.md`, mention the optional line `@AGENTS.md`, so the lessons `/groove:memory-graduate` writes to AGENTS.md load (Claude Code skips AGENTS.md when a CLAUDE.md exists). groove never edits `CLAUDE.md`.
 

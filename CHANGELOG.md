@@ -17,7 +17,9 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
   The dry run and the prefix question are gone; a 0.x or 1.x setup is still detected and sent to `/groove:admin-update` before anything is written. `/groove:admin-config`'s defaults match: the gate on, herdr on when it's installed.
 
-  **Upgrading:** nothing to migrate. Existing repos keep their config: a missing key still means off.
+- **The relationship graph is on in new repos.** admin-install sets `graph.path: .groove/memory/graph` and creates the empty node folders and README; `/groove:admin-config` defaults to it too. The starting `.groove/.gitignore` has a commented-out `memory/graph/` line, for repos where notes about people shouldn't be committed.
+
+  **Upgrading:** nothing to migrate. Existing repos keep their config: a missing key still means off (`/groove:graph-install` turns the graph on in one).
 
 ### 🐞 Fixes
 

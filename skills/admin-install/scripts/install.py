@@ -3,13 +3,14 @@
 before it writes, and nothing the user owns is overwritten.
 
   git                         `git init` when the folder isn't a repo yet
-  .groove/index.md            written when missing: groove-version, the worklog gate on, herdr sessions on when
-                              herdr is on PATH (admin-config changes any of it)
+  .groove/index.md            written when missing: groove-version, the worklog gate on, the relationship graph on
+                              (graph.path), herdr sessions on when herdr is on PATH (admin-config changes any of it)
   backlog.config.yml          written from the template when missing (prefix from the repo name); an existing one
                               is only checked
   backlog CLI                 installed with `npm install -g backlog.md` when it's missing and npm is there
   .groove/tasks/, memory/     the folders
   .groove/hooks/, .cache/     the folders
+  the graph folder            people/, teams/, products/, resources/ and graph-install's README, when graph.path is set
   .groove/.gitignore          written once, when missing; after that it's the user's file
   .groove/IDENTITY.md         a short stub, when missing; after that it's the user's file
   .claude/settings.json       groove's marketplace and enabledPlugins entries merged in; every other key kept
@@ -34,10 +35,14 @@ from groove import config, get, plugin_version, project_root, read  # noqa: E402
 
 TEMPLATE = os.path.join(PLUGIN_ROOT, "skills", "admin-install", "templates", "backlog.config.yml")
 MEMORY = ["daily", "weekly", "monthly", "specs", "learned", "docs"]
+GRAPH = ".groove/memory/graph"
+GRAPH_FOLDERS = ["people", "teams", "products", "resources"]
+GRAPH_README = os.path.join(PLUGIN_ROOT, "skills", "graph-install", "templates", "README.md")
 GITIGNORE = """# groove commits everything below .groove/ except its scratch cache.
 # Uncomment a line to keep that part on this machine only.
 .cache/
 # memory/
+# memory/graph/
 # tasks/
 # handoffs/
 """
@@ -56,6 +61,8 @@ INDEX = """---
 groove-version: {version}
 worklog:
   gate: on                 # off | on | strict
+graph:
+  path: {graph}
 {herdr}---
 """
 HERDR = """herdr:
@@ -153,8 +160,8 @@ def main():
     index = os.path.join(groove, "index.md")
     if not os.path.exists(index):
         herdr = bool(shutil.which("herdr"))
-        write(index, INDEX.format(version=plugin_version(), herdr=HERDR if herdr else ""), "index")
-        lines.append("✓ config: .groove/index.md written: worklog gate on{} (/groove:admin-config changes them)".format(
+        write(index, INDEX.format(version=plugin_version(), graph=GRAPH, herdr=HERDR if herdr else ""), "index")
+        lines.append("✓ config: .groove/index.md written: worklog gate on, graph on{} (/groove:admin-config changes them)".format(
             ", herdr sessions on (herdr found)" if herdr else ""))
     else:
         lines.append("✓ config: .groove/index.md (yours, left as it is)")
@@ -197,6 +204,14 @@ def main():
     mkdirs([os.path.join(groove, "memory", m) for m in MEMORY], "memory folders")
     lines.append("✓ memory folders")
     mkdirs([os.path.join(groove, "hooks"), os.path.join(groove, ".cache")], "hooks and cache folders")
+
+    graph = GRAPH if "index" in done else get(cfg, "graph.path")
+    if graph:
+        gdir = os.path.join(root, graph)
+        mkdirs([os.path.join(gdir, f) for f in GRAPH_FOLDERS], "graph folders")
+        if not os.path.exists(os.path.join(gdir, "README.md")):
+            write(os.path.join(gdir, "README.md"), read(GRAPH_README), "graph README")
+        lines.append("✓ relationship graph at {} (/groove:graph-node adds people, teams, products, resources)".format(graph))
 
     gitignore = os.path.join(groove, ".gitignore")
     if os.path.exists(gitignore):
