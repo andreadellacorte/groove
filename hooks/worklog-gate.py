@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """groove Stop hook: keep track of work as it happens (opt-in).
 
-Off unless `.groove/index.md` sets `worklog.gate` to `on` or `strict`. When on, it sends
+Off unless `.groove/index.md` sets `worklog.gate` to `on` or `strict` ($GROOVE_WORKLOG_GATE overrides it for one
+session: grooveherdr's coordinator chat runs with it off). When on, it sends
 the turn back once if the work isn't tracked, with the close-out steps:
   - a session of MIN_TOOL_CALLS or more tool calls that hasn't touched today's Work log
   - uncommitted files in .groove/ or the graph folder; .gitignore decides what git tracks
@@ -17,7 +18,7 @@ from datetime import date, datetime
 MIN_TOOL_CALLS = 5
 sys.path.insert(0, os.path.join(os.environ.get("CLAUDE_PLUGIN_ROOT")
                                 or os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
-from groove import config, get  # noqa: E402
+from groove import config, get, worklog_gate  # noqa: E402
 
 
 def main():
@@ -32,7 +33,7 @@ def main():
     if payload.get("stop_hook_active"):
         return  # loop guard: already sent back once this turn
     cfg = config(root)
-    gate = get(cfg, "worklog.gate", "off")
+    gate = worklog_gate(cfg)
     if gate not in ("on", "strict"):
         return
     inside = subprocess.run(["git", "-C", root, "rev-parse", "--git-dir"], capture_output=True, text=True)

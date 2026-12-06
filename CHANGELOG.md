@@ -6,6 +6,29 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### ✨ New
+
+- **`/groove:admin-install` sets a repo up in one run, with no questions.** groove decides the defaults and you change them afterwards:
+  - **git:** `git init` when the folder isn't a repository yet.
+  - **Config:** a new `.groove/index.md` has the worklog gate on, and herdr sessions on when `herdr` is installed.
+  - **Tasks:** the prefix comes from the repo name without asking (change `task_prefix` before the first task), and the backlog CLI is installed with `npm install -g backlog.md` when it's missing and npm is there.
+  - **Identity:** a short `.groove/IDENTITY.md` to fill in as you go.
+  - **Health check:** it ends with the doctor's report.
+  - **A local commit** of what it wrote, and only that (`.claude/settings.json` only when it had no other uncommitted change), so the worklog gate it turns on doesn't send the install's own turn back. Never pushed.
+
+  The dry run and the prefix question are gone; a 0.x or 1.x setup is still detected and sent to `/groove:admin-update` before anything is written. `/groove:admin-config`'s defaults match: the gate on, herdr on when it's installed.
+
+- **grooveherdr in one step.** When herdr is installed, admin-install offers grooveherdr once, after its run. On yes it installs both sides (the Claude Code plugin for the repo, and the herdr plugin with `--yes`), finds the herdr plugin through `herdr plugin list`, and runs its setup with the repo as home, which sets the keys and tab bar and reloads herdr. `install.py --grooveherdr` does the same from a shell.
+- **The relationship graph is on in new repos.** admin-install sets `graph.path: .groove/memory/graph` and creates the empty node folders and README; `/groove:admin-config` defaults to it too. The starting `.groove/.gitignore` has a commented-out `memory/graph/` line, for repos where notes about people shouldn't be committed.
+
+  **Upgrading:** nothing to migrate. Existing repos keep their config: a missing key still means off (`/groove:graph-install` turns the graph on in one).
+
+### 🐞 Fixes
+
+- **`tests/herdr/run.py --plugin-dir` works when the shell's rc reorders PATH.** herdr types `claude` into each pane's interactive shell, and Omarchy's rc moves mise's command wrappers to the front, so the `--plugin-dir` shim lost and the run checked no groove at all. For bash, the herdr server's panes now start with an rc that sources `~/.bashrc` and then puts the shim first.
+- **A session can turn the worklog gate off or on for itself** with `GROOVE_WORKLOG_GATE` (`off`, `on` or `strict`), which wins over `worklog.gate`. It covers both the gate and the keep-track rule in the session context. grooveherdr's coordinator chat uses it: it only reads and coordinates, and was being sent back to log a status check.
+- **`/groove:admin-doctor` notices a moved folder.** A project-scope install is tied to its folder's path, so after a move or a fresh clone the repo's settings turn groove on but Claude Code doesn't load it. Doctor now reports that, with the folder it's installed for, and the one-line reinstall.
+
 ## [2.2.2] - 2026-12-06
 
 ### 🔧 Changes

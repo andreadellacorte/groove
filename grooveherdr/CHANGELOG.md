@@ -4,6 +4,19 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
+### ✨ New
+
+- **Setup in one step.** `setup.py install` sets the grooveherdr session's home (`--home`, or the current folder when it's a groovespace and none is set) and reloads a running herdr, so `space.py config` and `herdr server reload-config` are no longer separate steps. groove 2.3.0's `/groove:admin-install` offers the whole setup, both sides, when herdr is installed.
+- **`/grooveherdr:watch` typed by hand starts its loop** when it isn't running, the way `/grooveherdr:status` already does, so nobody types `/loop 2m /grooveherdr:watch`.
+
+### 🐞 Fixes
+
+- **The grooveherdr chat isn't sent back by groove's worklog gate.** It starts with `--settings '{"env": {"GROOVE_WORKLOG_GATE": "off"}}'` (unless your own `claude_args` pass `--settings`), so a status check no longer ends with a close-out request. Needs groove 2.3.0; an existing chat picks it up the next time the space starts it.
+- **`setup.py install` takes an inline `tab_bar_right`.** A config.toml with `tab_bar_right = [{ type = "zoom" }, ...]` under `[ui]` made herdr's check reject the result, because grooveherdr adds a `[[ui.tab_bar_right]]` table. Setup now rewrites the array as tables, in the same order, and keeps the old file as `config.toml.bak-grooveherdr`.
+- **The watch's first check counts groovespaces right.** Its baseline line counted grooveherdr's own version entry as a groovespace, so one groovespace read `2 groovespaces`.
+
 ## [0.4.0] - 2026-12-06
 
 ### ⚠️ Changes in what you see

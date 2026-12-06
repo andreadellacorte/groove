@@ -99,6 +99,15 @@ class WorklogGate(unittest.TestCase):
         self.assertIn("no daily log", reason)
         self.assertIn("`### <thread>` entry", reason, "the close-out asks for the heading the status line counts")
 
+    def test_a_session_can_turn_it_off_or_on(self):
+        off = run_hook(HOOKS / "worklog-gate.py", {"transcript_path": self.tx}, self.repo,
+                       extra_env={"GROOVE_WORKLOG_GATE": "off"})
+        self.assertEqual(off.stdout.strip(), "", "GROOVE_WORKLOG_GATE=off wins over the config")
+        self.set_gate("off")
+        on = run_hook(HOOKS / "worklog-gate.py", {"transcript_path": self.tx}, self.repo,
+                      extra_env={"GROOVE_WORKLOG_GATE": "on"})
+        self.assertIn("no daily log", on.stdout)
+
     def test_loop_guard(self):
         self.assertIsNone(self.gate({"stop_hook_active": True, "transcript_path": self.tx}))
 

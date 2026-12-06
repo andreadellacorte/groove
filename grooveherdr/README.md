@@ -10,19 +10,17 @@ The plan and what comes next are in [groove#41](https://github.com/andreadellaco
 
 ## Install
 
-```bash
-# Claude Code side, which gives the grooveherdr session its skills, in the folder it runs in:
-claude plugin marketplace add andreadellacorte/groove        # once
-claude plugin install grooveherdr@groove --scope project
+In a groovespace, `/groove:admin-install` (groove 2.3.0 or later) offers grooveherdr when herdr is installed, and on yes sets up both sides with that repo as the grooveherdr session's home. Then press `prefix+alt+g`. Nothing else to type: the chat starts its own watch.
 
-# herdr side, which gives the space, the board and the keys:
-herdr plugin install andreadellacorte/groove/grooveherdr      # from a checkout: herdr plugin link /path/to/groove/grooveherdr
-python3 <plugin folder>/scripts/space.py config --home <folder for the grooveherdr session>   # ideally a groovespace
-python3 <plugin folder>/scripts/setup.py install              # keys, tab-bar status, priority agents panel
-herdr server reload-config
+By hand, from the groovespace:
+
+```bash
+claude plugin install grooveherdr@groove --scope project       # Claude Code side: the session's skills
+herdr plugin install andreadellacorte/groove/grooveherdr --yes  # herdr side: the space, the board, the keys
+python3 "$(herdr plugin list --json | python3 -c 'import json,sys; print(next(p["plugin_root"] for p in json.load(sys.stdin)["result"]["plugins"] if p["plugin_id"]=="grooveherdr"))')/scripts/setup.py" install
 ```
 
-`herdr plugin list` shows the plugin folder. `setup.py remove` takes the settings out again; they sit between marker lines in `~/.config/herdr/config.toml`.
+`setup.py install` sets the home (the current folder when it's a groovespace, or `--home DIR`), adds the keys, the tab-bar status and the priority Agents panel, and reloads herdr. If your `config.toml` sets `tab_bar_right` as an inline array, it's rewritten as `[[ui.tab_bar_right]]` tables first, with a backup. `setup.py remove` takes the settings out again; they sit between marker lines in `~/.config/herdr/config.toml`. From a checkout, use `herdr plugin link /path/to/groove/grooveherdr` instead of `herdr plugin install`.
 
 The tab-bar entry and the board don't record that folder, which changes on every `herdr plugin update`. They call `run` in grooveherdr's config folder, which finds the plugin each time. After updating from 0.1.0 or 0.1.1, run `setup.py install` once more.
 

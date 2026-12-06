@@ -1,19 +1,35 @@
 """The skill scripts that do the deterministic parts of admin-install, admin-doctor, session-list and graph-render."""
 import json
 import os
+import shutil
+import tempfile
 import unittest
 
-from helpers import INDEX, ROOT, SKILLS, git, make_repo, run_hook, with_section
+from helpers import GIT_ENV, HOOKS, INDEX, ROOT, SKILLS, git, make_repo, run_hook, with_section
 
 INSTALL = SKILLS / "admin-install" / "scripts" / "install.py"
 DOCTOR = SKILLS / "admin-doctor" / "scripts" / "doctor.py"
 SESSIONS = SKILLS / "session-list" / "scripts" / "session_list.py"
 GRAPH = SKILLS / "graph-render" / "scripts" / "graph_render.py"
-NO_CLI = {"PATH": "/usr/bin:/bin"}  # keep a developer's backlog or herdr out of the results
+# keep a developer's backlog, herdr and Claude Code plugin installs out of the results
+NO_CLI = {"PATH": "/usr/bin:/bin", "CLAUDE_CONFIG_DIR": tempfile.mkdtemp(prefix="groove-claude-")}
 
 
-def run(script, repo, *args):
-    return run_hook(script, {}, repo, extra_env=NO_CLI, args=args)
+def run(script, repo, *args, env=None):
+    if script == INSTALL:
+        args += ("--no-backlog-install",)  # never reach for npm unless a test asks
+    return run_hook(script, {}, repo, extra_env=dict(NO_CLI, **(env or {})), args=args)
+
+
+def stub_bin(**scripts):
+    """A folder of stand-in commands (sh scripts), for PATH."""
+    d = tempfile.mkdtemp(prefix="groove-bin-")
+    for name, body in scripts.items():
+        path = os.path.join(d, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(path, 0o755)
+    return d
 
 
 def write_task(repo, tid, fm):
@@ -41,6 +57,116 @@ class Install(unittest.TestCase):
         self.assertEqual(settings["model"], "opus")
         self.assertEqual(settings["enabledPlugins"], {"x@y": True, "groove@groove": True})
         self.assertIn("groove", settings["extraKnownMarketplaces"])
+
+    def test_decides_rather_than_asks(self):
+        repo = make_repo(index_md=None)
+        git(repo, "config", "user.name", "Ada Lovelace")
+        no_herdr = tempfile.mkdtemp(prefix="groove-bin-")
+        for tool in ("git", "python3"):
+            os.symlink(shutil.which(tool), os.path.join(no_herdr, tool))
+        r = run(INSTALL, repo, env={"PATH": no_herdr})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        index = (repo / ".groove" / "index.md").read_text()
+        self.assertIn("gate: on", index, "the worklog gate is on by default")
+        self.assertNotIn("herdr:", index, "no herdr on PATH, no herdr sessions")
+        self.assertIn("graph:\n  path: .groove/memory/graph", index, "the graph is on by default")
+        graph = repo / ".groove" / "memory" / "graph"
+        for d in ["people", "teams", "products", "resources"]:
+            self.assertTrue((graph / d).is_dir(), d)
+        self.assertTrue((graph / "README.md").exists())
+        self.assertIn("# memory/graph/", (repo / ".groove" / ".gitignore").read_text())
+        self.assertIn("✓ graph at .groove/memory/graph (0 nodes)", r.stdout)
+        identity = (repo / ".groove" / "IDENTITY.md").read_text()
+        self.assertIn("- Ada Lovelace", identity)
+        self.assertIn("groove doctor", r.stdout, "it ends with the health checks")
+        self.assertIn("All checks passed.", r.stdout)
+        (repo / ".groove" / "IDENTITY.md").write_text("mine\n")
+        run(INSTALL, repo, env={"PATH": no_herdr})
+        self.assertEqual((repo / ".groove" / "IDENTITY.md").read_text(), "mine\n", "never overwritten")
+
+    def test_herdr_on_path_turns_herdr_sessions_on(self):
+        repo = make_repo(index_md=None)
+        path = stub_bin(herdr="exit 0") + ":/usr/bin:/bin"
+        self.assertEqual(run(INSTALL, repo, "--no-doctor", env={"PATH": path}).returncode, 0)
+        self.assertIn("herdr:\n  enabled: on", (repo / ".groove" / "index.md").read_text())
+
+    def test_a_folder_that_isnt_a_repo_gets_git_init(self):
+        folder = tempfile.mkdtemp(prefix="groove-nogit-")
+        r = run(INSTALL, folder, "--prefix", "GRV", "--no-doctor")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("initialised this folder as a repository", r.stdout)
+        self.assertTrue(os.path.isdir(os.path.join(folder, ".git")))
+
+    def test_installs_the_backlog_cli_with_npm(self):
+        repo = make_repo(index_md=None)
+        bindir = tempfile.mkdtemp(prefix="groove-bin-")
+        npm = os.path.join(bindir, "npm")
+        with open(npm, "w") as f:
+            f.write('#!/bin/sh\necho "$@" > "{0}/npm-args"\nprintf \'#!/bin/sh\\necho 9.9.9\\n\' > "{0}/backlog"\n'
+                    'chmod +x "{0}/backlog"\n'.format(bindir))
+        os.chmod(npm, 0o755)
+        r = run_hook(INSTALL, {}, repo, extra_env=dict(NO_CLI, PATH=bindir + ":/usr/bin:/bin"), args=("--no-doctor",))
+        self.assertIn("✓ backlog 9.9.9 installed", r.stdout)
+        with open(os.path.join(bindir, "npm-args")) as f:
+            self.assertEqual(f.read().strip(), "install -g backlog.md")
+
+    def test_grooveherdr_in_one_step(self):
+        repo = make_repo(index_md=None)
+        plugin = tempfile.mkdtemp(prefix="grooveherdr-")
+        os.makedirs(os.path.join(plugin, "scripts"))
+        with open(os.path.join(plugin, "scripts", "setup.py"), "w") as f:
+            f.write("import sys; print('setup', *sys.argv[1:])\n")
+        log = os.path.join(tempfile.mkdtemp(), "calls")
+        listing = json.dumps({"result": {"plugins": [{"plugin_id": "grooveherdr", "plugin_root": plugin}]}})
+        flag = log + ".installed"
+        bindir = stub_bin(
+            claude='echo "claude $*" >> {}'.format(log),
+            herdr='echo "herdr $*" >> {log}\n'
+                  'case "$*" in\n'
+                  '  "plugin list --json") [ -f {flag} ] && echo \'{listing}\' || echo \'{{"result": {{"plugins": []}}}}\' ;;\n'
+                  '  "plugin install"*) touch {flag} ;;\n'
+                  'esac'.format(log=log, flag=flag, listing=listing))
+        env = {"PATH": bindir + ":/usr/bin:/bin"}
+        r = run(INSTALL, repo, "--no-doctor", env=env)
+        self.assertIn("ℹ herdr found: grooveherdr", r.stdout, "offered, not done, without the flag")
+        r = run(INSTALL, repo, "--no-doctor", "--grooveherdr", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(log) as f:
+            calls = f.read()
+        self.assertIn("claude plugin install grooveherdr@groove --scope project", calls)
+        self.assertIn("herdr plugin install andreadellacorte/groove/grooveherdr --yes", calls)
+        self.assertIn("✓ grooveherdr: herdr set up (setup install --home {})".format(repo), r.stdout)
+        r = run(INSTALL, repo, "--no-doctor", "--grooveherdr", env=env)
+        self.assertIn("herdr plugin already installed", r.stdout, "re-running doesn't install it twice")
+
+    def test_commits_what_it_wrote_and_nothing_else(self):
+        repo = make_repo(index_md=None)
+        (repo / ".claude").mkdir()
+        (repo / ".claude" / "settings.json").write_text('{"model": "opus"}')
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "settings")
+        (repo / "notes.md").write_text("mine, uncommitted\n")
+        git(repo, "add", "notes.md")
+        r = run(INSTALL, repo, "--no-doctor", env=GIT_ENV)
+        self.assertIn("✓ git: committed groove's files locally", r.stdout)
+        committed = git(repo, "show", "--name-only", "--format=", "HEAD")
+        for path in [".groove/index.md", ".groove/IDENTITY.md", "backlog.config.yml", ".claude/settings.json"]:
+            self.assertIn(path, committed)
+        self.assertNotIn("notes.md", committed, "the user's staged work stays staged, uncommitted")
+        self.assertIn("A  notes.md", git(repo, "status", "--porcelain"))
+        gate = run_hook(HOOKS / "worklog-gate.py", {}, repo)
+        self.assertEqual(gate.stdout.strip(), "", "the gate it just turned on has nothing to send back")
+        head = git(repo, "rev-parse", "HEAD")
+        self.assertNotIn("git:", run(INSTALL, repo, "--no-doctor", env=GIT_ENV).stdout, "a re-run writes nothing")
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), head)
+
+    def test_settings_with_other_changes_are_left_to_the_user(self):
+        repo = make_repo(index_md=None)
+        (repo / ".claude").mkdir()
+        (repo / ".claude" / "settings.json").write_text('{"model": "opus"}')
+        run(INSTALL, repo, "--no-doctor", env=GIT_ENV)
+        self.assertNotIn(".claude/settings.json", git(repo, "show", "--name-only", "--format=", "HEAD"))
+        self.assertIn(".claude/", git(repo, "status", "--porcelain"))
 
     def test_rerun_keeps_what_the_user_owns(self):
         repo = make_repo()
@@ -99,6 +225,27 @@ class Doctor(unittest.TestCase):
                      "✗ missing memory folders", "✗ graph.path is graph", "✗ CLAUDE.md doesn't import AGENTS.md"]:
             self.assertIn(text, r.stdout)
         self.assertIn("6 issues found.", r.stdout)
+
+    def test_a_moved_folder_has_no_install_record(self):
+        repo = make_repo(index_md=None)
+        run(INSTALL, repo, "--prefix", "GRV")
+        home = tempfile.mkdtemp(prefix="groove-claude-")
+        os.makedirs(os.path.join(home, "plugins"))
+
+        def doctor(*records):
+            with open(os.path.join(home, "plugins", "installed_plugins.json"), "w") as f:
+                json.dump({"version": 2, "plugins": {"groove@groove": list(records)}}, f)
+            return run_hook(DOCTOR, {}, repo, extra_env=dict(NO_CLI, CLAUDE_CONFIG_DIR=home))
+
+        old = {"scope": "project", "installPath": str(ROOT), "projectPath": "/gone/herd"}
+        r = doctor(old)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("✗ Claude Code has no groove install for this folder (installed for /gone/herd: moved?)", r.stdout)
+        self.assertIn("claude plugin install groove@groove --scope project", r.stdout)
+        self.assertEqual(doctor(old, dict(old, projectPath=str(repo))).returncode, 0, "installed here too")
+        self.assertEqual(doctor({"scope": "user", "installPath": str(ROOT)}).returncode, 0, "a user install covers it")
+        self.assertEqual(doctor(dict(old, installPath="/elsewhere")).returncode, 0,
+                         "groove running from a checkout (--plugin-dir): the records say nothing about it")
 
     def test_no_groove(self):
         r = run(DOCTOR, make_repo(index_md=None))
