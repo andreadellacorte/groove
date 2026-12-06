@@ -14,6 +14,8 @@ before it writes, and nothing the user owns is overwritten.
   .groove/.gitignore          written once, when missing; after that it's the user's file
   .groove/IDENTITY.md         a short stub, when missing; after that it's the user's file
   .claude/settings.json       groove's marketplace and enabledPlugins entries merged in; every other key kept
+  a local commit              of what it wrote, and only that (settings.json only when it had no other uncommitted
+                              change), so the worklog gate it turns on doesn't send the install's own turn back
 Then it runs admin-doctor's checks and prints them.
 
 With --grooveherdr it also sets up grooveherdr, groove's optional herdr coordinator, with this repo as its home:
@@ -151,6 +153,21 @@ def grooveherdr(root):
     return lines
 
 
+def commit_setup(root, with_settings):
+    """Commit what install wrote, and nothing else: .groove/ (as its .gitignore allows), backlog.config.yml, and
+    .claude/settings.json when it had no other uncommitted change."""
+    paths = [p for p in [".groove", "backlog.config.yml"] + ([".claude/settings.json"] if with_settings else [])
+             if os.path.exists(os.path.join(root, p))]
+    if quiet(["git", "-C", root, "add", "--", *paths], root, 30)[0] != 0:
+        return "ℹ couldn't stage groove's files — commit them yourself: git add .groove backlog.config.yml"
+    if quiet(["git", "-C", root, "diff", "--cached", "--quiet", "--", *paths], root, 30)[0] == 0:
+        return "✓ git: nothing new to commit"
+    code, out = quiet(["git", "-C", root, "commit", "-q", "-m", "groove: set up this repo (admin-install)", "--", *paths],
+                      root, 30)
+    return ("✓ git: committed groove's files locally (not pushed)" if code == 0 else
+            "ℹ git: couldn't commit groove's files ({}) — commit them yourself".format((out.splitlines() or ["?"])[-1]))
+
+
 def needs_update(root, cfg):
     if os.path.isdir(os.path.join(root, ".groove", "hooks", "claude")) or glob.glob(os.path.join(root, ".agents", "skills", "groove*")):
         return "a groove 0.x setup is still here"
@@ -275,6 +292,7 @@ def main():
         lines.append("✓ .groove/IDENTITY.md started: fill it in as you go, groove adds it to every session")
 
     settings_path = os.path.join(root, ".claude", "settings.json")
+    settings_was_clean = quiet(["git", "-C", root, "status", "--porcelain", "--", settings_path], root, 30) == (0, "")
     raw = read(settings_path, "{}") or "{}"
     try:
         settings = json.loads(raw)
@@ -310,6 +328,10 @@ def main():
         sys.stdout.flush()
         subprocess.run([sys.executable, doctor], cwd=root, env=dict(os.environ, CLAUDE_PROJECT_DIR=root),
                        stdin=subprocess.DEVNULL)
+        print()
+    # last, after the doctor: `backlog doctor` fills in defaults in backlog.config.yml, which belong in the commit
+    if done and not a.dry_run:
+        print(commit_setup(root, settings_was_clean and "settings" in done))
 
 
 if __name__ == "__main__":

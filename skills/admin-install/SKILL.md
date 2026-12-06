@@ -32,6 +32,7 @@ The repo is ready for groove in one run, with groove's defaults decided rather t
    - `.groove/.gitignore` and `.groove/IDENTITY.md`, once each, when missing. After that they're the user's files.
    - groove's marketplace and `"groove@groove": true` merged into `.claude/settings.json`, every other setting kept; a file that isn't valid JSON is left alone and reported. Committed settings turn the plugin on for the repo but don't download it: each person who clones it runs `claude plugin install groove@groove --scope project` once.
    - then admin-doctor's checks
+   - last, a local commit of what it wrote and nothing else (`.claude/settings.json` only when it had no other uncommitted change). Never pushed. Without a git identity it says so; pass that on.
 2. Never run `backlog init`: it prompts and can write agent files groove doesn't want.
 3. Show the script's output as it is. For an `✗`, explain it and offer the fix.
 4. **grooveherdr.** When the output has the line `ℹ herdr found: grooveherdr … isn't set up`, ask once whether to set it up too: a coordinator chat (`prefix+alt+g`) next to a live board of every herdr space and Claude session, with this repo as its home. On yes, run `python3 "${CLAUDE_SKILL_DIR}/scripts/install.py" --grooveherdr --no-doctor` and show its grooveherdr lines. It installs both sides (the Claude Code plugin for this repo and the herdr plugin), sets the keys and tab bar, and reloads herdr; the chat starts its own watch. This is the one question admin-install asks, and only when herdr is there.

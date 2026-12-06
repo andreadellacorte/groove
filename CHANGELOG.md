@@ -14,6 +14,7 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
   - **Tasks:** the prefix comes from the repo name without asking (change `task_prefix` before the first task), and the backlog CLI is installed with `npm install -g backlog.md` when it's missing and npm is there.
   - **Identity:** a short `.groove/IDENTITY.md` to fill in as you go.
   - **Health check:** it ends with the doctor's report.
+  - **A local commit** of what it wrote, and only that (`.claude/settings.json` only when it had no other uncommitted change), so the worklog gate it turns on doesn't send the install's own turn back. Never pushed.
 
   The dry run and the prefix question are gone; a 0.x or 1.x setup is still detected and sent to `/groove:admin-update` before anything is written. `/groove:admin-config`'s defaults match: the gate on, herdr on when it's installed.
 

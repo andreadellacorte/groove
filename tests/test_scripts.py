@@ -5,7 +5,7 @@ import shutil
 import tempfile
 import unittest
 
-from helpers import INDEX, ROOT, SKILLS, git, make_repo, run_hook, with_section
+from helpers import GIT_ENV, HOOKS, INDEX, ROOT, SKILLS, git, make_repo, run_hook, with_section
 
 INSTALL = SKILLS / "admin-install" / "scripts" / "install.py"
 DOCTOR = SKILLS / "admin-doctor" / "scripts" / "doctor.py"
@@ -138,6 +138,35 @@ class Install(unittest.TestCase):
         self.assertIn("✓ grooveherdr: herdr set up (setup install --home {})".format(repo), r.stdout)
         r = run(INSTALL, repo, "--no-doctor", "--grooveherdr", env=env)
         self.assertIn("herdr plugin already installed", r.stdout, "re-running doesn't install it twice")
+
+    def test_commits_what_it_wrote_and_nothing_else(self):
+        repo = make_repo(index_md=None)
+        (repo / ".claude").mkdir()
+        (repo / ".claude" / "settings.json").write_text('{"model": "opus"}')
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "settings")
+        (repo / "notes.md").write_text("mine, uncommitted\n")
+        git(repo, "add", "notes.md")
+        r = run(INSTALL, repo, "--no-doctor", env=GIT_ENV)
+        self.assertIn("✓ git: committed groove's files locally", r.stdout)
+        committed = git(repo, "show", "--name-only", "--format=", "HEAD")
+        for path in [".groove/index.md", ".groove/IDENTITY.md", "backlog.config.yml", ".claude/settings.json"]:
+            self.assertIn(path, committed)
+        self.assertNotIn("notes.md", committed, "the user's staged work stays staged, uncommitted")
+        self.assertIn("A  notes.md", git(repo, "status", "--porcelain"))
+        gate = run_hook(HOOKS / "worklog-gate.py", {}, repo)
+        self.assertEqual(gate.stdout.strip(), "", "the gate it just turned on has nothing to send back")
+        head = git(repo, "rev-parse", "HEAD")
+        self.assertNotIn("git:", run(INSTALL, repo, "--no-doctor", env=GIT_ENV).stdout, "a re-run writes nothing")
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), head)
+
+    def test_settings_with_other_changes_are_left_to_the_user(self):
+        repo = make_repo(index_md=None)
+        (repo / ".claude").mkdir()
+        (repo / ".claude" / "settings.json").write_text('{"model": "opus"}')
+        run(INSTALL, repo, "--no-doctor", env=GIT_ENV)
+        self.assertNotIn(".claude/settings.json", git(repo, "show", "--name-only", "--format=", "HEAD"))
+        self.assertIn(".claude/", git(repo, "status", "--porcelain"))
 
     def test_rerun_keeps_what_the_user_owns(self):
         repo = make_repo()
