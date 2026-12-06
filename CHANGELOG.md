@@ -6,6 +6,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-06
+
 ### ✨ New
 
 - **`/groove:admin-install` sets a repo up in one run, with no questions.** groove decides the defaults and you change them afterwards:
