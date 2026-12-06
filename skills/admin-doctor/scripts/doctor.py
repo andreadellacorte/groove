@@ -130,6 +130,37 @@ def check_stores(rep, root, cfg):
         rep.ok("herdr: on, running")
 
 
+def plugin_install_records():
+    """groove's records in Claude Code's installed_plugins.json, or None when there's nothing to judge by: no file,
+    or groove running from somewhere the records don't name (a checkout loaded with --plugin-dir)."""
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    try:
+        with open(os.path.join(home, "plugins", "installed_plugins.json")) as f:
+            records = json.load(f).get("plugins", {}).get("groove@groove", [])
+    except Exception:
+        return None
+    paths = {os.path.realpath(r.get("installPath", "")) for r in records if isinstance(r, dict)}
+    if not records or os.path.realpath(PLUGIN_ROOT) not in paths:
+        return None
+    return [r for r in records if isinstance(r, dict)]
+
+
+def check_install_record(rep, root):
+    """Settings turn groove on, but Claude Code has no install for this folder: it was moved or cloned, and the
+    plugin won't load here until it's installed again (a project-scope install is tied to its folder's path)."""
+    records = plugin_install_records()
+    if records is None or any(r.get("scope") == "user" for r in records):
+        return
+    here = os.path.realpath(root)
+    if any(r.get("scope") in ("project", "local") and os.path.realpath(r.get("projectPath", "")) == here
+           for r in records):
+        return
+    elsewhere = sorted({r.get("projectPath", "") for r in records if r.get("projectPath")})
+    rep.bad("Claude Code has no groove install for this folder{} — groove won't load here".format(
+        " (installed for {}: moved?)".format(", ".join(elsewhere)) if elsewhere else ""),
+        "run: claude plugin install groove@groove --scope project, then restart Claude Code")
+
+
 def check_project(rep, root, cfg):
     rep.group("project")
     enabled = False
@@ -141,6 +172,7 @@ def check_project(rep, root, cfg):
             pass
     if enabled:
         rep.ok(".claude/settings.json turns the groove plugin on")
+        check_install_record(rep, root)
     else:
         rep.info("the groove plugin isn't turned on in this repo's settings, so teammates won't be told to install it — "
                  "run: /groove:admin-install")

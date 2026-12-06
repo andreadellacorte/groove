@@ -276,7 +276,7 @@ def cmd_check(a):
     if old is None:
         asking = [x for x in new["agents"].values() if x["state"] == "blocked"]
         print("baseline: {} agents watched, {} groovespaces{}".format(
-            len(new["agents"]), len(new["behind"]), ", {} asking".format(len(asking)) if asking else ""))
+            len(new["agents"]), len(report.get("groovespaces", [])), ", {} asking".format(len(asking)) if asking else ""))
     elif not events:
         print("no change")
     else:

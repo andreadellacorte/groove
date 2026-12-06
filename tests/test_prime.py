@@ -47,6 +47,10 @@ class SessionStart(unittest.TestCase):
                 self.assertIn("Keep track as you go", text)
                 self.assertIn(phrase, text)
 
+    def test_keep_track_rule_follows_the_session_override(self):
+        repo = make_repo(with_section(INDEX, "worklog:\n  gate: on"))
+        self.assertNotIn("Keep track as you go", context(repo, {"GROOVE_WORKLOG_GATE": "off"}))
+
     def test_graph_line_sits_with_the_steps(self):
         index = with_section(with_section(INDEX, "worklog:\n  gate: on"), "graph:\n  path: graph/")
         text = context(make_repo(index))

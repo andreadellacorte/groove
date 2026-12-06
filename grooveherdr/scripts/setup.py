@@ -8,10 +8,18 @@ between marker lines, and nothing outside it is touched:
   - the Agents panel sorted by priority, so agents that need you come first (left out if config.toml
     already has a [ui] table, which can only be defined once)
 
-Before writing, the new file is checked with `herdr config check` (on a copy, via HERDR_CONFIG_PATH).
-Reload a running herdr afterwards with `herdr server reload-config`.
+The tab-bar entry is a `[[ui.tab_bar_right]]` table. When config.toml sets `tab_bar_right` as an inline array
+under [ui] (`tab_bar_right = [{ type = "zoom" }, ...]`), TOML can't take both, so install first rewrites that
+array as `[[ui.tab_bar_right]]` tables, in the same order, and keeps a copy of the old file next to it
+(config.toml.bak-grooveherdr). `remove` leaves the rewritten tables in place: they mean the same thing.
 
-Usage: setup.py show | install [--config FILE] [--dry-run] | remove [--config FILE]
+Before writing, the new file is checked with `herdr config check` (on a copy, via HERDR_CONFIG_PATH). A running
+herdr is then reloaded (`herdr server reload-config`) unless --no-reload.
+
+install also sets the grooveherdr session's home folder (`space.py config --home`): --home DIR, else the current
+folder when it's a groovespace (has .groove/index.md) and no home is set yet.
+
+Usage: setup.py show | install [--home DIR] [--config FILE] [--no-reload] [--dry-run] | remove [--config FILE]
 Python 3.9, standard library only.
 """
 import argparse
@@ -25,6 +33,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import runner  # noqa: E402
+import space  # noqa: E402
 BEGIN = "# >>> grooveherdr (added by grooveherdr's setup.py; `setup.py remove` takes it out)"
 END = "# <<< grooveherdr"
 
@@ -71,6 +80,85 @@ def without_block(text):
     return re.sub(r"\n?" + re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", "\n", text, flags=re.S).rstrip("\n") + "\n"
 
 
+def split_top(s, sep):
+    """Split s on sep outside quotes, brackets and braces."""
+    out, depth, quote, cur = [], 0, "", ""
+    for ch in s:
+        if quote:
+            cur += ch
+            if ch == quote and not cur.endswith("\\" + quote):
+                quote = ""
+            continue
+        if ch in "\"'":
+            quote = ch
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            depth -= 1
+        elif ch == sep and depth == 0:
+            out.append(cur)
+            cur = ""
+            continue
+        cur += ch
+    if cur.strip():
+        out.append(cur)
+    return [x.strip() for x in out if x.strip()]
+
+
+INLINE_TAB_BAR = re.compile(r"(?m)^[ \t]*tab_bar_right[ \t]*=[ \t]*\[")
+
+
+def ui_section(text):
+    """(start, end) of the [ui] table's body, or None."""
+    m = re.search(r"(?m)^\[ui\][ \t]*(#.*)?$", text)
+    if not m:
+        return None
+    nxt = re.search(r"(?m)^[ \t]*\[", text[m.end():])
+    return m.end(), (m.end() + nxt.start()) if nxt else len(text)
+
+
+def convert_inline_tab_bar(text):
+    """(text, converted): an inline `tab_bar_right = [...]` under [ui] rewritten as [[ui.tab_bar_right]] tables
+    at the end of the file. converted is False when there's nothing to do; ValueError when it can't be parsed."""
+    span = ui_section(text)
+    if not span:
+        return text, False
+    m = INLINE_TAB_BAR.search(text, span[0], span[1])
+    if not m:
+        return text, False
+    depth, i, quote = 1, m.end(), ""
+    while i < len(text) and depth:
+        ch = text[i]
+        if quote:
+            if ch == quote and text[i - 1] != "\\":
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+        i += 1
+    if depth:
+        raise ValueError("unclosed tab_bar_right array")
+    tables = []
+    for item in split_top(text[m.end():i - 1], ","):
+        item = item.strip()
+        if item.startswith("#"):
+            item = "\n".join(l for l in item.splitlines() if not l.strip().startswith("#")).strip()
+        if not (item.startswith("{") and item.endswith("}")):
+            raise ValueError("tab_bar_right entry isn't an inline table: " + item)
+        pairs = split_top(item[1:-1], ",")
+        if not all("=" in p for p in pairs):
+            raise ValueError("can't read tab_bar_right entry: " + item)
+        tables.append("[[ui.tab_bar_right]]\n" + "\n".join(re.sub(r"\s*=\s*", " = ", p, count=1) for p in pairs))
+    end = text.find("\n", i)
+    end = len(text) if end < 0 else end + 1
+    note = "# tab_bar_right: [[ui.tab_bar_right]] tables at the end of the file (rewritten by grooveherdr's setup.py)\n"
+    new = text[:m.start()] + note + text[end:]
+    return new.rstrip("\n") + "\n\n" + "\n\n".join(tables) + "\n", True
+
+
 def has_ui_table(text):
     return re.search(r"(?m)^\[ui\]\s*$", text) is not None
 
@@ -91,10 +179,37 @@ def check(text):
         os.unlink(path)
 
 
+def set_home(home):
+    """The line to print about the grooveherdr session's home folder, saving it when there's one to save."""
+    cfg = space.load_config()
+    if not home:
+        if cfg.get("home"):
+            return "home: {} (kept)".format(cfg["home"])
+        if os.path.isfile(os.path.join(os.getcwd(), ".groove", "index.md")):
+            home = os.getcwd()
+        else:
+            return ("home: not set — run this again with --home <folder> (ideally a groovespace) before opening "
+                    "the grooveherdr space")
+    cfg["home"] = os.path.realpath(os.path.expanduser(home))
+    space.save_config(cfg)
+    return "home: {}".format(cfg["home"])
+
+
+def reload_herdr():
+    try:
+        p = subprocess.run(["herdr", "server", "reload-config"], capture_output=True, text=True, timeout=20,
+                           stdin=subprocess.DEVNULL)
+        return "herdr reloaded" if p.returncode == 0 else "herdr isn't running: it reads the settings when it starts"
+    except Exception:
+        return "herdr not found: reload it with `herdr server reload-config`"
+
+
 def main():
     ap = argparse.ArgumentParser(description="Add or remove grooveherdr's herdr settings.")
     ap.add_argument("cmd", choices=["show", "install", "remove"])
     ap.add_argument("--config", default=default_config())
+    ap.add_argument("--home", help="the folder the grooveherdr session runs in (install only)")
+    ap.add_argument("--no-reload", action="store_true", help="don't reload a running herdr")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     if a.cmd == "show":
@@ -105,9 +220,15 @@ def main():
     except FileNotFoundError:
         current = ""
     base = without_block(current) if current.strip() else ""
+    converted = False
     if a.cmd == "remove":
         new = base
     else:
+        try:
+            base, converted = convert_inline_tab_bar(base)
+        except ValueError as e:
+            sys.exit("config.toml sets tab_bar_right as an inline array that setup.py can't rewrite ({}); nothing "
+                     "written. Write its entries as [[ui.tab_bar_right]] tables, then run this again.".format(e))
         run = runner.ensure_runner()
         new = (base.rstrip("\n") + "\n\n" if base.strip() else "") + block(with_ui_table=not has_ui_table(base), run=run)
     ok, diag = check(new)
@@ -116,14 +237,22 @@ def main():
     if a.dry_run:
         print(new, end="")
         return
+    if a.cmd == "install":
+        print(set_home(a.home))
     if new == current:
         print("{}: already {}".format(a.config, "set up" if a.cmd == "install" else "without grooveherdr"))
         return
     os.makedirs(os.path.dirname(a.config), exist_ok=True)
+    if converted:
+        backup = a.config + ".bak-grooveherdr"
+        if not os.path.exists(backup):
+            with open(backup, "w") as f:
+                f.write(current)
+        print("rewrote tab_bar_right as [[ui.tab_bar_right]] tables (the old file is in {})".format(backup))
     with open(a.config, "w") as f:
         f.write(new)
-    print("{} {}; reload herdr with `herdr server reload-config`".format(
-        "added grooveherdr to" if a.cmd == "install" else "removed grooveherdr from", a.config))
+    print("{} {}".format("added grooveherdr to" if a.cmd == "install" else "removed grooveherdr from", a.config))
+    print("herdr not reloaded (--no-reload)" if a.no_reload else reload_herdr())
 
 
 if __name__ == "__main__":

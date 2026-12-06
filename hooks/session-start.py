@@ -18,7 +18,7 @@ from datetime import date
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import config, get, plugin_version, read, tasks as task_files, version_tuple  # noqa: E402
+from groove import config, get, plugin_version, read, tasks as task_files, version_tuple, worklog_gate  # noqa: E402
 
 
 def rules(cfg):
@@ -28,7 +28,7 @@ def rules(cfg):
             continue
         text = read(os.path.join(PLUGIN_ROOT, "instructions", name)).strip().replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN_ROOT)
         if name.endswith("keep-track.md"):
-            gate = get(cfg, "worklog.gate", "off")
+            gate = worklog_gate(cfg)
             if gate not in ("on", "strict"):
                 continue
             mode = "strict: any uncommitted file in the repo counts" if gate == "strict" else "only uncommitted groove files count"

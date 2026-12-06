@@ -799,7 +799,8 @@ class Watch(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stderr)
             return p.stdout
 
-        self.assertIn("baseline: 1 agents watched", check(("w1:p1", "idle", 4)))
+        self.assertIn("baseline: 1 agents watched, 1 groovespaces", check(("w1:p1", "idle", 4)),
+                      "grooveherdr's own version entry is not a groovespace")
         self.assertEqual(check(("w1:p1", "idle", 4)).strip(), "no change")
         out = check(("w1:p1", "idle", 6))
         self.assertIn("1 change since", out)
@@ -1038,6 +1039,65 @@ class Setup(unittest.TestCase):
         text = cfg.read_text()
         self.assertEqual(text.count("[ui]"), 1, "a second [ui] table would be invalid TOML")
         self.assertNotIn("agent_panel_sort", text)
+
+    def test_install_sets_the_home_and_reloads_herdr(self):
+        cfg = self.t / "config.toml"
+        home = self.t / "hub"
+        (home / ".groove").mkdir(parents=True)
+        (home / ".groove" / "index.md").write_text("---\n---\n")
+        p = subprocess.run([sys.executable, str(SCRIPTS / "setup.py"), "install", "--config", str(cfg)],
+                           capture_output=True, text=True, env=self.env, cwd=str(home))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("home: {}".format(os.path.realpath(str(home))), p.stdout, "a groovespace's own folder")
+        self.assertIn("herdr reloaded", p.stdout)
+        saved = json.loads((self.cfg / "space.json").read_text())
+        self.assertEqual(saved["home"], os.path.realpath(str(home)))
+        other = self.t / "other"
+        other.mkdir()
+        self.assertIn("home: {}".format(os.path.realpath(str(other))),
+                      self.setup("install", "--config", str(cfg), "--home", str(other)))
+        self.assertIn("(kept)", self.setup("install", "--config", str(cfg)), "a home already set is kept")
+
+    def test_an_inline_tab_bar_array_becomes_tables(self):
+        cfg = self.t / "config.toml"
+        original = ('[ui]\naccent = "blue"\ntab_bar_right = [{ type = "zoom" }, '
+                    '{ type = "command", command = "echo a, b", interval_seconds = 5 }]\n'
+                    'window_title = "{hostname}"\n\n[ui.toast]\ndelivery = "herdr"\n')
+        cfg.write_text(original)
+        out = self.setup("install", "--config", str(cfg))
+        self.assertIn("rewrote tab_bar_right", out)
+        self.assertEqual((self.t / "config.toml.bak-grooveherdr").read_text(), original)
+        text = cfg.read_text()
+        self.assertNotRegex(text, r"(?m)^tab_bar_right")
+        self.assertIn('window_title = "{hostname}"', text, "the rest of [ui] stays")
+        self.assertEqual(text.count("\n[[ui.tab_bar_right]]"), 3)
+        self.assertLess(text.index('type = "zoom"'), text.index('command = "echo a, b"'))
+        self.assertLess(text.index('command = "echo a, b"'), text.index("groovespaces.py --line"),
+                        "the user's entries keep their order, grooveherdr's comes last")
+        try:
+            import tomllib
+        except ImportError:  # Python < 3.11
+            tomllib = None
+        if tomllib:
+            bar = tomllib.loads(text)["ui"]["tab_bar_right"]
+            self.assertEqual([e["type"] for e in bar], ["zoom", "command", "command"])
+            self.assertEqual(bar[1]["interval_seconds"], 5)
+        self.assertIn("already set up", self.setup("install", "--config", str(cfg)))
+        self.setup("remove", "--config", str(cfg))
+        self.assertEqual(cfg.read_text().count("\n[[ui.tab_bar_right]]"), 2, "remove keeps the user's own entries")
+
+
+class CoordinatorArgs(unittest.TestCase):
+    """The grooveherdr chat runs with groove's worklog gate off: it coordinates, it doesn't do tracked work."""
+
+    def test_gate_off_unless_the_user_passes_settings(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import space
+        args = space.coordinator_args(["--model", "sonnet"])
+        self.assertEqual(args[:1], ["--settings"])
+        self.assertEqual(json.loads(args[1]), {"env": {"GROOVE_WORKLOG_GATE": "off"}})
+        self.assertEqual(args[2:], ["--model", "sonnet"])
+        self.assertEqual(space.coordinator_args(["--settings", "mine.json"]), ["--settings", "mine.json"])
 
 
 class Runner(unittest.TestCase):

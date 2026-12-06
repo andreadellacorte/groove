@@ -167,9 +167,22 @@ def seed(no_seed):
         herdr("agent", "prompt", AGENT, "/grooveherdr:status")
 
 
+# The grooveherdr coordinates and reads; it doesn't do the work groove's worklog gate tracks. Its chat runs
+# with the gate off (groove reads $GROOVE_WORKLOG_GATE), so a status check isn't sent back to log itself.
+COORDINATOR_SETTINGS = '{"env": {"GROOVE_WORKLOG_GATE": "off"}}'
+
+
+def coordinator_args(claude_args):
+    """claude's arguments for the grooveherdr chat: the user's, plus the gate-off settings unless they pass their
+    own --settings (claude reads one)."""
+    if any(a == "--settings" or a.startswith("--settings=") for a in claude_args):
+        return list(claude_args)
+    return ["--settings", COORDINATOR_SETTINGS] + list(claude_args)
+
+
 def start_agent(pane_id, claude_args):
     code, data = herdr("agent", "start", AGENT, "--kind", "claude", "--pane", pane_id, "--timeout", "60000",
-                       "--", *claude_args, timeout=90)
+                       "--", *coordinator_args(claude_args), timeout=90)
     err = data.get("error") or {}
     if err.get("code") == "agent_not_ready":
         return "started, but Claude is waiting for input in the chat pane (a folder-trust prompt?)"

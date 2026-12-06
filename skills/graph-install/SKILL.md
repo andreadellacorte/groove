@@ -1,6 +1,6 @@
 ---
 name: graph-install
-description: "Turn on the relationship graph: set graph.path in .groove/index.md and create the node folders and README. Optional; the graph stays off until this runs."
+description: "Turn on the relationship graph: set graph.path in .groove/index.md and create the node folders and README. `/groove:admin-install` turns it on in new repos; this turns it on in a repo set up without it."
 license: MIT
 allowed-tools: Read Write Edit Glob Bash(mkdir:*) AskUserQuestion
 metadata:

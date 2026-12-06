@@ -115,6 +115,13 @@ def get(cfg, dotted, default=""):
     return node if node not in ("", None, {}) else default
 
 
+def worklog_gate(cfg):
+    """The worklog gate for this session: $GROOVE_WORKLOG_GATE (off | on | strict) when set, so a session can opt
+    out (grooveherdr's coordinator starts its chat with it off), else worklog.gate in the config, else off."""
+    env = os.environ.get("GROOVE_WORKLOG_GATE", "").strip().lower()
+    return env if env in ("off", "on", "strict") else get(cfg, "worklog.gate", "off")
+
+
 def dropped_keys(cfg):
     return [k for k in DROPPED_KEYS if get(cfg, k, None) is not None]
 
