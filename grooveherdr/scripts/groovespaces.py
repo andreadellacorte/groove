@@ -361,7 +361,22 @@ def task_counts(root):
     return "none", counts
 
 
-def status(root, plugins_dir, panes, labels):
+COORDINATOR_AGENT = "grooveherdr"  # space.AGENT: the herdr agent name of the grooveherdr chat
+
+
+def coordinator_home():
+    """The grooveherdr session's home folder (space.json's `home`), or ""."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import runner
+        with open(os.path.join(runner.config_dir(), "space.json")) as f:
+            home = json.load(f).get("home") or ""
+        return os.path.realpath(home) if home else ""
+    except Exception:
+        return ""
+
+
+def status(root, plugins_dir, panes, labels, home=""):
     index = read(os.path.join(root, ".groove", "index.md"))
     m = re.search(r"^groove-version:\s*['\"]?([\w.]+)", index, re.M)
     repo_version = m.group(1) if m else ""
@@ -399,6 +414,11 @@ def status(root, plugins_dir, panes, labels):
         "panes": len(mine),
         "agents": agents,
         "agents_detail": [agent_detail(p, labels) for p in mine if p.get("agent")],
+        # grooveherdr's home: only the grooveherdr writes there; any other agent in it is flagged
+        "home": bool(home) and os.path.realpath(root) == home,
+        "others_in_home": ([p.get("agent_name") or p.get("terminal_title_stripped") or p.get("pane_id")
+                            for p in mine if p.get("agent") and p.get("agent_name") != COORDINATOR_AGENT]
+                           if home and os.path.realpath(root) == home else []),
     }
 
 
@@ -482,7 +502,7 @@ def watch_state(now=None):
     return "running" if (now or time.time()) - ticks[-1] < WATCH_STALE else "stale"
 
 
-def collect(live=True, history=True, panes_file=None, workspaces_file=None, session_path=None, claude_dir=None,
+def collect(live=True, history=True, panes_file=None, workspaces_file=None, session_path=None, claude_dir=None, home=None,
             plugins_dir=None, registry=None, forget=(), include_temp=False, agents_file=None, unforget=(),
             tabs_file=None, herdr_plugins_file=None):
     """The report: every groovespace with its status, plus herdr's agents outside any groovespace."""
@@ -523,7 +543,8 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
     return {
         "herdr": {"live": bool(panes), "spaces": len(workspaces), "agents": sum(1 for p in panes if p.get("agent")),
                   "space_labels": [labels[k] for k in labels]},
-        "groovespaces": sorted((status(r, plugins_dir, panes, labels) for r in roots), key=lambda g: g["name"].lower()),
+        "groovespaces": sorted((status(r, plugins_dir, panes, labels, coordinator_home() if home is None else home)
+                                for r in roots), key=lambda g: g["name"].lower()),
         "spaces": [{"workspace_id": w.get("workspace_id"), "label": w.get("label") or w.get("workspace_id"),
                     "number": w.get("number") or 0, "tabs": w.get("tabs", [])}
                    for w in sorted(workspaces, key=lambda w: w.get("number") or 0)],

@@ -1,0 +1,13 @@
+{
+  "description": "grooveherdr: tell a session that opens in the grooveherdr's home, other than the grooveherdr itself, that only the grooveherdr writes there. Does nothing anywhere else.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/home-guard.py\"", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}

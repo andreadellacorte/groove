@@ -1202,9 +1202,58 @@ class CoordinatorArgs(unittest.TestCase):
         import space
         args = space.coordinator_args(["--model", "sonnet"])
         self.assertEqual(args[:1], ["--settings"])
-        self.assertEqual(json.loads(args[1]), {"env": {"GROOVE_WORKLOG_GATE": "off"}})
+        self.assertEqual(json.loads(args[1]), {"env": {"GROOVE_WORKLOG_GATE": "off", "GROOVEHERDR_COORDINATOR": "1"}})
         self.assertEqual(args[2:], ["--model", "sonnet"])
         self.assertEqual(space.coordinator_args(["--settings", "mine.json"]), ["--settings", "mine.json"])
+
+
+class CoordinatorHome(unittest.TestCase):
+    """Only the grooveherdr writes in its home: other sessions there are told so, and flagged."""
+
+    def setUp(self):
+        self.t = Path(tempfile.mkdtemp())
+        self.cfg = self.t / "plugin-config"
+        self.cfg.mkdir()
+        self.home = self.t / "hub"
+        (self.home / ".groove").mkdir(parents=True)
+        (self.home / ".groove" / "index.md").write_text("---\ngroove-version: 2.3.0\n---\n")
+        (self.cfg / "space.json").write_text(json.dumps({"home": str(self.home)}))
+        self.env = dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=str(self.cfg))
+        self.env.pop("GROOVEHERDR_COORDINATOR", None)
+
+    def guard(self, project, **extra):
+        p = subprocess.run([sys.executable, str(SCRIPTS.parent / "hooks" / "home-guard.py")], input="{}",
+                           capture_output=True, text=True, env=dict(self.env, CLAUDE_PROJECT_DIR=str(project), **extra))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout
+
+    def test_other_sessions_in_the_home_are_told(self):
+        out = json.loads(self.guard(self.home))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("only the grooveherdr session writes here", out)
+        self.assertEqual(self.guard(self.home, GROOVEHERDR_COORDINATOR="1"), "", "the grooveherdr itself")
+        elsewhere = self.t / "other"
+        elsewhere.mkdir()
+        self.assertEqual(self.guard(elsewhere), "", "silent outside the home")
+
+    def test_agents_in_the_home_are_flagged(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import groovespaces
+        panes = [{"pane_id": "w1:p1", "cwd": str(self.home), "agent": "claude", "agent_name": "grooveherdr"},
+                 {"pane_id": "w1:p2", "cwd": str(self.home), "agent": "claude", "agent_name": "coder"}]
+        home = os.path.realpath(str(self.home))
+        g = groovespaces.status(home, str(self.t), panes, {}, home)
+        self.assertTrue(g["home"])
+        self.assertEqual(g["others_in_home"], ["coder"], "the grooveherdr itself isn't flagged")
+        self.assertEqual(groovespaces.status(home, str(self.t), panes, {}, "")["others_in_home"], [])
+
+    def test_the_watch_reports_a_new_agent_in_the_home(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        events = watch.diff({"agents": {}, "behind": {}, "in_home": []},
+                            {"agents": {}, "behind": {}, "in_home": ["coder"]})
+        self.assertEqual(events, [{"kind": "in-home", "agent": "coder"}])
+        self.assertIn("only the grooveherdr writes there", watch.describe(events[0]))
+        self.assertIn("in-home", watch.NOTIFY)
 
 
 class Runner(unittest.TestCase):

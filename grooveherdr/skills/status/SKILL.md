@@ -41,4 +41,5 @@ The grooveherdr space (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" open`, 
 
 - Read-only, apart from messages the user asked to route, starting the watch loop in step 5, and the list of forgotten groovespaces in step 7.
 - Never stop, close, restart or answer anything here: upgrades go through `/grooveherdr:upgrade`, which asks first.
+- Your home is yours alone: only you write there. Never start or send a worker to it. A task there gets a `repo:` elsewhere, or `worktree: true`. When the report flags an agent in your home (`others_in_home`), say so and offer to move it to its own repo.
 - Don't run bare `herdr`: it opens the TUI.

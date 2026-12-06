@@ -48,7 +48,7 @@ import runner  # noqa: E402
 COORDINATOR = "grooveherdr"
 LOOP_PROMPT = "/grooveherdr:watch start"  # the session checks CronList and starts the loop only if it's missing
 POLL = 5.0  # seconds between looks at a busy or not yet resumed grooveherdr session
-NOTIFY = ("asking", "behind", "pr-ready", "pr-failing", "board")
+NOTIFY = ("asking", "behind", "in-home", "pr-ready", "pr-failing", "board")
 UPGRADE_EVERY = 3600  # seconds between automatic upgrade attempts for the same target
 
 
@@ -178,7 +178,8 @@ def snapshot(report, cfg, own_pane=None, prs=None, board=""):
     return {"agents": agents_of(report, cfg["follow"], own_pane),
             "behind": dict({g["name"]: list(g.get("needs_upgrade") or []) for g in report.get("groovespaces", [])},
                            grooveherdr=list((report.get("grooveherdr") or {}).get("behind", []))),
-            "prs": prs or {}, "board": board}
+            "prs": prs or {}, "board": board,
+            "in_home": sorted(a for g in report.get("groovespaces", []) for a in g.get("others_in_home") or [])}
 
 
 # ---------------------------------------------------------------- the diff
@@ -219,9 +220,12 @@ def diff(old, new):
         for n, pr in before.items():
             if n not in prs:
                 events.append({"kind": "pr-closed", "repo": repo, "number": n, "title": pr["title"]})
+    for name in new.get("in_home", []):
+        if name not in old.get("in_home", []):
+            events.append({"kind": "in-home", "agent": name})
     if new.get("board") == "down" and old.get("board") != "down":
         events.append({"kind": "board"})
-    order = ["asking", "pr-failing", "pr-ready", "finished", "behind", "board", "pr-new", "pr-closed", "gone"]
+    order = ["asking", "in-home", "pr-failing", "pr-ready", "finished", "behind", "board", "pr-new", "pr-closed", "gone"]
     return sorted(events, key=lambda e: order.index(e["kind"]))
 
 
@@ -238,6 +242,8 @@ def describe(e):
         return "{:<10} {}#{} {}".format(k, e["repo"], e["number"], e["title"])
     if k == "board":
         return "board     the grooveherdr board isn't running: `space.py board` starts it again"
+    if k == "in-home":
+        return "in-home   {} works in the grooveherdr's home: only the grooveherdr writes there; move it to its own repo".format(e["agent"])
     return json.dumps(e)
 
 

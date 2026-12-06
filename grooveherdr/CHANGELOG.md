@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-06
+
+### 🔧 Changes
+
+- **The grooveherdr's home is its own.** Only the grooveherdr writes in its home folder (its daily log, tasks and commits):
+  - **Other sessions there are told.** A new SessionStart hook adds a short note to any session that opens in the home and isn't the grooveherdr: don't write or commit here, do the work in its own repo. The grooveherdr chat now starts with `GROOVEHERDR_COORDINATOR=1`, which the hook skips.
+  - **They're flagged.** The board shows `<agent> in the grooveherdr's home` on the home's groovespace line, the watch reports and notifies `in-home` when one appears, and `/grooveherdr:status` offers to move it.
+  - **No workers there.** `/grooveherdr:status` never starts or sends a worker to its home; a task there gets a `repo:` elsewhere or `worktree: true`.
+
 ### ✨ New
 
 - **New releases show as behind without a hand refresh.** grooveherdr compares with Claude Code's copy of the groove marketplace, which Claude Code refreshes only now and then. On 6 Dec it still said grooveherdr 0.3.0 while 0.3.2 was out. Now:

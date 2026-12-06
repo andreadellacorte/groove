@@ -200,6 +200,8 @@ def build_model(report, recaps=None):
         flags = list(g.get("needs_upgrade", []))
         if g.get("uncommitted"):
             flags.append("{} uncommitted".format(g["uncommitted"]))
+        for name in g.get("others_in_home") or []:
+            flags.append("{} in the grooveherdr's home".format(name))
         groove.append({"name": g["name"], "summary": "groove {} · {} · log today {}".format(
             g.get("groove_version") or "?", tasks, "✓" if g.get("daily_log_today") else "–"), "flags": flags})
     own = report.get("grooveherdr") or {}

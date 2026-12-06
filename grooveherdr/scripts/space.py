@@ -181,7 +181,7 @@ def seed(no_seed):
 
 # The grooveherdr coordinates and reads; it doesn't do the work groove's worklog gate tracks. Its chat runs
 # with the gate off (groove reads $GROOVE_WORKLOG_GATE), so a status check isn't sent back to log itself.
-COORDINATOR_SETTINGS = '{"env": {"GROOVE_WORKLOG_GATE": "off"}}'
+COORDINATOR_SETTINGS = '{"env": {"GROOVE_WORKLOG_GATE": "off", "GROOVEHERDR_COORDINATOR": "1"}}'
 
 
 def coordinator_args(claude_args):
