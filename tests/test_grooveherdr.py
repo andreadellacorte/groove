@@ -354,9 +354,10 @@ class Board(unittest.TestCase):
         import board
         self.board = board
 
-    def test_needs_you_lists_waiting_then_done_and_selection_starts_there(self):
+    def test_needs_you_lists_asking_then_unread_and_selection_starts_there(self):
         model = self.board.build_model(report_with(["idle", "done", "working", "blocked", "idle"]))
-        self.assertEqual([a["mark"] for a in model["needs_you"]], ["waiting", "done"], "blocked is waiting for you")
+        self.assertEqual([a["mark"] for a in model["needs_you"]], ["asking", "unread"],
+                         "herdr's blocked is asking, its done is unread")
         self.assertEqual([a["name"] for a in model["order"][:2]], ["thread 3", "thread 1"])
         self.assertEqual(len(model["order"]), 8, "NEEDS YOU's two, then every session in its space, the one outside "
                                                  "groovespaces included")
@@ -373,7 +374,7 @@ class Board(unittest.TestCase):
         model = self.board.build_model(report_with(["blocked", "idle"]))
         text = self.board.render_text(model)
         self.assertIn("NEEDS YOU", text)
-        self.assertIn("? waiting", text)
+        self.assertIn("? asking", text)
         self.assertIn(self.board.LEGEND, text)
         self.assertIn("hub  groove 2.1.1", text)
         t = Path(tempfile.mkdtemp())
@@ -381,7 +382,8 @@ class Board(unittest.TestCase):
         p = subprocess.run([sys.executable, str(SCRIPTS / "board.py"), "--once", "--report", str(t / "report.json")],
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("✓ done", p.stdout)
+        self.assertIn("◆ unread", p.stdout)
+        self.assertNotIn("done", p.stdout.replace("groovespaces", ""), "`done` is for tasks, never a session")
 
 
 def spaces_report():
@@ -427,15 +429,15 @@ class BoardSessions(unittest.TestCase):
         self.assertEqual(self.board.recap_of(""), "")
 
     def test_marks(self):
+        """The agreed words: working, asking, unread, idle (done is for tasks)."""
         mark = self.board.mark
-        self.assertEqual(mark("blocked"), "waiting")
+        self.assertEqual(mark("blocked"), "asking")
         self.assertEqual(mark("working"), "working")
-        self.assertEqual(mark("done"), "done")
-        self.assertEqual(mark("done", recap="Shall I push it?"), "waiting", "finished, asking you something")
-        self.assertEqual(mark("idle", finished_unseen=True), "done")
-        self.assertEqual(mark("idle", finished_unseen=True, recap="Merge it now?"), "waiting")
-        self.assertEqual(mark("idle", recap="Merge it now?"), "idle", "you've seen it already")
+        self.assertEqual(mark("done"), "unread", "herdr's done: finished, not looked at")
+        self.assertEqual(mark("done", recap="Shall I push it?"), "asking", "unread, and it asks you something")
+        self.assertEqual(mark("idle", recap="Merge it now?"), "idle", "you've read it: it waits for your next message")
         self.assertEqual(mark("unknown"), "idle")
+        self.assertEqual(set(self.board.LABEL.values()), {"working", "asking", "unread", "idle"})
 
     def test_every_space_in_order_with_sessions_named_by_their_tab(self):
         model = self.board.build_model(spaces_report(), recaps={"w1:p1": "Shall I commit the summary?"})
@@ -447,10 +449,10 @@ class BoardSessions(unittest.TestCase):
         self.assertEqual([(s["name"], s["detail"]) for s in three["sessions"]],
                          [("release", "Cut the release"), ("release", "Check the notes")],
                          "a shared tab: Claude's title tells its sessions apart")
-        self.assertEqual([(s["name"], s["mark"]) for s in model["needs_you"]], [("assessments", "waiting")])
+        self.assertEqual([(s["name"], s["mark"]) for s in model["needs_you"]], [("assessments", "asking")])
         self.assertIn(two, model["order"], "an empty space can be selected, to close it")
         text = self.board.render_text(model)
-        self.assertIn("? waiting  assessments · Area one — Shall I commit the summary?", text)
+        self.assertIn("? asking   assessments · Area one — Shall I commit the summary?", text)
         self.assertIn("Area two\n  (no Claude sessions)", text)
         self.assertIn("● working  release · Cut the release", text)
 
@@ -542,8 +544,8 @@ class BoardClose(unittest.TestCase):
         self.assertNotIn("last tab", text, "the space has another tab")
         busy = dict(self.session, mark="working", state="working")
         self.assertEqual(self.board.session_plan(busy, protected)["word"], "close", "working: type close")
-        waiting = dict(self.session, mark="waiting", state="blocked")
-        self.assertEqual(self.board.session_plan(waiting, protected)["word"], "close")
+        asking = dict(self.session, mark="asking", state="blocked")
+        self.assertEqual(self.board.session_plan(asking, protected)["word"], "close")
 
     def test_never_the_grooveherdrs_own(self):
         protected = self.board.protected_spaces()
@@ -730,12 +732,12 @@ class Watch(unittest.TestCase):
     def test_new_agents_are_a_baseline_unless_blocked(self):
         old = self.snap(("w1:p1", "idle", 1))
         new = self.snap(("w1:p1", "idle", 1), ("w1:p2", "idle", 9), ("w1:p3", "blocked", 2))
-        self.assertEqual(self.kinds(old, new), [("blocked", "w1:p3")])
+        self.assertEqual(self.kinds(old, new), [("asking", "w1:p3")])
 
     def test_blocked_is_reported_once(self):
         old = self.snap(("w1:p1", "working", 1))
         new = self.snap(("w1:p1", "blocked", 1))
-        self.assertEqual(self.kinds(old, new), [("blocked", "w1:p1")])
+        self.assertEqual(self.kinds(old, new), [("asking", "w1:p1")])
         self.assertEqual(self.w.diff(new, new), [])
 
     def test_never_reports_the_grooveherdr_or_its_own_pane(self):
@@ -935,30 +937,66 @@ class WatchLoop(unittest.TestCase):
         self.assertEqual(self.ensure(ticks_ago=900, enabled=False), ("off", []))
 
 
-class BoardFinished(unittest.TestCase):
-    """The board marks an agent that finished a turn since you last looked, even when herdr says idle (#53)."""
+class BoardRead(unittest.TestCase):
+    """Unread is herdr's own `done`, which clears when the pane is focused: the board keeps no record of its own."""
 
     def setUp(self):
         sys.path.insert(0, str(SCRIPTS))
         import board
         self.board = board
 
-    def test_marked_until_you_look(self):
-        seen = self.board.Seen(path=os.path.join(tempfile.mkdtemp(), "seen.json"))
-        report = watch_report([("w1:p1", "idle", 4), ("w1:p2", "idle", 4, "grooveherdr")])
-        model = self.board.build_model(report, seen.update(report))
-        self.assertEqual(model["needs_you"], [], "first sight is a baseline")
-        report = watch_report([("w1:p1", "idle", 6), ("w1:p2", "idle", 9, "grooveherdr")])
-        model = self.board.build_model(report, seen.update(report))
-        self.assertEqual([(a["pane_id"], a["mark"]) for a in model["needs_you"]], [("w1:p1", "done")],
-                         "a turn finished while idle; the grooveherdr itself is never marked")
-        self.assertIn("✓ done", self.board.render_text(model))
-        seen.look(model["needs_you"][0])
-        self.assertEqual(self.board.Seen(path=seen.path).seqs["w1:p1"], 6, "kept for the next board")
-        self.assertEqual(self.board.build_model(report, seen.update(report))["needs_you"], [])
-        report = watch_report([("w1:p1", "idle", 2)])
-        self.assertEqual(self.board.build_model(report, seen.update(report))["needs_you"], [],
-                         "after a herdr restart the number starts again: a new baseline")
+    def test_unread_until_herdr_says_its_read(self):
+        report = watch_report([("w1:p1", "done", 6), ("w1:p2", "idle", 9), ("w1:p3", "idle", 9, "grooveherdr")])
+        model = self.board.build_model(report)
+        self.assertEqual([(a["pane_id"], a["mark"]) for a in model["needs_you"]], [("w1:p1", "unread")])
+        report = watch_report([("w1:p1", "idle", 6), ("w1:p2", "idle", 9)])
+        self.assertEqual(self.board.build_model(report)["needs_you"], [],
+                         "focused in herdr: idle, read, whatever its completion_seq")
+        self.assertFalse(hasattr(self.board, "Seen"), "no board-seen.json any more")
+
+
+class GroovespacesTurns(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import groovespaces
+        self.g = groovespaces
+
+    def test_completion_seq_and_name_come_from_agent_list(self):
+        """herdr's pane list has no completion_seq; agent list has it once an agent finished a turn."""
+        panes = [{"pane_id": "w1:p1", "agent": "claude"}, {"pane_id": "w1:p2", "agent": "claude"}, {"pane_id": "w1:p3"}]
+        agents = [{"pane_id": "w1:p1", "name": "worker", "completion_seq": 6}, {"pane_id": "w1:p2", "name": ""}]
+        out = {p["pane_id"]: p for p in self.g.with_agents(panes, agents)}
+        self.assertEqual((out["w1:p1"]["completion_seq"], out["w1:p1"]["agent_name"]), (6, "worker"))
+        self.assertEqual(out["w1:p2"]["completion_seq"], 0, "absent before the first finished turn")
+        self.assertNotIn("completion_seq", out["w1:p3"], "not an agent")
+
+    def test_real_agent_list_after_a_restart(self):
+        """herdr 0.9.5's agent list, captured after a server restart: the grooveherdr had finished turns since
+        (completion_seq 8), the worker none yet, so herdr leaves its completion_seq out."""
+        agents = json.loads((FIXTURES / "agent-list-turns.json").read_text())["result"]["agents"]
+        panes = [{"pane_id": a["pane_id"], "agent": "claude"} for a in agents]
+        out = {p["pane_id"]: p for p in self.g.with_agents(panes, agents)}
+        self.assertEqual((out["w1:p2"]["agent_name"], out["w1:p2"]["completion_seq"]), ("grooveherdr", 8))
+        self.assertEqual((out["w2:p1"]["agent_name"], out["w2:p1"]["completion_seq"]), ("worker", 0))
+
+    def test_line_uses_the_agreed_words(self):
+        report = {"groovespaces": [], "other_agents": [{"state": "blocked"}, {"state": "done"}, {"state": "done"},
+                                                        {"state": "idle"}]}
+        self.assertEqual(self.g.line(report), "groove · 1 asking · 2 unread")
+
+    def test_line_says_when_the_watch_stopped(self):
+        report = {"groovespaces": [], "other_agents": []}
+        state = Path(os.environ["HERDR_PLUGIN_STATE_DIR"])
+        hb = state / "watch-heartbeat"
+        try:
+            self.assertEqual(self.g.line(report), "groove · all quiet", "never used: nothing to say")
+            hb.write_text("{:.0f}\n".format(time.time() - 3600))
+            self.assertEqual(self.g.line(report), "groove · watch off")
+            hb.write_text("{:.0f}\n".format(time.time()))
+            self.assertEqual(self.g.line(report), "groove · all quiet")
+        finally:
+            if hb.exists():
+                hb.unlink()
 
 
 class Setup(unittest.TestCase):

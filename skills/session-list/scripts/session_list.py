@@ -81,7 +81,9 @@ def main():
     def agent_state(task_id, key, value):
         mine = [ag for ag in agents if value and field(ag, *key) == value]
         ag = next((x for x in mine if field(x, "name").lower() == task_id.lower()), mine[0] if mine else {})
-        return field(ag, "agent_status", "state", "status", default="no agent")
+        state = field(ag, "agent_status", "state", "status", default="no agent")
+        # the same words grooveherdr uses; `done` is for tasks
+        return {"blocked": "asking", "done": "unread", "unknown": "idle"}.get(state, state)
 
     sessions = {}  # task id (lowercase) -> (label, kind of session, space, agent state)
     for tab in tabs:

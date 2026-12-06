@@ -1,6 +1,6 @@
 ---
 name: watch
-description: "One check of grooveherdr's watch: what changed since the last check across every groovespace and the agents it follows (turns finished even while herdr shows idle, agents newly blocked, groovespaces newly behind, pull requests newly ready or failing, the board down), told to the user only when it matters. Meant to run under `/loop 2m /grooveherdr:watch` in the grooveherdr session. `start` makes sure that loop runs (when asked to keep watch, and after a herdr restart); `config` sets what it follows."
+description: "One check of grooveherdr's watch: what changed since the last check across every groovespace and the agents it follows (turns finished even while herdr shows idle, sessions newly asking, groovespaces newly behind, pull requests newly ready or failing, the board down), told to the user only when it matters. Meant to run under `/loop 2m /grooveherdr:watch` in the grooveherdr session. `start` makes sure that loop runs (when asked to keep watch, and after a herdr restart); `config` sets what it follows."
 license: MIT
 allowed-tools: Bash(python3:*) Bash(herdr:*)
 metadata:
@@ -25,7 +25,8 @@ The user hears about what changed since the last check, once, and only what need
 1. **Check.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" check --notify`. It compares herdr's agents, the groovespaces and any followed pull requests with the last check, saves the new snapshot, and posts a herdr notification for an agent newly blocked, a groovespace newly behind, a pull request newly ready or failing, or the board down. It never reports this session's own turns.
 2. **Nothing new** (`no change`, or a `baseline` on the first run): reply with that one line and stop. No other commands.
 3. **For each change, one line**, most urgent first:
-   - `blocked`: where it is, and `herdr agent focus <pane>` to answer it. Never answer for the user. The script has notified them.
+   - `asking`: a session is blocked on a question or a permission. Say where it is, and `herdr agent focus <pane>` to answer it. Never answer for the user. The script has notified them.
+   - Use the same words as the board for a session's state: working, asking, unread (finished a turn the user hasn't looked at), idle. `done` is for tasks only.
    - `finished` by a followed agent: read its last lines (`herdr agent read <pane> --source recent-unwrapped --lines 40`). If it ends with a report, a question, or something the user asked to hear about, say what in one or two lines and notify them: `herdr notification show "grooveherdr" --body "<what> · <where>" --sound request`. If it's routine, one line.
    - `finished` by another agent: one line, without reading its pane, unless it's work the user asked you to watch.
    - `behind`: `/grooveherdr:upgrade <groovespace>`. For `behind grooveherdr`, grooveherdr itself is out of date: `/grooveherdr:upgrade grooveherdr`.

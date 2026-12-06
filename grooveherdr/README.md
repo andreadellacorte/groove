@@ -32,27 +32,25 @@ The tab-bar entry and the board don't record that folder, which changes on every
 |---|---|
 | `prefix+alt+g` | open the grooveherdr space (created the first time; after that it's focused) |
 | `prefix+alt+b` | the board as a popup, from any space |
-| tab bar | `groove · 2 blocked · 1 done · notes behind`: what needs you, refreshed every minute. `watch off` when the watch loop has stopped |
+| tab bar | `groove · 2 asking · 1 unread · notes behind`: what needs you, refreshed every minute. `watch off` when the watch loop has stopped |
 | Agents panel | sorted by priority, so agents that need you come first |
 | `prefix+o` | jump to the source of the grooveherdr's last notification (herdr's default key) |
 
 The board lists every herdr space in herdr's order, including spaces where no Claude session runs.
 - **Names:** each session goes by its tab's label, the name you gave the tab. A tab that still has herdr's number shows Claude's own title instead. When sessions share a tab, Claude's title follows in dim.
 - **Recaps:** one line on where each session is at: Claude's `※ recap:` line, or else the last line of its last reply.
-- **Marks:** one per session:
-  - `?` **waiting for you:** blocked on a question, or finished since you last looked with a question as its last line;
-  - `●` **working**;
-  - `✓` **done:** finished since you last looked;
-  - `○` **idle**.
-
-  "Since you last looked" means since you went to the session or peeked, even if herdr shows it `idle`. herdr shows `done` only for panes that aren't focused.
-- **NEEDS YOU** gathers the waiting and done sessions. Each groovespace keeps a line, with its flags (behind, uncommitted). The header says whether the watch is on.
+- **States:** one per session, the same words the grooveherdr, the watch, the tab bar and groove's `/groove:session-list` use. `done` is kept for tasks.
+  - `●` **working:** taking a turn now;
+  - `?` **asking:** blocked on a question or a permission, or its unread last reply ends with a question;
+  - `◆` **unread:** finished a turn you haven't looked at. This is herdr's own `done`, and it clears once you focus the pane in herdr;
+  - `○` **idle:** waiting for your next message, nothing new.
+- **NEEDS YOU** gathers the asking and unread sessions. Each groovespace keeps a line, with its flags (behind, uncommitted). The header says whether the watch is on.
 
 Keys: `↑↓` select, `enter` go to the session, `p` peek at its last lines, `m` send it a message, `x` close the session, `X` close its space, `g` go to the grooveherdr chat, `r` refresh, `q` quit.
 
 **Closing** asks first, naming everything that will close: for a space, every tab with its sessions or `shell`.
 - **Idle or done sessions** get `/exit` first, so Claude saves them. The confirmation shows the `claude --resume <id>` that brings one back, and `closed-sessions.log` in grooveherdr's state folder keeps it.
-- **A working session, or one waiting for you,** closes only after you type `close`.
+- **A working session, or one asking you something,** closes only after you type `close`.
 - **A task's tab** (labelled with a task ID): closing it here skips `/groove:session-park`, and the confirmation says so.
 - **The last tab in a space:** herdr closes a space with its last tab. So when a session is all that's in its space, the board opens an empty shell tab there first, and the space stays.
 - **Never closed:** the grooveherdr's own space, its chat and its board.
@@ -70,7 +68,7 @@ Keys: `↑↓` select, `enter` go to the session, `p` peek at its last lines, `m
 herdr shows each agent's current state, so an agent that goes idle → working → idle between two looks seems unchanged. herdr also shows `done` only for panes that aren't focused. The watch compares herdr's `completion_seq` instead, which goes up on every finished turn.
 
 Every two minutes the grooveherdr session runs `/grooveherdr:watch` (`scripts/watch.py check --notify`). It prints only what changed since the last check, and posts a herdr notification for what needs you:
-- **Agents:** a turn finished, an agent newly blocked, an agent gone. Every agent in a groovespace counts, plus the ones you follow outside them. The grooveherdr's own turns never count.
+- **Agents:** a turn finished, a session newly asking (blocked), an agent gone. Every agent in a groovespace counts, plus the ones you follow outside them. The grooveherdr's own turns never count.
 - **Groovespaces:** one newly behind the installed groove. grooveherdr itself counts too, when either of its sides is behind; the tab bar then says `grooveherdr behind`.
 - **Pull requests:** in the repositories you follow, one newly ready, failing, opened or closed.
 - **The board:** the grooveherdr board, when it's down.
