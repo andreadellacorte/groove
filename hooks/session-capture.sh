@@ -4,6 +4,8 @@ ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
 [ -f "$ROOT/.groove/index.md" ] || exit 0
 command -v git >/dev/null 2>&1 || exit 0
 git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || exit 0
+# a herdr worker in a task's worktree: its record belongs in the hub (#22)
+python3 "${CLAUDE_PLUGIN_ROOT:-$(dirname "$0")/..}/lib/groove.py" worker "$ROOT" >/dev/null 2>&1 && exit 0
 
 CACHE="$ROOT/.groove/.cache"
 PENDING="$CACHE/pending-capture.md"

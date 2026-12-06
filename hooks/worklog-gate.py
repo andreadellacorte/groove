@@ -18,7 +18,7 @@ from datetime import date, datetime
 MIN_TOOL_CALLS = 5
 sys.path.insert(0, os.path.join(os.environ.get("CLAUDE_PLUGIN_ROOT")
                                 or os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
-from groove import config, get, worklog_gate  # noqa: E402
+from groove import config, get, worker, worklog_gate  # noqa: E402
 
 
 def main():
@@ -32,6 +32,8 @@ def main():
         payload = {}
     if payload.get("stop_hook_active"):
         return  # loop guard: already sent back once this turn
+    if worker(root):
+        return  # a worker in a task's worktree: its record belongs in the hub (#22)
     cfg = config(root)
     gate = worklog_gate(cfg)
     if gate not in ("on", "strict"):

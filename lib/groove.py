@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -188,3 +189,40 @@ def memory_tree(all_tasks):
         if parent in epics:
             groups[epics[parent]].add(tid)
     return {"containers": containers, **groups}
+
+
+def worker(root=None):
+    """(task id, hub) when this session is a herdr worker in a task's worktree, else None. groove's hooks stand down
+    there (#22): the worktree has the hub's committed .groove/, but the worker's record belongs in the hub.
+
+    $GROOVE_WORKER (and $GROOVE_HUB), set by /groove:session-start on a worktree's tab, say so directly. Without
+    them: a linked git worktree whose path is the `worktree:` of an open task in the main checkout."""
+    if os.environ.get("GROOVE_WORKER"):
+        return os.environ["GROOVE_WORKER"], os.environ.get("GROOVE_HUB", "")
+    root = os.path.realpath(root or project_root())
+    try:
+        def rev(flag):
+            r = subprocess.run(["git", "-C", root, "rev-parse", "--path-format=absolute", flag],
+                               capture_output=True, text=True, timeout=10)
+            return os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else ""
+        git_dir, common = rev("--git-dir"), rev("--git-common-dir")
+    except Exception:
+        return None
+    if not git_dir or not common or git_dir == common:
+        return None  # not a linked worktree
+    hub = os.path.dirname(common)
+    for t in tasks(hub):
+        path = str(t.get("worktree") or "").strip()
+        if path and path.lower() != "true" and not is_done(t):
+            if os.path.realpath(os.path.join(hub, os.path.expanduser(path))) == root:
+                return str(t["id"]), hub
+    return None
+
+
+if __name__ == "__main__":
+    # `groove.py worker [ROOT]`: exit 0 and print the task id when ROOT is a worker's worktree (for the bash hooks)
+    if len(sys.argv) > 1 and sys.argv[1] == "worker":
+        w = worker(sys.argv[2] if len(sys.argv) > 2 else None)
+        if w:
+            print(w[0])
+        sys.exit(0 if w else 1)
