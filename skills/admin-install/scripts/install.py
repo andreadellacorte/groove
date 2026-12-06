@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""Set a repo up for groove. Safe to re-run: every step checks before it writes, and nothing the user owns
-is overwritten.
+"""Set a repo up for groove, with groove's defaults decided rather than asked. Safe to re-run: every step checks
+before it writes, and nothing the user owns is overwritten.
 
-  .groove/index.md            written with groove-version only when missing (admin-config fills in the rest)
-  backlog.config.yml          written from the template when missing; an existing one is only checked
+  git                         `git init` when the folder isn't a repo yet
+  .groove/index.md            written when missing: groove-version, the worklog gate on, herdr sessions on when
+                              herdr is on PATH (admin-config changes any of it)
+  backlog.config.yml          written from the template when missing (prefix from the repo name); an existing one
+                              is only checked
+  backlog CLI                 installed with `npm install -g backlog.md` when it's missing and npm is there
   .groove/tasks/, memory/     the folders
   .groove/hooks/, .cache/     the folders
   .groove/.gitignore          written once, when missing; after that it's the user's file
+  .groove/IDENTITY.md         a short stub, when missing; after that it's the user's file
   .claude/settings.json       groove's marketplace and enabledPlugins entries merged in; every other key kept
+Then it runs admin-doctor's checks and prints them.
 
-Usage: install.py [--prefix GRV] [--project NAME] [--dry-run]
+Usage: install.py [--prefix GRV] [--project NAME] [--no-backlog-install] [--no-doctor] [--dry-run]
   --prefix   Backlog.md task prefix, letters only (default: from the repo name)
 Exit 0 done; 2 bad arguments; 3 the repo needs /groove:admin-update first (nothing written).
 """
@@ -35,6 +41,27 @@ GITIGNORE = """# groove commits everything below .groove/ except its scratch cac
 # tasks/
 # handoffs/
 """
+IDENTITY = """# Identity
+
+<!-- Who you are, your role, your goals and active projects, how you like to work. groove adds this file to every
+     session. Fill it in as you go; delete it to stop. -->
+
+## Who
+{who}
+## Role and goals
+
+## Active projects
+"""
+INDEX = """---
+groove-version: {version}
+worklog:
+  gate: on                 # off | on | strict
+{herdr}---
+"""
+HERDR = """herdr:
+  enabled: on              # on | off
+  max_active: 3            # open task tabs allowed
+"""
 MARKETPLACE = {"source": {"source": "github", "repo": "andreadellacorte/groove"}, "autoUpdate": True}
 
 
@@ -55,6 +82,21 @@ def default_prefix(name):
     return (consonants if len(consonants) >= 3 else word)[:3].upper()
 
 
+def quiet(cmd, root, timeout=300):
+    try:
+        r = subprocess.run(cmd, cwd=root, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=timeout)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except Exception as e:
+        return 127, str(e)
+
+
+def backlog_version(root):
+    if not shutil.which("backlog"):
+        return ""
+    code, out = quiet(["backlog", "--version"], root, 30)
+    return out.splitlines()[0] if code == 0 and out else ""
+
+
 def needs_update(root, cfg):
     if os.path.isdir(os.path.join(root, ".groove", "hooks", "claude")) or glob.glob(os.path.join(root, ".agents", "skills", "groove*")):
         return "a groove 0.x setup is still here"
@@ -67,6 +109,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prefix")
     ap.add_argument("--project")
+    ap.add_argument("--no-backlog-install", action="store_true", help="don't install the backlog CLI when it's missing")
+    ap.add_argument("--no-doctor", action="store_true", help="don't run the health checks at the end")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     if a.prefix and not re.fullmatch(r"[A-Za-z]+", a.prefix):
@@ -81,6 +125,15 @@ def main():
         sys.exit(3)
 
     done = []
+    lines = []
+    if quiet(["git", "-C", root, "rev-parse", "--is-inside-work-tree"], root, 30)[0] != 0:
+        done.append("git init")
+        if not a.dry_run:
+            code, out = quiet(["git", "init", "-q", root], root, 30)
+            lines.append("✓ git: initialised this folder as a repository" if code == 0 else
+                         "✗ git init failed ({}) — groove needs a git repository".format(out))
+        else:
+            lines.append("✓ git: would initialise this folder as a repository")
 
     def write(path, text, what):
         done.append(what)
@@ -97,11 +150,14 @@ def main():
                 for p in missing:
                     os.makedirs(p, exist_ok=True)
 
-    lines = []
     index = os.path.join(groove, "index.md")
     if not os.path.exists(index):
-        write(index, "---\ngroove-version: {}\n---\n".format(plugin_version()), "index")
-    lines.append("✓ config: .groove/index.md" + (" (new: defaults; /groove:admin-config to change them)" if "index" in done else ""))
+        herdr = bool(shutil.which("herdr"))
+        write(index, INDEX.format(version=plugin_version(), herdr=HERDR if herdr else ""), "index")
+        lines.append("✓ config: .groove/index.md written: worklog gate on{} (/groove:admin-config changes them)".format(
+            ", herdr sessions on (herdr found)" if herdr else ""))
+    else:
+        lines.append("✓ config: .groove/index.md (yours, left as it is)")
 
     backlog_cfg = os.path.join(root, "backlog.config.yml")
     if os.path.exists(backlog_cfg):
@@ -121,13 +177,22 @@ def main():
         lines.append("✓ task store: backlog.config.yml written (project {}, prefix {})".format(name, prefix))
     mkdirs([os.path.join(groove, "tasks", "tasks"), os.path.join(groove, "tasks", "archive", "tasks")], "task folders")
 
-    version = ""
-    if shutil.which("backlog"):
-        r = subprocess.run(["backlog", "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        version = r.stdout.strip().splitlines()[0] if r.returncode == 0 and r.stdout.strip() else ""
-    lines.append("✓ backlog {}".format(version) if version else
-                 "ℹ backlog CLI not found on Claude Code's PATH — install it from github.com/MrLesk/Backlog.md "
-                 "(npm backlog.md or Homebrew); until then skills read and write the task files directly")
+    version = backlog_version(root)
+    if version:
+        lines.append("✓ backlog {}".format(version))
+    elif shutil.which("npm") and not a.no_backlog_install:
+        done.append("backlog CLI")
+        if a.dry_run:
+            lines.append("✓ backlog: would install it with npm install -g backlog.md")
+        else:
+            code, out = quiet(["npm", "install", "-g", "backlog.md"], root)
+            version = backlog_version(root)
+            lines.append("✓ backlog {} installed (npm install -g backlog.md)".format(version) if version else
+                         "ℹ backlog CLI: npm install -g backlog.md didn't work ({}) — install it yourself; until then "
+                         "skills read and write the task files directly".format((out.splitlines() or ["?"])[-1]))
+    else:
+        lines.append("ℹ backlog CLI not found on Claude Code's PATH — install it from github.com/MrLesk/Backlog.md "
+                     "(npm backlog.md or Homebrew); until then skills read and write the task files directly")
 
     mkdirs([os.path.join(groove, "memory", m) for m in MEMORY], "memory folders")
     lines.append("✓ memory folders")
@@ -139,6 +204,12 @@ def main():
     else:
         write(gitignore, GITIGNORE, "gitignore")
         lines.append("✓ .groove/.gitignore written: commits everything but .cache/")
+
+    identity = os.path.join(groove, "IDENTITY.md")
+    if not os.path.exists(identity):
+        code, name = quiet(["git", "config", "user.name"], root, 10)
+        write(identity, IDENTITY.format(who="- {}\n".format(name) if code == 0 and name else ""), "identity")
+        lines.append("✓ .groove/IDENTITY.md started: fill it in as you go, groove adds it to every session")
 
     settings_path = os.path.join(root, ".claude", "settings.json")
     raw = read(settings_path, "{}") or "{}"
@@ -163,6 +234,13 @@ def main():
     if a.dry_run:
         print("Dry run — would write: " + (", ".join(done) if done else "nothing"))
     print("\n".join(lines))
+    if not a.dry_run and not a.no_doctor:
+        doctor = os.path.join(PLUGIN_ROOT, "skills", "admin-doctor", "scripts", "doctor.py")
+        sys.stdout.flush()
+        print()
+        sys.stdout.flush()
+        subprocess.run([sys.executable, doctor], cwd=root, env=dict(os.environ, CLAUDE_PROJECT_DIR=root),
+                       stdin=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":

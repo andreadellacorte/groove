@@ -6,6 +6,19 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### ✨ New
+
+- **`/groove:admin-install` sets a repo up in one run, with no questions.** groove decides the defaults and you change them afterwards:
+  - **git:** `git init` when the folder isn't a repository yet.
+  - **Config:** a new `.groove/index.md` has the worklog gate on, and herdr sessions on when `herdr` is installed.
+  - **Tasks:** the prefix comes from the repo name without asking (change `task_prefix` before the first task), and the backlog CLI is installed with `npm install -g backlog.md` when it's missing and npm is there.
+  - **Identity:** a short `.groove/IDENTITY.md` to fill in as you go.
+  - **Health check:** it ends with the doctor's report.
+
+  The dry run and the prefix question are gone; a 0.x or 1.x setup is still detected and sent to `/groove:admin-update` before anything is written. `/groove:admin-config`'s defaults match: the gate on, herdr on when it's installed.
+
+  **Upgrading:** nothing to migrate. Existing repos keep their config: a missing key still means off.
+
 ### 🐞 Fixes
 
 - **`/groove:admin-doctor` notices a moved folder.** A project-scope install is tied to its folder's path, so after a move or a fresh clone the repo's settings turn groove on but Claude Code doesn't load it. Doctor now reports that, with the folder it's installed for, and the one-line reinstall.

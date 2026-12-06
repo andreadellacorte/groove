@@ -1,6 +1,7 @@
 """The skill scripts that do the deterministic parts of admin-install, admin-doctor, session-list and graph-render."""
 import json
 import os
+import shutil
 import tempfile
 import unittest
 
@@ -14,8 +15,21 @@ GRAPH = SKILLS / "graph-render" / "scripts" / "graph_render.py"
 NO_CLI = {"PATH": "/usr/bin:/bin", "CLAUDE_CONFIG_DIR": tempfile.mkdtemp(prefix="groove-claude-")}
 
 
-def run(script, repo, *args):
-    return run_hook(script, {}, repo, extra_env=NO_CLI, args=args)
+def run(script, repo, *args, env=None):
+    if script == INSTALL:
+        args += ("--no-backlog-install",)  # never reach for npm unless a test asks
+    return run_hook(script, {}, repo, extra_env=dict(NO_CLI, **(env or {})), args=args)
+
+
+def stub_bin(**scripts):
+    """A folder of stand-in commands (sh scripts), for PATH."""
+    d = tempfile.mkdtemp(prefix="groove-bin-")
+    for name, body in scripts.items():
+        path = os.path.join(d, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(path, 0o755)
+    return d
 
 
 def write_task(repo, tid, fm):
@@ -43,6 +57,51 @@ class Install(unittest.TestCase):
         self.assertEqual(settings["model"], "opus")
         self.assertEqual(settings["enabledPlugins"], {"x@y": True, "groove@groove": True})
         self.assertIn("groove", settings["extraKnownMarketplaces"])
+
+    def test_decides_rather_than_asks(self):
+        repo = make_repo(index_md=None)
+        git(repo, "config", "user.name", "Ada Lovelace")
+        no_herdr = tempfile.mkdtemp(prefix="groove-bin-")
+        for tool in ("git", "python3"):
+            os.symlink(shutil.which(tool), os.path.join(no_herdr, tool))
+        r = run(INSTALL, repo, env={"PATH": no_herdr})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        index = (repo / ".groove" / "index.md").read_text()
+        self.assertIn("gate: on", index, "the worklog gate is on by default")
+        self.assertNotIn("herdr:", index, "no herdr on PATH, no herdr sessions")
+        identity = (repo / ".groove" / "IDENTITY.md").read_text()
+        self.assertIn("- Ada Lovelace", identity)
+        self.assertIn("groove doctor", r.stdout, "it ends with the health checks")
+        self.assertIn("All checks passed.", r.stdout)
+        (repo / ".groove" / "IDENTITY.md").write_text("mine\n")
+        run(INSTALL, repo, env={"PATH": no_herdr})
+        self.assertEqual((repo / ".groove" / "IDENTITY.md").read_text(), "mine\n", "never overwritten")
+
+    def test_herdr_on_path_turns_herdr_sessions_on(self):
+        repo = make_repo(index_md=None)
+        path = stub_bin(herdr="exit 0") + ":/usr/bin:/bin"
+        self.assertEqual(run(INSTALL, repo, "--no-doctor", env={"PATH": path}).returncode, 0)
+        self.assertIn("herdr:\n  enabled: on", (repo / ".groove" / "index.md").read_text())
+
+    def test_a_folder_that_isnt_a_repo_gets_git_init(self):
+        folder = tempfile.mkdtemp(prefix="groove-nogit-")
+        r = run(INSTALL, folder, "--prefix", "GRV", "--no-doctor")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("initialised this folder as a repository", r.stdout)
+        self.assertTrue(os.path.isdir(os.path.join(folder, ".git")))
+
+    def test_installs_the_backlog_cli_with_npm(self):
+        repo = make_repo(index_md=None)
+        bindir = tempfile.mkdtemp(prefix="groove-bin-")
+        npm = os.path.join(bindir, "npm")
+        with open(npm, "w") as f:
+            f.write('#!/bin/sh\necho "$@" > "{0}/npm-args"\nprintf \'#!/bin/sh\\necho 9.9.9\\n\' > "{0}/backlog"\n'
+                    'chmod +x "{0}/backlog"\n'.format(bindir))
+        os.chmod(npm, 0o755)
+        r = run_hook(INSTALL, {}, repo, extra_env=dict(NO_CLI, PATH=bindir + ":/usr/bin:/bin"), args=("--no-doctor",))
+        self.assertIn("✓ backlog 9.9.9 installed", r.stdout)
+        with open(os.path.join(bindir, "npm-args")) as f:
+            self.assertEqual(f.read().strip(), "install -g backlog.md")
 
     def test_rerun_keeps_what_the_user_owns(self):
         repo = make_repo()
