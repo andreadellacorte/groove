@@ -20,14 +20,16 @@ The user sees every groovespace (a repo with `.groove/`, with its worktrees) wit
 1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --json`. It reads herdr's live panes, herdr's saved session, Claude Code's history and its own registry, and writes nothing else. If its notes say herdr isn't reachable, say that live agents are missing (this session may not be running inside herdr).
 2. Show one block per groovespace: name, groove version, task counts, herdr spaces and agents by state, today's log, uncommitted files.
 3. Then **Needs you**, most urgent first:
-   - `blocked` agents: where they are (space, title) and `herdr agent focus <pane>` to answer them. Never answer for the user.
-   - `done` agents: finished and waiting for a look.
+   - **asking** sessions (herdr's `blocked`): where they are (space, title) and `herdr agent focus <pane>` to answer them. Never answer for the user.
+   - **unread** sessions (herdr's `done`: a turn finished that the user hasn't looked at; focusing the pane makes it read).
+
+   Speak of a session's state in these words only, as the board does: working, asking, unread, idle. `done` is for tasks.
    - each `needs_upgrade` line: `/grooveherdr:upgrade <name>`.
    - grooveherdr itself behind (the report's `grooveherdr.behind`): `/grooveherdr:upgrade grooveherdr`, or the user can just say "update grooveherdr".
    - a groovespace with no daily log on a workday, or uncommitted groove files.
 4. **Tell the user when they're elsewhere.** When something needs their decision, or a job they asked you to watch finishes, post a notification as well as answering here: `herdr notification show "grooveherdr" --body "<what, and where: groovespace · space · agent>" --sound request`. herdr's `open_notification_target` key (default `prefix+o`) jumps there. Notify only when you're blocked on the user or work they asked about has finished, not for routine status.
 5. **The watch.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" status --json`. If `here` is true (this is the grooveherdr session), `enabled` is true and `loop` isn't `running`, start the watch the way `/grooveherdr:watch start` does: CronList first, and the loop skill with `2m /grooveherdr:watch` only if no scheduled task runs it. Say so in one line. Never start it in any other session.
-6. `tell <agent> <message>`: find the agent by name or pane ID in `agents_detail`. If it's `blocked`, show what it's asking (`herdr agent read <pane> --source recent-unwrapped --lines 40`) and ask the user instead of sending. Otherwise send it with `herdr agent prompt <pane> "<message>"`, without waiting, and say where it went.
+6. `tell <agent> <message>`: find the agent by name or pane ID in `agents_detail`. If it's asking (`blocked`), show what it's asking (`herdr agent read <pane> --source recent-unwrapped --lines 40`) and ask the user instead of sending. Otherwise send it with `herdr agent prompt <pane> "<message>"`, without waiting, and say where it went.
 
 7. `forget <groovespace>` (also "stop listing …", "that's not a real groovespace"): find its path in the report, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --forget <path>`, and say it stays off the list. It changes no files in that repo. `unforget <groovespace>` runs it with `--unforget <path>`; the report's `forgotten` lists the paths.
 

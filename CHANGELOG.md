@@ -6,6 +6,12 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.2.2] - 2026-12-06
+
+### 🔧 Changes
+
+- **`/groove:session-list` names an agent's state in the words grooveherdr uses:** working, asking (herdr's `blocked`), unread (herdr's `done`: a turn finished that nobody has looked at) and idle. `done` is kept for tasks.
+
 ## [2.2.1] - 2026-12-05
 
 ### 🐞 Fixes

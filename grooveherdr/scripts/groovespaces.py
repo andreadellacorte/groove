@@ -40,7 +40,14 @@ import subprocess
 import sys
 from datetime import date
 
-STATES = ("working", "blocked", "done", "idle", "unknown")
+STATES = ("working", "blocked", "done", "idle", "unknown")  # herdr's own states, as the JSON report keeps them
+# The words grooveherdr and groove show for a session's state (`done` is for tasks only): herdr's blocked is asking,
+# its done (a turn finished that you haven't focused since) is unread, and unknown counts as idle.
+WORDS = {"working": "working", "blocked": "asking", "done": "unread", "idle": "idle", "unknown": "idle"}
+
+
+def word(state):
+    return WORDS.get(state or "unknown", "idle")
 TEMP_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
 
 
@@ -377,7 +384,10 @@ def text(report):
         lines.append("")
         lines.append("{}  groove {}  {}".format(g["name"], g["groove_version"] or "?", g["path"]))
         lines.append("  tasks ({}): {}".format(g["task_store"], tasks))
-        busy = ", ".join("{} {}".format(n, s) for s, n in g["agents"].items() if n) or "none"
+        counts = {}
+        for st, n in g["agents"].items():
+            counts[word(st)] = counts.get(word(st), 0) + n
+        busy = ", ".join("{} {}".format(counts[w], w) for w in ("working", "asking", "unread", "idle") if counts.get(w)) or "none"
         lines.append("  herdr: {} spaces, {} panes, agents: {}".format(len(g["spaces"]), g["panes"], busy))
         extras = ["log today: {}".format("yes" if g["daily_log_today"] else "no")]
         if g["uncommitted"]:
@@ -490,14 +500,14 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
 def line(report):
     """One short status line for herdr's tab bar: what needs the user, which groovespaces are behind."""
     agents = [a for g in report["groovespaces"] for a in g["agents_detail"]] + report.get("other_agents", [])
-    blocked = sum(1 for a in agents if a.get("state") == "blocked")
-    done = sum(1 for a in agents if a.get("state") == "done")
+    asking = sum(1 for a in agents if a.get("state") == "blocked")
+    unread = sum(1 for a in agents if a.get("state") == "done")
     behind = [g["name"] for g in report["groovespaces"] if g["needs_upgrade"]]
     parts = ["groove"]
-    if blocked:
-        parts.append("{} blocked".format(blocked))
-    if done:
-        parts.append("{} done".format(done))
+    if asking:
+        parts.append("{} asking".format(asking))
+    if unread:
+        parts.append("{} unread".format(unread))
     if behind:
         parts.append("{} behind".format(behind[0] if len(behind) == 1 else len(behind)))
     if (report.get("grooveherdr") or {}).get("behind"):

@@ -4,6 +4,23 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+### ⚠️ Changes in what you see
+
+- **One set of words for a session's state, everywhere:** the board, the tab bar, the watch and `/grooveherdr:status` all use **working**, **asking**, **unread** and **idle**. They're also in groove's `/groove:session-list`. `done` is kept for tasks.
+  - **working:** taking a turn now.
+  - **asking:** herdr's `blocked` (a question or a permission), or an unread reply that ends with a question.
+  - **unread:** herdr's own `done`, a turn finished that you haven't looked at. It clears once you focus the pane in herdr.
+  - **idle:** waiting for your next message, nothing new.
+
+  The tab bar reads `groove · 2 asking · 1 unread`. The watch reports `asking` where it said `blocked`, and a finished turn as "now unread" or "now idle".
+- **The board follows herdr's rule for read.** It used to keep its own record (`board-seen.json`) and counted a session as read only when you went to it or peeked from the board. Sessions read directly in herdr stayed marked `done`. That record is gone: the old `board-seen.json` in grooveherdr's state folder is unused and can be deleted.
+
+### 🐞 Fixes
+
+- The test suite again covers `completion_seq` from `herdr agent list`, a real agent list after a restart, and the tab bar's `watch off`. Those tests had been dropped by mistake in 0.2.1.
+
 ## [0.3.2] - 2026-12-06
 
 ### 🐞 Fixes

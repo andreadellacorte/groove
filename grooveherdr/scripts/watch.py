@@ -5,7 +5,7 @@
                check, print only what changed, and save the new snapshot. A turn an agent finished counts even
                when its state reads `idle` before and after: herdr's `completion_seq` goes up on every finished
                turn, and a focused pane never shows `done`. --notify posts a herdr notification for what needs
-               the user: an agent newly blocked, a groovespace newly behind, a pull request newly ready or failing,
+               the user: an agent newly asking (blocked), a groovespace newly behind, a pull request newly ready or failing,
                the board down. `/grooveherdr:watch` runs this under `/loop 2m /grooveherdr:watch`.
   status       whether the watch loop is running (a check in the last few minutes), and whether this pane is
                the grooveherdr session's.
@@ -43,7 +43,7 @@ import runner  # noqa: E402
 COORDINATOR = "grooveherdr"
 LOOP_PROMPT = "/grooveherdr:watch start"  # the session checks CronList and starts the loop only if it's missing
 POLL = 5.0  # seconds between looks at a busy or not yet resumed grooveherdr session
-NOTIFY = ("blocked", "behind", "pr-ready", "pr-failing", "board")
+NOTIFY = ("asking", "behind", "pr-ready", "pr-failing", "board")
 
 
 # ---------------------------------------------------------------- files
@@ -178,7 +178,7 @@ def snapshot(report, cfg, own_pane=None, prs=None, board=""):
 
 def diff(old, new):
     """Events between two snapshots, most urgent first. A missing old snapshot is a baseline: no events.
-    An agent seen for the first time is a baseline too, unless it's blocked. An agent whose completion_seq went
+    An agent seen for the first time is a baseline too, unless it's asking (blocked). An agent whose completion_seq went
     down (herdr restarted) is re-baselined."""
     if old is None:
         return []
@@ -188,7 +188,7 @@ def diff(old, new):
         before = oa.get(pane)
         label = {"pane": pane, "where": a["where"], "title": a["title"], "followed": a["followed"]}
         if a["state"] == "blocked" and (before is None or before["state"] != "blocked"):
-            events.append(dict(label, kind="blocked"))
+            events.append(dict(label, kind="asking"))
         elif before is not None and a["seq"] > before["seq"]:
             events.append(dict(label, kind="finished", state=a["state"]))
     for pane, a in oa.items():
@@ -214,17 +214,17 @@ def diff(old, new):
                 events.append({"kind": "pr-closed", "repo": repo, "number": n, "title": pr["title"]})
     if new.get("board") == "down" and old.get("board") != "down":
         events.append({"kind": "board"})
-    order = ["blocked", "pr-failing", "pr-ready", "finished", "behind", "board", "pr-new", "pr-closed", "gone"]
+    order = ["asking", "pr-failing", "pr-ready", "finished", "behind", "board", "pr-new", "pr-closed", "gone"]
     return sorted(events, key=lambda e: order.index(e["kind"]))
 
 
 def describe(e):
     k = e["kind"]
-    if k in ("blocked", "finished", "gone"):
+    if k in ("asking", "finished", "gone"):
         line = "{:<9} {} · {} [{}]".format(k, e["where"], e["title"] or "agent", e["pane"])
         if e.get("followed"):
             line += " (followed)"
-        return line + (", now {}".format(e.get("state")) if k == "finished" else "")
+        return line + (", now {}".format(groovespaces.word(e.get("state"))) if k == "finished" else "")
     if k == "behind":
         return "behind    {}: {}".format(e["groovespace"], e["what"])
     if k.startswith("pr-"):
@@ -274,9 +274,9 @@ def cmd_check(a):
                           "agents": len(new["agents"])}, indent=2))
         return
     if old is None:
-        blocked = [x for x in new["agents"].values() if x["state"] == "blocked"]
+        asking = [x for x in new["agents"].values() if x["state"] == "blocked"]
         print("baseline: {} agents watched, {} groovespaces{}".format(
-            len(new["agents"]), len(new["behind"]), ", {} blocked".format(len(blocked)) if blocked else ""))
+            len(new["agents"]), len(new["behind"]), ", {} asking".format(len(asking)) if asking else ""))
     elif not events:
         print("no change")
     else:

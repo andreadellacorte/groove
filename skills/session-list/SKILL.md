@@ -35,7 +35,7 @@ One table joins tasks, herdr tabs and agent states, with problems flagged. Nothi
    ⚠ GRV-0048 is In Progress and had a session, but has no tab — /groove:session-start GRV-0048 to resume it, or park it
    ```
 
-   The last column is the task's worktree, or its repo when it runs in the repo itself. Say what the list means and which command deals with it, without running it: an `idle`/`done` agent with a report is ready for `/groove:session-park <id>`; a `blocked` one needs an answer in its pane (`herdr agent focus <pane>`).
+   The last column is the task's worktree, or its repo when it runs in the repo itself. Say what the list means and which command deals with it, without running it: an `idle` or `unread` agent with a report is ready for `/groove:session-park <id>`; an `asking` one needs an answer in its pane (`herdr agent focus <pane>`). The states are working, asking (herdr's blocked), unread (herdr's done: a turn finished that nobody has looked at) and idle; `done` is for tasks.
 5. Over `herdr.max_active`: say so and suggest which to park (oldest idle first).
 
 ## Constraints

@@ -150,6 +150,15 @@ class SessionList(unittest.TestCase):
         self.assertNotIn("scratch", out)
         self.assertIn("over herdr.max_active (1)", out)
 
+    def test_agent_states_in_the_agreed_words(self):
+        """herdr's blocked is asking and its done is unread: `done` is for tasks."""
+        out = self.listing({"tabs": [{"tab_id": "w1:t1", "workspace_id": "w1", "label": "GRV-0042"},
+                                     {"tab_id": "w1:t2", "workspace_id": "w1", "label": "GRV-0051"}]},
+                           {"workspaces": [{"workspace_id": "w1", "label": "Area one"}]},
+                           [{"tab_id": "w1:t1", "agent_status": "blocked"}, {"tab_id": "w1:t2", "agent_status": "done"}]).stdout
+        self.assertRegex(out, r"GRV-0042\s+ship\s+asking")
+        self.assertRegex(out, r"GRV-0051\s+scout\s+unread")
+
     def test_says_resume_only_when_a_session_was_recorded(self):
         """session-start resumes the Claude session recorded in the task's `session`; without one it starts anew."""
         write_task(self.repo, "GRV-0070", "title: 'Resumable'\nstatus: In Progress\nkind: ship\nsession: 3f9c2a1e\n")
