@@ -161,6 +161,7 @@ memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not conf
 | identity file | yes (a stub) | delete `.groove/IDENTITY.md` |
 | committing memory or tasks | yes | uncomment `memory/` or `tasks/` in `.groove/.gitignore` |
 | grooveherdr | offered when herdr is installed | `setup.py remove` in its herdr plugin folder, then `claude plugin uninstall grooveherdr@groove` |
+| grooveherdr upgrading groovespaces and itself on its own | yes (it stops and notifies you on a migration, a dirty tree or busy agents, and never restarts herdr) | tell the grooveherdr "stop upgrading on your own" (`watch.py config --auto-upgrade off`) |
 | the task prefix | from the repo name | `task_prefix` in `backlog.config.yml`, before the first task |
 
 **AGENTS.md**: `/groove:memory-graduate` writes lessons there. claude code reads `AGENTS.md` by itself only when the repo has no `CLAUDE.md`; if yours has one, add a line `@AGENTS.md` to it. `/groove:admin-doctor` checks this.

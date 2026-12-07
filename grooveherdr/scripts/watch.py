@@ -20,11 +20,11 @@
                for older callers.
   Each check first refreshes Claude Code's copy of the groove marketplace when it's over an hour old, so new
   releases of groove and grooveherdr show up as `behind` without anyone refreshing by hand. With auto-upgrade on
-  (config --auto-upgrade on), whatever is behind is also printed as `upgrade due`, at most once an hour each,
+  (the default; config --auto-upgrade off turns it off), whatever is behind is also printed as `upgrade due`, at most once an hour each,
   for the grooveherdr to run `/grooveherdr:upgrade <target> --auto`.
   config       --follow DIR / --unfollow DIR: agents outside any groovespace to watch too, by folder (agents in
                groovespaces are always watched). --repo OWNER/NAME / --no-repo OWNER/NAME: repositories whose
-               pull requests to watch (needs `gh`). --on / --off: the watch as a whole. --auto-upgrade on|off:
+               pull requests to watch (needs `gh`). --on / --off: the watch as a whole. --auto-upgrade on|off (on by default):
                let the grooveherdr upgrade groovespaces and itself on its own (off unless turned on).
 
 What it watches: every agent in a groovespace, and agents whose folder is under a followed one; never the
@@ -87,7 +87,7 @@ def save(path, data):
 def settings():
     s = load(settings_path(), {})
     return {"follow": s.get("follow", []), "repos": s.get("repos", []), "enabled": s.get("enabled", True),
-            "auto_upgrade": s.get("auto_upgrade", False)}
+            "auto_upgrade": s.get("auto_upgrade", True)}  # on unless turned off (0.6.0)
 
 
 def beat(now):

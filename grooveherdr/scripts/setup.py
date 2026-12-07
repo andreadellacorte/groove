@@ -192,7 +192,8 @@ def set_home(home):
                     "the grooveherdr space")
     cfg["home"] = os.path.realpath(os.path.expanduser(home))
     space.save_config(cfg)
-    return "home: {}".format(cfg["home"])
+    note = space.ensure_home_settings(cfg["home"])
+    return "home: {}".format(cfg["home"]) + ("; " + note if note else "")
 
 
 def reload_herdr():
