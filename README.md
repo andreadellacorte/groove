@@ -68,7 +68,7 @@ its one migration removes the copied skills, links and hook scripts (and their e
 | `/groove:task-list [today\|week\|date]` | the board: in progress, ready next, blocked; with a period, also what got done |
 | `/groove:task-create` | create a task |
 
-change a task with `backlog task edit` (or its file): `skills/task-create/format.md` has the cheat sheet, and claude knows it. groove's one rule: a task is Done only with a final summary, once you confirm.
+change a task with `scripts/task.py` (`update`, `done`, `scrap`, `archive`), which claude knows. it's the only place, with `scripts/task-adapter.md`, that knows the task tool, so skills and rules never name it. groove's one rule: a task is Done only with a final summary, once you confirm.
 
 **memory**
 

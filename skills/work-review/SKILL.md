@@ -20,7 +20,7 @@ The artifact is reviewed for correctness, quality, and fit to plan. Lessons are 
 - Accept or rework decision is stated with rationale
 - Lessons are noted for `/groove:work-compound`
 - Review notes appended to stage task body
-- Stage task created in Backlog.md: `YYYY-MM-DD, Review`
+- Stage task created: `YYYY-MM-DD, Review`
 
 ## Steps
 

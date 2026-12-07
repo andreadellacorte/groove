@@ -75,7 +75,7 @@ groove adds its context at the start of every session, and again after `/clear` 
 
 | Key | Value |
 |---|---|
-| Tasks | Backlog.md, in `.groove/tasks/` |
+| Tasks | `.groove/tasks/`, changed with `scripts/task.py` |
 | Memory path | `.groove/memory/` |
 | Specs path | `.groove/memory/specs/` |
 

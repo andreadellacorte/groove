@@ -6,6 +6,14 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### 🔧 Changes
+
+- **Skills change tasks through one command, `scripts/task.py`** (#44). `list`, `show`, `create`, `update`, `done`, `scrap`, `archive`, and `container promises|mistakes` (the Groove Memory epic, made once). It uses the `backlog` CLI when it's on PATH and edits the task files when it isn't, so that choice is the proxy's, not every skill's. groove's own fields (`kind`, `repo`, `worktree`, `link`, `session`) are set with `--set`.
+  - **The task tool's name stays in its corner:** the proxy, its adapter note (`scripts/task-adapter.md`, formerly `skills/task-create/format.md`) and the admin skills that install and check it. The session rules now say to change a task with `task.py`. A test keeps it that way.
+  - **`/groove:task-list`'s `list-tasks-by-priority.sh` is gone:** `task.py list --open --json` lists open tasks highest priority first, with `is_ready`, and no longer needs the CLI.
+
+  **Upgrading:** nothing to migrate; task files are unchanged. Sessions that started before the update keep the old rules until their next start, resume or `/clear`.
+
 ## [2.3.1] - 2026-12-06
 
 ### 🐞 Fixes

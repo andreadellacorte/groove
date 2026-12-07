@@ -23,7 +23,7 @@ A retrospective for the period, in the conversation: the dashboard from `stats.p
 
 1. **Numbers.** Run `python3 "${CLAUDE_SKILL_DIR}/scripts/stats.py" <period>` and show its output as it is. It covers the compound funnel, adherence (daily logs over the last 5 business days, streak, roll-ups, ratings with a sparkline) and velocity (tasks, commits). Exit 1 means there's no `.groove/`: say so and stop. With `--stats`, stop here.
 
-2. **Mistakes.** In the task files (`.groove/tasks/tasks/*.md` and `.groove/tasks/archive/tasks/*.md`, format in `${CLAUDE_PLUGIN_ROOT}/skills/task-create/format.md`), the incidents are the tasks whose `parent_task_id` is the epic titled `Mistakes`. Resolved = `Done` with `updated_date` in the period; the Final Summary says what was fixed. Group them by root cause and name the patterns that recur. None: "No incidents recorded yet".
+2. **Mistakes.** In the task files (`.groove/tasks/tasks/*.md` and `.groove/tasks/archive/tasks/*.md`, format in `${CLAUDE_PLUGIN_ROOT}/scripts/task-adapter.md`), the incidents are the tasks whose `parent_task_id` is the epic titled `Mistakes`. Resolved = `Done` with `updated_date` in the period; the Final Summary says what was fixed. Group them by root cause and name the patterns that recur. None: "No incidents recorded yet".
 
 3. **Learnings.** From `.groove/memory/learned/*.md` (not `signals.md`), the `## YYYY-MM-DD` entries in the period, grouped by topic (the file name), with the most recent bullet of each.
 

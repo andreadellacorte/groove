@@ -2,7 +2,7 @@
 name: daily-end
 description: "End the workday: write the daily log (and the weekly or monthly roll-up when due), review tasks, run the end hook. Use when wrapping up the day, or to write or update today's log."
 license: MIT
-allowed-tools: Bash(git:*) Bash(find:*) Bash(rm:*) Bash(backlog:*) Read Write Edit Glob Grep AskUserQuestion
+allowed-tools: Bash(git:*) Bash(find:*) Bash(rm:*) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py" *) Read Write Edit Glob Grep AskUserQuestion
 metadata:
   author: andreadellacorte
 ---

@@ -23,7 +23,7 @@ groove-version: <installed plugin version>
 
 | Path | Purpose |
 |---|---|
-| `.groove/tasks/` | Backlog.md task files, configured by `backlog.config.yml` at the git root |
+| `.groove/tasks/` | task files (`/groove:task-list`; the tool is configured by `backlog.config.yml` at the git root) |
 | `.groove/memory/` | Base path for memory log files |
 | `.groove/memory/specs/` | Where specs are saved and read |
 | `.groove/.gitignore` | Written once by `/groove:admin-install`, then yours: groove never rewrites it |

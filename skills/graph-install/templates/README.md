@@ -11,7 +11,7 @@ products/    products, services, systems
 resources/   docs, repos, dashboards, tickets: external things you reference
 ```
 
-Tasks stay in Backlog.md (`.groove/tasks/`). A node points at them with `tasks: [ID, ...]`.
+Tasks stay in groove's task store (`.groove/tasks/`). A node points at them with `tasks: [ID, ...]`.
 
 ## Node format
 

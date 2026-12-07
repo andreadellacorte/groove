@@ -1,6 +1,6 @@
 # Brief template
 
-A brief is what a worker needs to do a task without asking. The task itself is the brief: its description holds the first sections below, and its Acceptance Criteria are Backlog.md's. `/groove:session-start` renders the task into `.groove/handoffs/<task-id>.brief.md` with this layout, so a worker in another repo needs neither groove nor Backlog.md.
+A brief is what a worker needs to do a task without asking. The task itself is the brief: its description holds the first sections below, and its acceptance criteria are the task's own. `/groove:session-start` renders the task into `.groove/handoffs/<task-id>.brief.md` with this layout, so a worker in another repo needs neither groove nor its task tool.
 
 ```markdown
 # Brief: <task-id> — <title>

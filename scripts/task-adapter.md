@@ -1,6 +1,6 @@
-# groove task file format (Backlog.md)
+# groove's task adapter: Backlog.md
 
-groove depends on this format, not on the `backlog` CLI. When the CLI is missing, read and write these files directly.
+Skills, rules and docs change tasks only through `scripts/task.py` (`list`, `show`, `create`, `update`, `done`, `scrap`, `archive`, `container`; `--help` has the flags). This note is for the proxy and for reading a task file by hand: it's the one place, with `task.py`, that knows the tool. groove depends on this file format, not on the `backlog` CLI: `task.py` uses the CLI when it's on PATH and edits these files when it isn't.
 
 - Config: `backlog.config.yml` at the git root (`backlog_directory: ".groove/tasks"`, `task_prefix`, statuses, priorities, types).
 - Open tasks: `.groove/tasks/tasks/<id lowercase> - <Title-slug>.md`. Archived: `.groove/tasks/archive/tasks/`.

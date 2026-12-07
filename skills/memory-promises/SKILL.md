@@ -2,7 +2,7 @@
 name: memory-promises
 description: "Capture and resolve deferred items from a session ('we'll come back to that'). Use $ARGUMENTS as the promise text, or --list / --resolve N."
 license: MIT
-allowed-tools: Read Write Edit Glob Bash(backlog:*) AskUserQuestion
+allowed-tools: Read Write Edit Glob Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py" *) AskUserQuestion
 metadata:
   author: andreadellacorte
 ---
@@ -25,31 +25,28 @@ Deferred items from a session are captured before they are forgotten, or existin
 
 ## Task store
 
-Promises are tasks in Backlog.md. If `backlog.config.yml` is missing at the git root, run `/groove:admin-install` first.
+Promises are groove tasks. If `backlog.config.yml` is missing at the git root, run `/groove:admin-install` first.
 
 Promises are stored as tasks under a shared "Groove Memory" milestone → "Promises" epic hierarchy. This keeps them organised and out of the main work task list.
 
 ### Ensure parent hierarchy
 
-Before any operation, resolve or create the parent epic (titles must match exactly; never create duplicates):
+Before any operation, get the parent epic: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py" container promises` prints the Promises epic's ID, creating the "Groove Memory" milestone and the epic under it if they're missing (never duplicates).
 
-1. **Groove Memory** milestone: `backlog task list --type milestone --search "Groove Memory" --json` — use the task titled exactly "Groove Memory"; otherwise `backlog task create "Groove Memory" --type milestone -s "To Do" --plain` and capture the new ID
-2. **Promises** epic under it: `backlog task list --type epic --parent <milestone-id> --json` — use the one titled "Promises"; otherwise `backlog task create "Promises" --type epic -p <milestone-id> -s "To Do" --plain` and capture the new ID
-
-Use the Promises epic ID as `<parent-id>` for all promise tasks.
+Use that ID as `<parent-id>` for all promise tasks.
 
 ### `--list`
 
 1. Resolve `<parent-id>` (see above)
-2. `backlog task list --parent <parent-id> -s "To Do" --json`
+2. `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py" list --parent <parent-id> --status "To Do" --json`
 3. Display as numbered list: `1. [<id>] <title>` — position number for `--resolve N`, task ID in brackets
 4. If empty: print "No open promises."
 
 ### `--resolve <N>`
 
-1. Resolve `<parent-id>`; run `backlog task list --parent <parent-id> -s "To Do" --json`
+1. Resolve `<parent-id>`; run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py" list --parent <parent-id> --status "To Do" --json`
 2. Find the Nth item; if not found: print "No open promise #N" and exit
-3. `backlog task edit <id> -s Done --final-summary "Resolved YYYY-MM-DD" --plain`
+3. `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py" done <id> --summary "Resolved YYYY-MM-DD"`
 4. Confirm: "Promise #N resolved."
 
 ### Default — add a promise
@@ -57,7 +54,7 @@ Use the Promises epic ID as `<parent-id>` for all promise tasks.
 1. Resolve `<parent-id>` (see above)
 2. Get promise text from $ARGUMENTS if provided; otherwise ask: "What's being deferred?"
 3. Optionally ask: "Any context? (enter to skip)"
-4. `backlog task create "<text>" --type task -p <parent-id> -s "To Do" --priority deferred --plain`, adding `-d "<context>"` if context was given
+4. `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py" create "<text>" --type task --parent <parent-id> --status "To Do" --priority deferred`, adding `--desc "<context>"` if context was given
 6. Confirm: "Promise captured: [<id>] <text>"
 
 ## Constraints
@@ -65,6 +62,5 @@ Use the Promises epic ID as `<parent-id>` for all promise tasks.
 - Never auto-capture promises without user confirmation — always explicit
 - Milestone/epic parent hierarchy is idempotent — always check before creating; never create duplicates
 - `To Do` is open, `Done` is resolved; `--priority deferred` signals not active work
-- Without the `backlog` CLI, read and write the task files (`${CLAUDE_PLUGIN_ROOT}/skills/task-create/format.md`)
 - Do not resolve all promises automatically; resolve one at a time unless user asks for `--resolve-all`
 - `--resolve-all` requires confirmation: "Resolve all N open promises?" before proceeding
