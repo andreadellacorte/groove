@@ -4,6 +4,19 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
+### ✨ New
+
+- **One day across every groovespace:** `/grooveherdr:daily start` writes one morning brief and `/grooveherdr:daily end` one close, in the grooveherdr's home log, instead of a daily-start and daily-end in each repo (those still work).
+  - **The brief:** for each groovespace, what it logged last, what's in progress, the next few ready tasks, what's blocked, who's asking and what's behind; then the few things most worth doing today, across all of them.
+  - **The close:** each groovespace's commits and Done tasks with their summaries, what's still open, and what to start with tomorrow. A groovespace with commits or Done tasks but no Work log entry gets one in its own log, committed alone.
+  - **On its own:** the watch wakes the grooveherdr for the brief after 08:00 and for the close after 18:00, once a day each, and it notifies you when the page is ready. `watch.py config --day-start HH:MM --day-end HH:MM`, or `--daily off`.
+
+### 🐞 Fixes
+
+- **A release shows as behind within minutes, not up to an hour.** Each check compares GitHub's newest release tag (one `git ls-remote`) with Claude Code's copy of the marketplace, and refreshes the copy at once when it's older. Before, the copy was refreshed only once an hour, so 2.4.0 went unnoticed for its first hour.
+
 ## [0.6.0] - 2026-12-07
 
 ### ⚠️ Changes in what you see

@@ -324,10 +324,20 @@ def marketplace_age(plugins_dir, name=MARKETPLACE, now=None):
     return (now or time.time()) - when
 
 
-def refresh_marketplace(plugins_dir=None, name=MARKETPLACE, every=REFRESH_EVERY, now=None):
-    """Bring Claude Code's copy of the marketplace up to date when it's older than `every` seconds: the versions
-    `behind` compares with come from it, and Claude Code refreshes it only now and then. Returns fresh, refreshed,
-    no marketplace, or failed: <why>. Never raises."""
+def latest_release(repo):
+    """The newest vX.Y.Z tag of a GitHub repository, from one `git ls-remote` (no auth, a few hundred bytes), or ""."""
+    if os.environ.get("GROOVEHERDR_NO_REMOTE") == "1" or not repo:
+        return ""
+    code, out = run(["git", "ls-remote", "--tags", "--refs", "https://github.com/{}.git".format(repo), "v*"], timeout=10)
+    tags = re.findall(r"refs/tags/v(\d+(?:\.\d+)*)\s*$", out, re.M) if code == 0 else []
+    return max(tags, key=version_tuple) if tags else ""
+
+
+def refresh_marketplace(plugins_dir=None, name=MARKETPLACE, every=REFRESH_EVERY, now=None, latest=None):
+    """Bring Claude Code's copy of the marketplace up to date when it's older than `every` seconds, or at once when
+    the repository has a release newer than the copy (`latest`, default: one `git ls-remote` for its tags): the
+    versions `behind` compares with come from it, and Claude Code refreshes it only now and then. Returns fresh,
+    refreshed, no marketplace, or failed: <why>. Never raises."""
     plugins_dir = plugins_dir or os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"),
                                               "plugins")
     data = load_json(read(os.path.join(plugins_dir, "known_marketplaces.json"))) or {}
@@ -335,7 +345,15 @@ def refresh_marketplace(plugins_dir=None, name=MARKETPLACE, every=REFRESH_EVERY,
         return "no marketplace"
     age = marketplace_age(plugins_dir, name, now)
     if age is not None and age < every:
-        return "fresh"
+        entry = data.get(name) or {}
+        copy = entry.get("installLocation") or os.path.join(plugins_dir, "marketplaces", name)
+        have = (load_json(read(os.path.join(copy, ".claude-plugin", "plugin.json"))) or {}).get("version", "")
+        try:
+            newest = latest() if latest else latest_release((entry.get("source") or {}).get("repo", ""))
+        except Exception:
+            newest = ""
+        if not (newest and have and version_tuple(newest) > version_tuple(have)):
+            return "fresh"
     code, out = run(["claude", "plugin", "marketplace", "update", name], timeout=120)
     return "refreshed" if code == 0 else "failed: " + (out.strip().splitlines() or ["claude didn't answer"])[-1][:160]
 

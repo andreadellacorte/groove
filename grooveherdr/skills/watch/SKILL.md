@@ -1,6 +1,6 @@
 ---
 name: watch
-description: "grooveherdr's watch. The board runs it every two minutes with no Claude turn (`watch.py tick`), and wakes this session with `/grooveherdr:watch act <what happened>` only for what it acts on: a task's worker that finished or went away, an upgrade due, an agent in the grooveherdr's home, a pull request newly failing. `act` handles those on its own. Empty: one check by hand. `start` makes sure the watch runs (the board) and removes an old `/loop`; `config` sets what it follows."
+description: "grooveherdr's watch. The board runs it every two minutes with no Claude turn (`watch.py tick`), and wakes this session with `/grooveherdr:watch act <what happened>` only for what it acts on: a task's worker that finished or went away, an upgrade due, an agent in the grooveherdr's home, a pull request newly failing, the day's brief or close due. `act` handles those on its own. Empty: one check by hand. `start` makes sure the watch runs (the board) and removes an old `/loop`; `config` sets what it follows."
 license: MIT
 allowed-tools: Bash(python3:*) Bash(herdr:*) Bash(gh:*) Read Glob Grep
 metadata:
@@ -23,6 +23,7 @@ The watch costs no Claude turns while nothing needs acting on: the board checks 
      - **No report:** read its last lines (`herdr agent read <task-id> --source recent-unwrapped --lines 40`). Still working through the task: say nothing. Asking something only the user can answer: notify them. Stopped without reporting: remind it once to write the report where its brief says.
    - `worker-gone <TASK-ID>: …`: its tab closed. If the task is still In Progress with no report, notify the user: it needs `/groove:session-start <TASK-ID>` to resume, or parking.
    - `upgrade-due <target>`: run `/grooveherdr:upgrade <target> --auto`, and report its outcome in one line.
+   - `daily-start-due` / `daily-end-due`: run `/grooveherdr:daily start` / `/grooveherdr:daily end`. It writes the brief or the close across groovespaces and notifies the user.
    - `in-home …`: another session works in your home. Notify the user and offer to move it to its own repo. Never close it.
    - `pr-failing …`: read the failing checks (`gh pr checks <number> -R <repo>`), and notify the user with the failing check and the likely cause in one line. Merging and fixing are the user's call, unless they asked you to fix it.
 1. **`start`** (from the user, from `/grooveherdr:status`, or after a herdr restart): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" ensure-loop`, which makes sure the board (and so the watch) runs. Then list your scheduled tasks with CronList, and delete with CronDelete any that runs `/grooveherdr:watch`: a `/loop` from before 0.5.2 would take a turn every two minutes, and each turn makes herdr notify. Say so in one line, then stop.
