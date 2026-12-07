@@ -11,6 +11,7 @@ INSTALL = SKILLS / "admin-install" / "scripts" / "install.py"
 DOCTOR = SKILLS / "admin-doctor" / "scripts" / "doctor.py"
 SESSIONS = SKILLS / "session-list" / "scripts" / "session_list.py"
 GRAPH = SKILLS / "graph-render" / "scripts" / "graph_render.py"
+TASK = ROOT / "scripts" / "task.py"
 # keep a developer's backlog, herdr and Claude Code plugin installs out of the results
 NO_CLI = {"PATH": "/usr/bin:/bin", "CLAUDE_CONFIG_DIR": tempfile.mkdtemp(prefix="groove-claude-")}
 
@@ -160,6 +161,16 @@ class Install(unittest.TestCase):
         self.assertNotIn("git:", run(INSTALL, repo, "--no-doctor", env=GIT_ENV).stdout, "a re-run writes nothing")
         self.assertEqual(git(repo, "rev-parse", "HEAD"), head)
 
+    def test_no_git_identity_is_said_plainly(self):
+        repo = make_repo(index_md=None)
+        home = tempfile.mkdtemp(prefix="groove-home-")
+        # useConfigOnly: git on macOS would otherwise make one up from the host name
+        r = run(INSTALL, repo, "--no-doctor", env={"HOME": home, "GIT_CONFIG_GLOBAL": os.devnull,
+                                                    "GIT_CONFIG_NOSYSTEM": "1", "EMAIL": "", "GIT_CONFIG_COUNT": "1",
+                                                    "GIT_CONFIG_KEY_0": "user.useConfigOnly",
+                                                    "GIT_CONFIG_VALUE_0": "true"})
+        self.assertIn("no git identity here", r.stdout)
+
     def test_settings_with_other_changes_are_left_to_the_user(self):
         repo = make_repo(index_md=None)
         (repo / ".claude").mkdir()
@@ -251,6 +262,71 @@ class Doctor(unittest.TestCase):
         r = run(DOCTOR, make_repo(index_md=None))
         self.assertEqual(r.returncode, 1)
         self.assertIn("no .groove/index.md", r.stdout)
+
+
+class TaskPy(unittest.TestCase):
+    """scripts/task.py (#44), on its file fallback, so CI needs no backlog binary."""
+
+    def setUp(self):
+        self.repo = make_repo(index_md=None)
+        run(INSTALL, self.repo, "--prefix", "TP", "--no-doctor")
+
+    def task(self, *args, ok=True):
+        r = run_hook(TASK, {}, self.repo, extra_env=dict(NO_CLI, GROOVE_TASK_NO_CLI="1"), args=args)
+        if ok:
+            self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def rows(self, *args):
+        return {r["id"]: r for r in json.loads(self.task("list", "--json", *args).stdout)}
+
+    def test_create_update_finish(self):
+        a = self.task("create", "Add a hello doc", "--type", "task", "--desc", "Goal: hello",
+                      "--ac", "docs/hello.md exists", "--ac", "linked from README", "--set", "kind=ship").stdout.strip()
+        self.assertEqual(a, "TP-0001")
+        b = self.task("create", "Later", "--status", "To Do", "--priority", "high").stdout.strip()
+        self.task("update", b, "--dep", a)
+        self.task("update", a, "--note", "started", "--check-ac", "1", "--add-label", "docs", "--set", "worktree=true")
+        rows = self.rows("--open")
+        self.assertEqual(list(rows), ["TP-0002", "TP-0001"], "highest priority first")
+        self.assertFalse(rows[b]["is_ready"], "waits on an open task")
+        self.assertEqual((rows[a]["kind"], rows[a]["worktree"], rows[a]["labels"]), ("ship", "true", ["docs"]))
+        self.assertEqual([c["checked"] for c in rows[a]["acceptance"]], [True, False])
+        shown = json.loads(self.task("show", a, "--json").stdout)
+        self.assertIn("started", shown["notes"])
+        self.assertEqual(shown["description"], "Goal: hello")
+        self.assertNotEqual(self.task("update", a, "--status", "Done", ok=False).returncode, 0,
+                            "Done only through `done`, with a Final Summary")
+        self.task("done", a, "--summary", "Added docs/hello.md")
+        self.assertTrue(self.rows()[b]["is_ready"], "its dependency is Done")
+        self.task("scrap", b, "--reason", "not needed")
+        done = self.rows("--done-since", "2000-01-01")
+        self.assertEqual(done[a]["final_summary"], "Added docs/hello.md")
+        self.assertEqual((done[b]["labels"], done[b]["final_summary"]), (["scrapped"], "Scrapped: not needed"))
+        self.task("archive", a)
+        self.assertNotIn(a, self.rows())
+        self.assertIn(a, self.rows("--archived"))
+        self.assertEqual(self.task("create", "Next").stdout.strip(), "TP-0003", "archived IDs aren't reused")
+        desc = self.repo / "desc.md"
+        desc.write_text("## Context\nfrom a file\n\n## Goal\nheadings survive\n")
+        c = self.task("create", "From a file", "--desc-file", str(desc)).stdout.strip()
+        self.assertEqual(json.loads(self.task("show", c, "--json").stdout)["description"],
+                         "## Context\nfrom a file\n\n## Goal\nheadings survive")
+
+    def test_memory_containers_are_found_or_made_once(self):
+        first = self.task("container", "promises").stdout.strip()
+        self.assertEqual(self.task("container", "promises").stdout.strip(), first)
+        mistakes = self.task("container", "mistakes").stdout.strip()
+        rows = self.rows()
+        milestones = [r for r in rows.values() if r["title"] == "Groove Memory"]
+        self.assertEqual(len(milestones), 1)
+        self.assertEqual({rows[first]["parent"], rows[mistakes]["parent"]}, {milestones[0]["id"]})
+
+    def test_refusals(self):
+        self.assertNotEqual(self.task("show", "TP-9999", ok=False).returncode, 0)
+        self.assertNotEqual(self.task("create", "x", "--status", "Done", ok=False).returncode, 0)
+        self.assertNotEqual(self.task("create", "x", "--set", "title=y", ok=False).returncode, 0,
+                            "--set is only for groove's fields")
 
 
 class SessionList(unittest.TestCase):

@@ -6,6 +6,19 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### 🐞 Fixes
+
+- **The herdr end-to-end check's `--plugin-dir` shim works with Omarchy's account dispatcher.** Omarchy now puts a `claude` dispatcher on PATH that runs the first other `claude` it finds, which was the shim, which called the dispatcher again, without end, so the lead never started. The shim now runs the real binary and sets the selected account's config folder itself.
+- **Windows, first steps** (#66, from a user's notes; Windows still isn't supported): groove's scripts print UTF-8 even where the console's code page can't show ✓ (install crashed with `UnicodeEncodeError`), and admin-install says plainly when there's no git identity to commit with, and how to set one. The README's requirements say the hooks need a real `python3`.
+
+### 🔧 Changes
+
+- **Skills change tasks through one command, `scripts/task.py`** (#44). `list`, `show`, `create`, `update`, `done`, `scrap`, `archive`, and `container promises|mistakes` (the Groove Memory epic, made once). It uses the `backlog` CLI when it's on PATH and edits the task files when it isn't, so that choice is the proxy's, not every skill's. groove's own fields (`kind`, `repo`, `worktree`, `link`, `session`) are set with `--set`.
+  - **The task tool's name stays in its corner:** the proxy, its adapter note (`scripts/task-adapter.md`, formerly `skills/task-create/format.md`) and the admin skills that install and check it. The session rules now say to change a task with `task.py`. A test keeps it that way.
+  - **`/groove:task-list`'s `list-tasks-by-priority.sh` is gone:** `task.py list --open --json` lists open tasks highest priority first, with `is_ready`, and no longer needs the CLI.
+
+  **Upgrading:** nothing to migrate; task files are unchanged. Sessions that started before the update keep the old rules until their next start, resume or `/clear`.
+
 ## [2.3.1] - 2026-12-06
 
 ### 🐞 Fixes

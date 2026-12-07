@@ -19,7 +19,7 @@ The codebase is researched for relevant patterns and constraints. A concrete imp
 - Steps are ordered and specific enough to execute without ambiguity
 - File paths and function names are named where known
 - Edge cases are identified and handling is specified
-- Stage task created in Backlog.md: `YYYY-MM-DD, Plan`
+- Stage task created: `YYYY-MM-DD, Plan`
 
 ## Constraints
 

@@ -1,32 +1,34 @@
 ---
 name: watch
-description: "One check of grooveherdr's watch: what changed since the last check across every groovespace and the agents it follows (turns finished even while herdr shows idle, sessions newly asking, groovespaces newly behind, pull requests newly ready or failing, the board down), told to the user only when it matters. Meant to run under `/loop 2m /grooveherdr:watch` in the grooveherdr session. `start` makes sure that loop runs (when asked to keep watch, and after a herdr restart); `config` sets what it follows."
+description: "grooveherdr's watch. The board runs it every two minutes with no Claude turn (`watch.py tick`), and wakes this session with `/grooveherdr:watch act <what happened>` only for what it acts on: a task's worker that finished or went away, an upgrade due, an agent in the grooveherdr's home, a pull request newly failing. `act` handles those on its own. Empty: one check by hand. `start` makes sure the watch runs (the board) and removes an old `/loop`; `config` sets what it follows."
 license: MIT
-allowed-tools: Bash(python3:*) Bash(herdr:*)
+allowed-tools: Bash(python3:*) Bash(herdr:*) Bash(gh:*) Read Glob Grep
 metadata:
   author: andreadellacorte
 ---
 
 # watch
 
-Use $ARGUMENTS: empty for one check; `start` to make sure the loop runs; `config <flags>` to change what it follows; `status` for the loop's state.
+Use $ARGUMENTS: `act <lines>` (sent by the board's tick); empty for one check by hand; `start` to make sure the watch runs; `config <flags>` to change what it follows; `status` for its state.
 
 ## Outcome
 
-The user hears about what changed since the last check, once, and only what needs them or what they asked to follow. A check with nothing new costs one command and one line.
+The watch costs no Claude turns while nothing needs acting on: the board checks and notifies the user. This session takes a turn only when woken for something to act on, and then acts on its own, as far as it safely can, before it tells the user anything.
 
 ## Steps
 
-0. **`start`** (from the user, from `/grooveherdr:status`, or sent by grooveherdr after a herdr restart): list your scheduled tasks with CronList.
-   - **One runs `/grooveherdr:watch`:** the watch is on; say so in one line. More than one: delete the extras with CronDelete.
-   - **None does:** start it with the loop skill and `2m /grooveherdr:watch` (the same as typing `/loop 2m /grooveherdr:watch`), and say so in one line.
-
-   Then stop. The loop's first run does the first check.
-
-   **Empty `$ARGUMENTS`, typed by hand:** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" status --json` first. If `here` is true, `enabled` is true and `loop` isn't `running`, do the CronList check above (start the loop only if no scheduled task runs `/grooveherdr:watch`), say so in one line, then carry on with the check. Nobody has to type `/loop`.
-1. **Check.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" check --notify`. It compares herdr's agents, the groovespaces and any followed pull requests with the last check, saves the new snapshot, and posts a herdr notification for an agent newly blocked, a groovespace newly behind, a pull request newly ready or failing, or the board down. It never reports this session's own turns.
-2. **Nothing new** (`no change`, or a `baseline` on the first run): reply with that one line and stop. No other commands.
-3. **For each change, one line**, most urgent first:
+0. **`act <lines>`** (sent by the board's tick; lines separated by ` | `). Act on each line yourself, then reply with one line per line acted on. Notify the user (`herdr notification show "grooveherdr" --body "<what> · <where>" --sound request`) only when something needs their decision.
+   - `worker-finished <TASK-ID>: …`: the task's worker finished a turn. Find the task in its groovespace (`groovespaces.py --json` gives the paths) and its report, `.groove/handoffs/<TASK-ID>.md` there.
+     - **A report:** check it against the task's acceptance criteria. All met: notify the user once that the task is ready to park (`/groove:session-park <TASK-ID>` in that groovespace; Done is theirs to confirm). Some not met: send the worker one follow-up (`herdr agent prompt <task-id> "<what's missing, by criterion>"`), and say so. If you already sent a follow-up for this task today, notify the user instead.
+     - **No report:** read its last lines (`herdr agent read <task-id> --source recent-unwrapped --lines 40`). Still working through the task: say nothing. Asking something only the user can answer: notify them. Stopped without reporting: remind it once to write the report where its brief says.
+   - `worker-gone <TASK-ID>: …`: its tab closed. If the task is still In Progress with no report, notify the user: it needs `/groove:session-start <TASK-ID>` to resume, or parking.
+   - `upgrade-due <target>`: run `/grooveherdr:upgrade <target> --auto`, and report its outcome in one line.
+   - `in-home …`: another session works in your home. Notify the user and offer to move it to its own repo. Never close it.
+   - `pr-failing …`: read the failing checks (`gh pr checks <number> -R <repo>`), and notify the user with the failing check and the likely cause in one line. Merging and fixing are the user's call, unless they asked you to fix it.
+1. **`start`** (from the user, from `/grooveherdr:status`, or after a herdr restart): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" ensure-loop`, which makes sure the board (and so the watch) runs. Then list your scheduled tasks with CronList, and delete with CronDelete any that runs `/grooveherdr:watch`: a `/loop` from before 0.5.2 would take a turn every two minutes, and each turn makes herdr notify. Say so in one line, then stop.
+2. **Check** (empty `$ARGUMENTS`, by hand). Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" check --notify`. It compares herdr's agents, the groovespaces and any followed pull requests with the last check, saves the new snapshot, and posts a herdr notification for an agent newly blocked, a groovespace newly behind, a pull request newly ready or failing, or the board down. It never reports this session's own turns.
+3. **Nothing new** (`no change`, or a `baseline` on the first run): reply with that one line and stop. No other commands.
+4. **For each change, one line**, most urgent first:
    - `asking`: a session is blocked on a question or a permission. Say where it is, and `herdr agent focus <pane>` to answer it. Never answer for the user. The script has notified them.
    - Use the same words as the board for a session's state: working, asking, unread (finished a turn the user hasn't looked at), idle. `done` is for tasks only.
    - `finished` by a followed agent: read its last lines (`herdr agent read <pane> --source recent-unwrapped --lines 40`). If it ends with a report, a question, or something the user asked to hear about, say what in one or two lines and notify them: `herdr notification show "grooveherdr" --body "<what> · <where>" --sound request`. If it's routine, one line.
@@ -36,12 +38,12 @@ The user hears about what changed since the last check, once, and only what need
    - `pr-ready`, `pr-failing`, `pr-new`, `pr-closed`: the pull request and what it means. Merging is the user's call.
    - `board`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board` starts it again; run it.
    - `gone`: one line.
-4. **A ⚠ line about more than one loop:** list your scheduled tasks with CronList. Only if more than one runs `/grooveherdr:watch`, delete the extras with CronDelete and say so in one line. Otherwise the checks came close together for another reason, such as checks run by hand: say nothing about it.
-5. **`config`**: pass the flags to `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" config` and show the result. `--follow <folder>` watches agents outside any groovespace whose folder is under it; `--repo <owner/name>` watches that repository's pull requests (needs `gh`); `--off` stops `ensure-loop` and `/grooveherdr:status` from starting the loop; `--auto-upgrade on` lets you upgrade groovespaces and grooveherdr on your own ("upgrade on your own", "keep things up to date"), `off` turns that off. Folders and repositories stay in the user's own config folder.
+5. **A ⚠ line about more than one loop:** list your scheduled tasks with CronList, and delete any that runs `/grooveherdr:watch` (the board watches now). Otherwise the checks came close together for another reason, such as checks run by hand: say nothing about it.
+6. **`config`**: pass the flags to `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" config` and show the result. `--follow <folder>` watches agents outside any groovespace whose folder is under it; `--repo <owner/name>` watches that repository's pull requests (needs `gh`); `--off` turns the watch off (the board's tick then does nothing); `--auto-upgrade on` lets you upgrade groovespaces and grooveherdr on your own ("upgrade on your own", "keep things up to date"), `off` turns that off. Folders and repositories stay in the user's own config folder.
 
 ## Constraints
 
-- Read-only apart from notifications and `space.py board`: never answer, stop, merge, restart or close anything.
+- What you may do on your own: notifications, `space.py board`, one follow-up to a task's own worker, and `/grooveherdr:upgrade --auto`. Never answer a question for the user, mark a task Done, merge, restart herdr, or close anything.
 - Notify only on what the script reports as new, so a lasting state notifies once.
 - Keep quiet checks quiet: one line, no extra commands.
 - Don't run bare `herdr`: it opens the TUI.

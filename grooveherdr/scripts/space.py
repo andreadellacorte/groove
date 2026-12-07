@@ -3,7 +3,7 @@
 `grooveherdr`) on the left and the board on the right. Safe to run any number of times.
 
   open    focus the space if it exists (restarting the chat's Claude session if it exited, the board, which
-          herdr's restore doesn't re-run, and the watch loop if it stopped: watch.py ensure-loop), or create it:
+          herdr's restore doesn't re-run; the board runs the watch), or create it:
           `herdr workspace create`, then herdr's `layout.apply` replaces its first tab with chat + board,
           then `herdr agent start grooveherdr` in the chat pane. Never creates a second space and never
           touches any other space.
@@ -116,14 +116,21 @@ def panes_of(workspace_id):
     return (data.get("result") or {}).get("panes", [])
 
 
-SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "nu", "-zsh", "-bash", "login"}
+SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "nu", "-zsh", "-bash", "login", "powershell", "pwsh",
+          "cmd"}
+
+
+def shell_name(path):
+    """A process's name as SHELLS spells it: the basename, without Windows' `.exe` (#66)."""
+    name = os.path.basename((path or "").replace("\\", "/"))
+    return name[:-4] if name.lower().endswith(".exe") else name
 
 
 def pane_busy(pane_id):
     """True when something other than a shell runs in the pane's foreground (a resume in progress, an editor)."""
     code, data = herdr("pane", "process-info", "--pane", pane_id)
     procs = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
-    names = {os.path.basename((p.get("argv") or [p.get("name", "")])[0] or p.get("name", "")) for p in procs}
+    names = {shell_name((p.get("argv") or [p.get("name", "")])[0] or p.get("name", "")) for p in procs}
     return bool(names - SHELLS)
 
 
@@ -232,11 +239,7 @@ def cmd_open(a):
         else:
             result["agent"] = "running"
         result["board"] = ensure_board(ws["workspace_id"])
-        if result["agent"] == "running":
-            import watch
-            result["watch"] = watch.ensure_loop()  # no waiting here: open runs from a key binding
-            if result["watch"] and result["watch"].startswith(watch.BUSY):
-                result["watch"] = watch.ensure_loop_later()
+        # the board runs the watch (`watch.py tick` every two minutes), so a running board is a running watch
     else:
         code, data = herdr("workspace", "create", "--cwd", home, "--label", label, "--no-focus")
         if code != 0:

@@ -144,6 +144,34 @@ class TaskStore(unittest.TestCase):
                     self.assertNotIn("Bash(gh:", tools)
 
 
+class TaskProxy(unittest.TestCase):
+    """#44: the task tool's name stays in the proxy and the few places where the tool itself matters."""
+
+    ALLOWED = {"scripts/task.py", "scripts/task-adapter.md", "lib/groove.py",
+               "skills/admin-install/SKILL.md", "skills/admin-install/scripts/install.py",
+               "skills/admin-install/templates/backlog.config.yml",
+               "skills/admin-doctor/SKILL.md", "skills/admin-doctor/scripts/doctor.py"}
+
+    def test_the_tool_is_named_only_where_it_matters(self):
+        paths = [p for p in SKILLS.rglob("*") if p.is_file() and p.suffix != ".pyc"]
+        paths += [p for p in (ROOT / "hooks").glob("*") if p.is_file()] + list((ROOT / "instructions").glob("*.md"))
+        for p in paths:
+            rel = str(p.relative_to(ROOT))
+            if rel in self.ALLOWED:
+                continue
+            # backlog.config.yml is the tool's config file: naming the file is fine, using the tool isn't
+            text = p.read_text().replace("backlog.config.yml", "")
+            with self.subTest(file=rel):
+                self.assertIsNone(re.search(r"backlog", text, re.I),
+                                  "use scripts/task.py (or /groove:task-create, /groove:task-list), not the tool")
+
+    def test_skills_use_the_proxy(self):
+        for d in skill_dirs():
+            tools = frontmatter(d / "SKILL.md").get("allowed-tools", "")
+            with self.subTest(skill=d.name):
+                self.assertNotIn("Bash(backlog:", tools)
+
+
 class Migrations(unittest.TestCase):
     def setUp(self):
         text = (MIGRATIONS / "index.md").read_text()

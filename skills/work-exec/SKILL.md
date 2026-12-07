@@ -11,14 +11,14 @@ metadata:
 
 ## Outcome
 
-Code, tests, and artifacts are written per the plan. The work task is created/updated in Backlog.md with progress notes. Output is ready for review.
+Code, tests, and artifacts are written per the plan. The work task is created/updated with progress notes. Output is ready for review.
 
 ## Acceptance Criteria
 
 - Implementation matches the plan from `/groove:work-plan`
 - Work task body tracks progress with dated notes
 - Output (code, tests, docs) is complete enough to hand off to `/groove:work-review`
-- Stage task created/updated in Backlog.md: `YYYY-MM-DD, Work`
+- Stage task created/updated: `YYYY-MM-DD, Work`
 
 ## Constraints
 

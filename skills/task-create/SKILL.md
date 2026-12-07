@@ -1,8 +1,8 @@
 ---
 name: task-create
-description: "Create a new task in Backlog.md (.groove/tasks/)."
+description: "Create a new task in groove's task store (.groove/tasks/)."
 license: MIT
-allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(backlog:*) AskUserQuestion
+allowed-tools: Read Write Edit Glob Grep Bash(git:*) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py" *) AskUserQuestion
 metadata:
   author: andreadellacorte
 ---
@@ -27,11 +27,10 @@ A task is created with a title, type, status, optional parent, and (for non-triv
 - Infer the parent from context (open tasks, recent work) and confirm with the user if ambiguous.
 - Default status is `In Progress` (not `To Do`): tasks are created when work is being done. Promises and parked work use `To Do`.
 - Never create a task as `Done`.
-- **CLI:** `backlog task create "<title>" --type <type> -s "In Progress" [-p <parent-id>] [--priority <p>] -d "<description>" --ac "<criterion>" [--ac …] [-l <labels>] --plain`. Multi-line values need real newlines (`-d $'line1\nline2'`). `--plan` and `--notes` are allowed only when the status is In Progress.
-- **Without the CLI:** write the file as described in `${CLAUDE_PLUGIN_ROOT}/skills/task-create/format.md`.
-- **Body:** for any non-trivial task, the description has **Context** (what work or session this belongs to), **Goal** (what "done" means) and **Links** (CHANGELOG, specs, learned files) as `##` headings, and the concrete conditions go in Backlog.md's Acceptance Criteria (`--ac`, one per criterion), not in the description. Omit a section only if it truly does not apply.
+- **Create it with** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py" create "<title>" --type <type> [--status "To Do"] [--parent <parent-id>] [--priority <p>] --desc "<description>" --ac "<criterion>" [--ac …] [--label <l>]… [--set kind=ship --set repo=<path>]`. It prints the new ID. For a multi-line description with `##` headings, write it to a file in your scratch folder and pass `--desc-file <path>` instead of `--desc`. The default status is In Progress.
+- **Body:** for any non-trivial task, the description has **Context** (what work or session this belongs to), **Goal** (what "done" means) and **Links** (CHANGELOG, specs, learned files) as `##` headings, and the concrete conditions go in the task's acceptance criteria (`--ac`, one per criterion), not in the description. Omit a section only if it truly does not apply.
 - **Type:** `task`, `bug`, `feature`, `epic` or `milestone`. Stage and bookend tasks ("YYYY-MM-DD, Compound — topic") use `task`.
-- **groove fields** (frontmatter keys Backlog.md keeps; set them by editing the file after creating it):
+- **groove fields** (set with `--set KEY=VALUE` on `create` or `update`):
   - `kind: ship | scout` — `ship` delivers code (a PR or a local merge), `scout` produces a report. Set it for work dispatched to a session (`/groove:session-start`); plain tasks don't need it.
   - `repo` — where the work happens; `/groove:session-start` asks for it.
   - `worktree` — leave it out and a session runs in the repo itself. `true` asks `/groove:session-start` for a git worktree, for parallel code changes that need isolating; it then records the worktree's path.

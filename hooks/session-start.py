@@ -89,7 +89,7 @@ def status_lines(cfg):
     def tasks():
         if not os.path.exists(os.path.join(ROOT, "backlog.config.yml")):
             return "Tasks: not set up yet (`/groove:admin-install`)."
-        # Read Backlog.md's task files directly: fast, and no CLI needed.
+        # Read the task files directly (lib/groove.py): fast, and no CLI needed.
         counts = {}
         for t in task_files(ROOT):
             counts[t.get("status", "?")] = counts.get(t.get("status", "?"), 0) + 1

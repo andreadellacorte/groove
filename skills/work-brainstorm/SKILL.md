@@ -11,15 +11,15 @@ metadata:
 
 ## Outcome
 
-Scope is clarified through dialogue. Key decisions and open questions are surfaced. Output is captured as a brainstorm doc or task in Backlog.md.
+Scope is clarified through dialogue. Key decisions and open questions are surfaced. Output is captured as a brainstorm doc or task.
 
 ## Acceptance Criteria
 
 - Scope is clearly defined and deliberately constrained (YAGNI applied)
 - Key decisions are listed with rationale
 - Open questions are listed (not resolved — resolution happens in plan)
-- Output exists either as a brainstorm doc or as a task body in Backlog.md
-- Stage task created in Backlog.md: `YYYY-MM-DD, Brainstorm`
+- Output exists either as a brainstorm doc or as a task body
+- Stage task created: `YYYY-MM-DD, Brainstorm`
 
 ## Constraints
 
