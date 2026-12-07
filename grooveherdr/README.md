@@ -69,7 +69,7 @@ herdr shows each agent's current state, so an agent that goes idle → working �
 Every two minutes the **board** runs the check (`scripts/watch.py tick`), with no Claude turn. It posts a herdr notification for what needs you:
 - **Agents:** a turn finished, a session newly asking (blocked), an agent gone. Every agent in a groovespace counts, plus the ones you follow outside them. The grooveherdr's own turns never count.
 - **Groovespaces:** one newly behind the installed groove. grooveherdr itself counts too, when either of its sides is behind; the tab bar then says `grooveherdr behind`.
-- **Pull requests:** in the repositories you follow, one newly ready, failing, opened or closed.
+- **Pull requests:** in the repositories you follow, one newly ready, failing, opened or closed. A slow network or GitHub can't hold a check up: the `gh` calls share a 20-second deadline, and a repository that doesn't answer keeps its last known state, reported as unknown.
 - **The board:** the grooveherdr board, when it's down.
 
 **It wakes the grooveherdr only to act.** The chat takes a turn (`/grooveherdr:watch act …`) only for a task's worker that finished or went away, an upgrade due, a session in the grooveherdr's home, or a pull request newly failing. It then acts on its own: it checks a worker's report against the task's acceptance criteria, sends the worker one follow-up when something's missing, tells you when a task is ready to park, runs due upgrades, and reads failing checks. It never answers for you, marks a task Done, merges, or closes anything. A wake that finds the chat busy waits for the next tick. Quiet checks cost nothing, so herdr no longer notifies every two minutes for the grooveherdr's own turns (a `/loop` did; herdr can't mute one pane).
