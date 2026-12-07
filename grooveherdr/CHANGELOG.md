@@ -4,6 +4,8 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-07
+
 ### 🐞 Fixes
 
 - **Windows shells count as idle** (#66): `space.py` recognised a pane's shell by its basename, with the `.exe` still on, and didn't know PowerShell, so it called idle `pwsh.exe`, `powershell.exe` and `bash.exe` panes busy.
