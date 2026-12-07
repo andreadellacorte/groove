@@ -164,8 +164,11 @@ class Install(unittest.TestCase):
     def test_no_git_identity_is_said_plainly(self):
         repo = make_repo(index_md=None)
         home = tempfile.mkdtemp(prefix="groove-home-")
+        # useConfigOnly: git on macOS would otherwise make one up from the host name
         r = run(INSTALL, repo, "--no-doctor", env={"HOME": home, "GIT_CONFIG_GLOBAL": os.devnull,
-                                                    "GIT_CONFIG_NOSYSTEM": "1", "EMAIL": ""})
+                                                    "GIT_CONFIG_NOSYSTEM": "1", "EMAIL": "", "GIT_CONFIG_COUNT": "1",
+                                                    "GIT_CONFIG_KEY_0": "user.useConfigOnly",
+                                                    "GIT_CONFIG_VALUE_0": "true"})
         self.assertIn("no git identity here", r.stdout)
 
     def test_settings_with_other_changes_are_left_to_the_user(self):
