@@ -116,14 +116,21 @@ def panes_of(workspace_id):
     return (data.get("result") or {}).get("panes", [])
 
 
-SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "nu", "-zsh", "-bash", "login"}
+SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "nu", "-zsh", "-bash", "login", "powershell", "pwsh",
+          "cmd"}
+
+
+def shell_name(path):
+    """A process's name as SHELLS spells it: the basename, without Windows' `.exe` (#66)."""
+    name = os.path.basename((path or "").replace("\\", "/"))
+    return name[:-4] if name.lower().endswith(".exe") else name
 
 
 def pane_busy(pane_id):
     """True when something other than a shell runs in the pane's foreground (a resume in progress, an editor)."""
     code, data = herdr("pane", "process-info", "--pane", pane_id)
     procs = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
-    names = {os.path.basename((p.get("argv") or [p.get("name", "")])[0] or p.get("name", "")) for p in procs}
+    names = {shell_name((p.get("argv") or [p.get("name", "")])[0] or p.get("name", "")) for p in procs}
     return bool(names - SHELLS)
 
 

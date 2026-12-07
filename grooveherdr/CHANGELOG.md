@@ -4,6 +4,10 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+### 🐞 Fixes
+
+- **Windows shells count as idle** (#66): `space.py` recognised a pane's shell by its basename, with the `.exe` still on, and didn't know PowerShell, so it called idle `pwsh.exe`, `powershell.exe` and `bash.exe` panes busy.
+
 ### ⚠️ Changes in what you see
 
 - **The watch costs no Claude turns, and the grooveherdr acts on its own.** The board now runs the watch every two minutes (`watch.py tick`) instead of a `/loop` in the grooveherdr chat. Each loop turn made herdr notify and play a sound, and herdr can't mute one pane.

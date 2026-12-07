@@ -236,7 +236,7 @@ they're committed like the rest of `.groove/`, so the team shares them; add `hoo
 
 - claude code
 - git
-- bash and python 3.9 or later (the hooks use them), so macos or linux; windows isn't supported yet
+- bash and python 3.9 or later, as `python3` (the hooks use them), so macos or linux. windows isn't supported yet; #66 has a user's notes on getting it running (the hooks need a real `python3` on PATH, and grooveherdr's space needs a workaround)
 - the [backlog.md](https://github.com/MrLesk/Backlog.md) cli (`backlog`) on the path claude code runs with; admin-install installs it when npm is there (skills fall back to the task files without it)
 - [herdr](https://github.com/herdrdev/herdr), only for herdr sessions and grooveherdr
 

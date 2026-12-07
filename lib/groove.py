@@ -12,6 +12,14 @@ import re
 import subprocess
 import sys
 
+# Windows consoles default to a legacy code page, where printing ✓ or ✗ crashes a script (#66).
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        if (getattr(_stream, "encoding", "") or "").lower().replace("-", "") != "utf8":
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Keys groove 1.x had and 2.0 dropped; admin-doctor flags them, the 1.x → 2.0 migration removes them.

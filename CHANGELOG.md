@@ -6,6 +6,10 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### 🐞 Fixes
+
+- **Windows, first steps** (#66, from a user's notes; Windows still isn't supported): groove's scripts print UTF-8 even where the console's code page can't show ✓ (install crashed with `UnicodeEncodeError`), and admin-install says plainly when there's no git identity to commit with, and how to set one. The README's requirements say the hooks need a real `python3`.
+
 ### 🔧 Changes
 
 - **Skills change tasks through one command, `scripts/task.py`** (#44). `list`, `show`, `create`, `update`, `done`, `scrap`, `archive`, and `container promises|mistakes` (the Groove Memory epic, made once). It uses the `backlog` CLI when it's on PATH and edits the task files when it isn't, so that choice is the proxy's, not every skill's. groove's own fields (`kind`, `repo`, `worktree`, `link`, `session`) are set with `--set`.

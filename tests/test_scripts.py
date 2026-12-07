@@ -161,6 +161,13 @@ class Install(unittest.TestCase):
         self.assertNotIn("git:", run(INSTALL, repo, "--no-doctor", env=GIT_ENV).stdout, "a re-run writes nothing")
         self.assertEqual(git(repo, "rev-parse", "HEAD"), head)
 
+    def test_no_git_identity_is_said_plainly(self):
+        repo = make_repo(index_md=None)
+        home = tempfile.mkdtemp(prefix="groove-home-")
+        r = run(INSTALL, repo, "--no-doctor", env={"HOME": home, "GIT_CONFIG_GLOBAL": os.devnull,
+                                                    "GIT_CONFIG_NOSYSTEM": "1", "EMAIL": ""})
+        self.assertIn("no git identity here", r.stdout)
+
     def test_settings_with_other_changes_are_left_to_the_user(self):
         repo = make_repo(index_md=None)
         (repo / ".claude").mkdir()

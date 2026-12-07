@@ -165,7 +165,10 @@ def commit_setup(root, with_settings):
     code, out = quiet(["git", "-C", root, "commit", "-q", "-m", "groove: set up this repo (admin-install)", "--", *paths],
                       root, 30)
     return ("✓ git: committed groove's files locally (not pushed)" if code == 0 else
-            "ℹ git: couldn't commit groove's files ({}) — commit them yourself".format((out.splitlines() or ["?"])[-1]))
+            ("ℹ git: no git identity here, so groove's files aren't committed — set one (git config --global user.name "
+             "\"Your Name\" and user.email you@example.com), then commit .groove/ and backlog.config.yml"
+             if re.search(r"identity|user\.(name|email)|tell me who you are", out, re.I) else
+             "ℹ git: couldn't commit groove's files ({}) — commit them yourself".format((out.splitlines() or ["?"])[-1])))
 
 
 def needs_update(root, cfg):
