@@ -87,7 +87,8 @@ def save(path, data):
 def settings():
     s = load(settings_path(), {})
     return {"follow": s.get("follow", []), "repos": s.get("repos", []), "enabled": s.get("enabled", True),
-            "auto_upgrade": s.get("auto_upgrade", True)}  # on unless turned off (0.6.0)
+            "auto_upgrade": s.get("auto_upgrade", True),  # on unless turned off (0.6.0)
+            "daily": s.get("daily", True), "day_start": s.get("day_start", "08:00"), "day_end": s.get("day_end", "18:00")}
 
 
 def beat(now):
@@ -326,6 +327,21 @@ def run_check(report_file=None, notify=False):
             "notified": notified, "due": due, "refreshed": refreshed}
 
 
+def daily_lines(stored, now=None):
+    """`daily-start-due` / `daily-end-due`, each at most once a day: the brief and close across groovespaces."""
+    import datetime
+    import daily
+    now = now or datetime.datetime.now()
+    today = now.date().isoformat()
+    woken = stored.get("daily_woken") or {}
+    out = ["daily-{}-due".format(k) for k in daily.due(now, settings()) if woken.get(k) != today]
+    if out:
+        state = load(snapshot_path(), {})
+        state["daily_woken"] = dict(woken, **{l.split("-")[1]: today for l in out})
+        save(snapshot_path(), state)
+    return out
+
+
 def deliver(text):
     """Prompt the grooveherdr session once, only if it's ready and idle. (sent, why)."""
     pane = coordinator_pane()
@@ -354,6 +370,7 @@ def cmd_tick(a):
         print("baseline")
         return
     lines = [l for l in (r["stored"] or {}).get("pending_wake", []) if l] + wake_lines(r["events"], r["due"])
+    lines += daily_lines(r["stored"] or {})
     if not lines:
         print("no wake ({} events)".format(len(r["events"])))
         return
@@ -468,6 +485,14 @@ def cmd_config(a):
         s["enabled"] = bool(a.on)
     if a.auto_upgrade:
         s["auto_upgrade"] = a.auto_upgrade == "on"
+    if a.daily:
+        s["daily"] = a.daily == "on"
+    for key in ("day_start", "day_end"):
+        v = getattr(a, key)
+        if v:
+            if not __import__("re").match(r"^\d{2}:\d{2}$", v):
+                sys.exit("watch: {} takes HH:MM".format(key.replace("_", "-")))
+            s[key] = v
     save(settings_path(), s)
     print(json.dumps(settings(), indent=2))
 
@@ -499,6 +524,9 @@ def main():
     g.add_argument("--on", action="store_true")
     g.add_argument("--off", action="store_true")
     g.add_argument("--auto-upgrade", choices=("on", "off"))
+    g.add_argument("--daily", choices=("on", "off"), help="the brief and close across groovespaces, on their own")
+    g.add_argument("--day-start", help="HH:MM: the brief is due from then (default 08:00)")
+    g.add_argument("--day-end", help="HH:MM: the close is due from then (default 18:00)")
     a = ap.parse_args()
     if a.cmd == "check":
         cmd_check(a)

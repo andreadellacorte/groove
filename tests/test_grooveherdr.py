@@ -70,7 +70,7 @@ class Manifests(unittest.TestCase):
 class Skills(unittest.TestCase):
     def test_skills_have_frontmatter_and_use_plugin_paths(self):
         dirs = sorted(p for p in (HERDR / "skills").iterdir() if (p / "SKILL.md").exists())
-        self.assertEqual([d.name for d in dirs], ["status", "upgrade", "watch"])
+        self.assertEqual([d.name for d in dirs], ["daily", "status", "upgrade", "watch"])
         for d in dirs:
             with self.subTest(skill=d.name):
                 fm = frontmatter(d / "SKILL.md")
@@ -885,9 +885,11 @@ class Freshness(unittest.TestCase):
         self.plugins.mkdir()
         self.saved = os.environ["PATH"]
         os.environ["PATH"] = "{}:{}".format(self.t / "bin", self.saved)
+        os.environ["GROOVEHERDR_NO_REMOTE"] = "1"
 
     def tearDown(self):
         os.environ["PATH"] = self.saved
+        os.environ.pop("GROOVEHERDR_NO_REMOTE", None)
 
     def known(self, ago):
         stamp = datetime.fromtimestamp(time.time() - ago, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -905,6 +907,17 @@ class Freshness(unittest.TestCase):
         self.known(7200)
         self.assertEqual(self.g.refresh_marketplace(str(self.plugins)), "refreshed")
         self.assertEqual(self.calls(), ["plugin marketplace update groove"])
+
+    def test_a_newer_release_refreshes_at_once(self):
+        self.known(600)
+        copy = self.plugins / "marketplaces" / "groove" / ".claude-plugin"
+        copy.mkdir(parents=True)
+        (copy / "plugin.json").write_text(json.dumps({"version": "2.3.1"}))
+        self.assertEqual(self.g.refresh_marketplace(str(self.plugins), latest=lambda: "2.3.1"), "fresh")
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.g.refresh_marketplace(str(self.plugins), latest=lambda: "2.4.0"), "refreshed",
+                         "a release the copy doesn't have yet doesn't wait for the hour")
+        self.assertEqual(self.g.refresh_marketplace(str(self.plugins), latest=lambda: ""), "fresh", "offline: as before")
 
     def test_failures_and_no_marketplace_never_raise(self):
         self.known(7200)
@@ -1030,6 +1043,25 @@ class WatchTick(unittest.TestCase):
                                      pending=["upgrade-due hub"])
         self.assertEqual(prompts, ["w1:p1 /grooveherdr:watch act upgrade-due hub"])
         self.assertEqual(st["pending_wake"], [])
+
+    def test_the_day_wakes_once_each(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import daily
+        import watch
+        state = Path(tempfile.mkdtemp())
+        saved_env, saved_due = os.environ.get("HERDR_PLUGIN_STATE_DIR"), daily.due
+        os.environ["HERDR_PLUGIN_STATE_DIR"] = str(state)
+        daily.due = lambda now, s: ["start"]
+        try:
+            self.assertEqual(watch.daily_lines({}), ["daily-start-due"])
+            stored = json.loads((state / "watch.json").read_text())
+            self.assertEqual(watch.daily_lines(stored), [], "already woken for it today")
+        finally:
+            daily.due = saved_due
+            if saved_env is None:
+                os.environ.pop("HERDR_PLUGIN_STATE_DIR", None)
+            else:
+                os.environ["HERDR_PLUGIN_STATE_DIR"] = saved_env
 
     def test_off_means_off(self):
         out, prompts, _ = self.tick(enabled=False, before=[("w2:p1", "working", 3, "gt-0001")],
@@ -1271,6 +1303,105 @@ class CoordinatorHome(unittest.TestCase):
         self.assertEqual(events, [{"kind": "in-home", "agent": "coder"}])
         self.assertIn("only the grooveherdr writes there", watch.describe(events[0]))
         self.assertIn("in-home", watch.NOTIFY)
+
+
+class DailyAcross(unittest.TestCase):
+    """daily.py: one brief and one close across groovespaces, in the grooveherdr's home log."""
+
+    TASK = "---\nid: {id}\ntitle: {title}\nstatus: {status}\npriority: {prio}\ndependencies: [{deps}]\nlabels: []\n" \
+           "updated_date: '{day}T10:00:00Z'\n{extra}---\n\n## Final Summary\n\n<!-- SECTION:FINAL_SUMMARY:BEGIN -->\n" \
+           "{summary}\n<!-- SECTION:FINAL_SUMMARY:END -->\n"
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import daily
+        self.d = daily
+        self.t = Path(tempfile.mkdtemp())
+        self.day = "2026-12-07"
+        self.home, self.repo = self.space("hub"), self.space("api")
+        self.task(self.repo, "AP-0001", "Ship it", "Done", "high", summary="Shipped the API")
+        self.task(self.repo, "AP-0002", "Next thing", "To Do", "high")
+        self.task(self.repo, "AP-0003", "Waits", "To Do", "critical", deps="AP-0004")
+        self.task(self.repo, "AP-0004", "Doing", "In Progress", "normal")
+        self.task(self.repo, "AP-0005", "Groove Memory", "To Do", "normal", extra="type: milestone\n")
+        (self.repo / "x.txt").write_text("x")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "Add x")
+        (self.home / ".groove" / "memory" / "daily").mkdir(parents=True)
+        (self.home / ".groove" / "memory" / "daily" / "2026-12-06.md").write_text("# 2026-12-06\n\n## Work log\n\n### Set up\n")
+        report = {"groovespaces": [{"name": "hub", "path": str(self.home), "agents_detail": [], "needs_upgrade": []},
+                                   {"name": "api", "path": str(self.repo), "needs_upgrade": ["plugin 2.3.1 → 2.4.0"],
+                                    "agents_detail": [{"pane_id": "w1:p1", "name": "ap-0004", "state": "blocked"}]}]}
+        self.saved = (daily.groovespaces.collect, daily.groovespaces.coordinator_home, daily.commits,
+                      daily.groovespaces.refresh_marketplace)
+        daily.groovespaces.refresh_marketplace = lambda *a, **k: "fresh"
+        daily.groovespaces.collect = lambda history=True: report
+        daily.groovespaces.coordinator_home = lambda: os.path.realpath(str(self.home))
+        real_commits = self.saved[2]
+        daily.commits = lambda root, day: real_commits(root, datetime.now().date().isoformat())
+
+    def tearDown(self):
+        (self.d.groovespaces.collect, self.d.groovespaces.coordinator_home, self.d.commits,
+         self.d.groovespaces.refresh_marketplace) = self.saved
+
+    def space(self, name):
+        root = self.t / name
+        (root / ".groove" / "tasks" / "tasks").mkdir(parents=True)
+        (root / ".groove" / "index.md").write_text("---\ngroove-version: 2.4.0\n---\n")
+        git(root, "init", "-q")
+        git(root, "config", "user.email", "t@example.com")
+        git(root, "config", "user.name", "t")
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "init")
+        return root
+
+    def task(self, root, tid, title, status, prio, deps="", summary="", extra=""):
+        (root / ".groove" / "tasks" / "tasks" / "{} - x.md".format(tid.lower())).write_text(self.TASK.format(
+            id=tid, title=title, status=status, prio=prio, deps=deps, day=self.day, summary=summary, extra=extra))
+
+    def test_the_brief_gathers_every_groovespace(self):
+        r = self.d.gather("start", self.day)
+        hub, api = r["groovespaces"]
+        self.assertTrue(hub["home"])
+        self.assertEqual((hub["last_day"], hub["last_day_log"]), ("2026-12-06", ["Set up"]))
+        self.assertEqual(api["in_progress"], ["AP-0004 Doing"])
+        self.assertEqual(api["ready"], ["AP-0002 Next thing"], "the Groove Memory tree isn't work")
+        self.assertEqual(api["blocked"], ["AP-0003 Waits (waits on AP-0004)"])
+        self.assertEqual((api["asking"], api["behind"]), (["ap-0004"], ["plugin 2.3.1 → 2.4.0"]))
+        self.assertIn("## api", self.d.text(r))
+
+    def test_the_close_fills_a_quiet_log_and_writes_once(self):
+        r = self.d.gather("end", self.day)
+        api = r["groovespaces"][1]
+        self.assertEqual(api["done"][0]["summary"], "Shipped the API")
+        self.assertTrue(api["commits"])
+        self.d.fill(self.day)
+        log = (self.repo / ".groove" / "memory" / "daily" / (self.day + ".md")).read_text()
+        self.assertIn(self.d.FILL, log)
+        self.assertIn("Done: AP-0001 Ship it — Shipped the API", log)
+        status = subprocess.run(["git", "-C", str(self.repo), "status", "--porcelain"], capture_output=True, text=True)
+        self.assertEqual(status.stdout.strip(), "", "the filled log is committed")
+        self.assertFalse((self.home / ".groove" / "memory" / "daily" / (self.day + ".md")).exists(),
+                         "fill never writes the home")
+        page = self.t / "close.md"
+        page.write_text("Shipped the API in api.")
+        self.d.write("end", str(page), self.day)
+        self.d.write("end", str(page), self.day)
+        home_log = (self.home / ".groove" / "memory" / "daily" / (self.day + ".md")).read_text()
+        self.assertEqual(home_log.count(self.d.CLOSE), 1, "once a day")
+        brief = self.t / "brief.md"
+        brief.write_text("Today: AP-0002.")
+        self.d.write("start", str(brief), self.day)
+        home_log = (self.home / ".groove" / "memory" / "daily" / (self.day + ".md")).read_text()
+        self.assertLess(home_log.index("Today: AP-0002."), home_log.index("## Work log"), "the brief goes in the plan")
+
+    def test_due(self):
+        at = lambda hm: datetime.combine(datetime.now().date(), datetime.strptime(hm, "%H:%M").time())  # noqa: E731
+        self.assertEqual(self.d.due(at("07:00"), {}), [])
+        self.assertEqual(self.d.due(at("09:00"), {}), ["start"])
+        self.assertEqual(self.d.due(at("19:00"), {}), ["start", "end"])
+        self.assertEqual(self.d.due(at("19:00"), {"daily": False}), [])
+        self.assertEqual(self.d.due(at("09:00"), {"day_start": "10:00"}), [])
 
 
 class Runner(unittest.TestCase):
