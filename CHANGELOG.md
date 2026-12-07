@@ -6,6 +6,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-07
+
 ### 🐞 Fixes
 
 - **The herdr end-to-end check's `--plugin-dir` shim works with Omarchy's account dispatcher.** Omarchy now puts a `claude` dispatcher on PATH that runs the first other `claude` it finds, which was the shim, which called the dispatcher again, without end, so the lead never started. The shim now runs the real binary and sets the selected account's config folder itself.
