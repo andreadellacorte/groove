@@ -474,7 +474,7 @@ def default_registry():
 
 # The watch (watch.py) touches this file at the start of every check, so its age says whether the loop that runs
 # `/grooveherdr:watch` is still going. It holds the last few check times, one per line.
-WATCH_EVERY = 120        # seconds between checks: `/loop 2m /grooveherdr:watch`
+WATCH_EVERY = 120        # seconds between checks: the board runs `watch.py tick` this often
 WATCH_STALE = 3 * WATCH_EVERY
 
 

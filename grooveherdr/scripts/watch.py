@@ -6,15 +6,18 @@
                when its state reads `idle` before and after: herdr's `completion_seq` goes up on every finished
                turn, and a focused pane never shows `done`. --notify posts a herdr notification for what needs
                the user: an agent newly asking (blocked), a groovespace newly behind, a pull request newly ready or failing,
-               the board down. `/grooveherdr:watch` runs this under `/loop 2m /grooveherdr:watch`.
+               the board down. `/grooveherdr:watch` runs this when asked; `tick` runs it on a timer.
+  tick         what the board runs every two minutes, so the watch costs no Claude turns: the same check with
+               --notify, and then it wakes the grooveherdr session (`/grooveherdr:watch act <what happened>`) only
+               for what it acts on: an upgrade due, a task's worker that finished or went away, an agent in the
+               grooveherdr's home, a pull request newly failing. A wake that finds the session busy waits for the next
+               tick. A tick within a minute and a half of the last check does nothing, so a second board (the popup)
+               doesn't double it.
   status       whether the watch loop is running (a check in the last few minutes), and whether this pane is
                the grooveherdr session's.
-  ensure-loop  make sure the loop runs in the grooveherdr session: when no check ran for a while (always, with
-               --since, e.g. after a restart) and the watch is on, it sends the session `/grooveherdr:watch start`,
-               which looks at the session's own scheduled tasks (CronList) and starts the loop only if none runs the
-               watch. So a loop that survived a restart isn't doubled, and there's no need to wait and see. It sends
-               only to a ready, idle session, never into a shell; --wait SECONDS keeps polling until the session is
-               ready and idle, instead of giving up while it's busy. restart_herdr.py and `space.py open` run it.
+  ensure-loop  make sure the watch runs: the board runs `tick`, so this makes sure the board runs (`space.py board`),
+               with no Claude turn. restart_herdr.py and `space.py open` run it. --wait, --since and --later are kept
+               for older callers.
   Each check first refreshes Claude Code's copy of the groove marketplace when it's over an hour old, so new
   releases of groove and grooveherdr show up as `behind` without anyone refreshing by hand. With auto-upgrade on
   (config --auto-upgrade on), whatever is behind is also printed as `upgrade due`, at most once an hour each,
@@ -28,7 +31,8 @@ What it watches: every agent in a groovespace, and agents whose folder is under 
 grooveherdr session itself (its own checks would count as finished turns). After a herdr restart the sequence
 numbers start again, so an agent whose number went down is re-baselined, not reported.
 
-Usage: watch.py check [--notify] [--json] [--report FILE] | status [--json] | ensure-loop [--wait S] [--since UNIX] [--later]
+Usage: watch.py check [--notify] [--json] [--report FILE] | tick [--report FILE] | status [--json]
+       | ensure-loop [--wait S] [--since UNIX] [--later]
        | config [--follow DIR] [--unfollow DIR] [--repo R] [--no-repo R] [--on | --off] [--auto-upgrade on|off]
 State: <state dir>/watch.json and watch-heartbeat. Settings: <config dir>/watch.json. Python 3.9, standard library only.
 """
@@ -46,7 +50,8 @@ import groovespaces  # noqa: E402
 import runner  # noqa: E402
 
 COORDINATOR = "grooveherdr"
-LOOP_PROMPT = "/grooveherdr:watch start"  # the session checks CronList and starts the loop only if it's missing
+WAKE_PROMPT = "/grooveherdr:watch act "  # followed by one line per thing to act on
+TASK_AGENT = __import__("re").compile(r"^[a-z][a-z]*-\d+(\.\d+)?$")  # session-start names a worker after its task
 POLL = 5.0  # seconds between looks at a busy or not yet resumed grooveherdr session
 NOTIFY = ("asking", "behind", "in-home", "pr-ready", "pr-failing", "board")
 UPGRADE_EVERY = 3600  # seconds between automatic upgrade attempts for the same target
@@ -194,7 +199,8 @@ def diff(old, new):
     oa, na = old.get("agents", {}), new.get("agents", {})
     for pane, a in na.items():
         before = oa.get(pane)
-        label = {"pane": pane, "where": a["where"], "title": a["title"], "followed": a["followed"]}
+        label = {"pane": pane, "where": a["where"], "title": a["title"], "followed": a["followed"],
+                 "name": a.get("name", "")}
         if a["state"] == "blocked" and (before is None or before["state"] != "blocked"):
             events.append(dict(label, kind="asking"))
         elif before is not None and a["seq"] > before["seq"]:
@@ -202,7 +208,7 @@ def diff(old, new):
     for pane, a in oa.items():
         if pane not in na:
             events.append({"kind": "gone", "pane": pane, "where": a["where"], "title": a["title"],
-                           "followed": a["followed"]})
+                           "followed": a["followed"], "name": a.get("name", "")})
     for gs, lines in new.get("behind", {}).items():
         for l in lines:
             if l not in old.get("behind", {}).get(gs, []):
@@ -258,7 +264,7 @@ def upgrades_due(report, cfg, tried, now):
     return [t for t in targets if now - tried.get(t, 0) >= UPGRADE_EVERY]
 
 
-def notify(e):
+def notify_user(e):
     body = describe(e).split(None, 1)[-1]
     herdr("notification", "show", "grooveherdr", "--body", "{}: {}".format(e["kind"], body), "--sound", "request")
 
@@ -272,13 +278,31 @@ def loop_note(now):
 
 # ---------------------------------------------------------------- commands
 
-def cmd_check(a):
+def wake_lines(events, due):
+    """The lines that wake the grooveherdr session: what it acts on, not everything the watch saw."""
+    lines = []
+    for e in events:
+        k, name = e["kind"], ""
+        if k in ("finished", "gone"):
+            name = (e.get("name") or "").strip()
+            if not TASK_AGENT.match(name):
+                continue  # an ordinary session's turn: the user's own business
+            lines.append("{} {}: {}".format("worker-finished" if k == "finished" else "worker-gone", name.upper(),
+                                            describe(e)))
+        elif k in ("in-home", "pr-failing"):
+            lines.append(describe(e))
+    lines += ["upgrade-due {}".format(t) for t in due]
+    return lines
+
+
+def run_check(report_file=None, notify=False):
+    """One check: compare, notify, save. Returns what cmd_check and cmd_tick print or act on."""
     now = time.time()
     beat(now)
     cfg = settings()
     refreshed = ""
-    if a.report:
-        report, prs, board = json.load(open(a.report)), {}, ""
+    if report_file:
+        report, prs, board = json.load(open(report_file)), {}, ""
     else:
         refreshed = groovespaces.refresh_marketplace()  # at most once an hour: new releases show as behind
         report = groovespaces.collect(history=False)
@@ -288,15 +312,62 @@ def cmd_check(a):
     old = stored.get("snapshot") if isinstance(stored, dict) else None
     events = diff(old, new)
     notified = []
-    if a.notify:
+    if notify:
         for e in events:
             if e["kind"] in NOTIFY:
-                notify(e)
+                notify_user(e)
                 notified.append(e["kind"])
     tried = (stored.get("upgrades") if isinstance(stored, dict) else None) or {}
     due = upgrades_due(report, cfg, tried, now)
     tried.update({t: now for t in due})
-    save(snapshot_path(), {"at": now, "snapshot": new, "upgrades": tried})
+    pending = (stored.get("pending_wake") if isinstance(stored, dict) else None) or []
+    save(snapshot_path(), {"at": now, "snapshot": new, "upgrades": tried, "pending_wake": pending})
+    return {"now": now, "report": report, "new": new, "old": old, "stored": stored, "events": events,
+            "notified": notified, "due": due, "refreshed": refreshed}
+
+
+def deliver(text):
+    """Prompt the grooveherdr session once, only if it's ready and idle. (sent, why)."""
+    pane = coordinator_pane()
+    if not pane:
+        return False, "no grooveherdr session"
+    code, data = herdr("agent", "get", pane)
+    agent = (data.get("result") or {}).get("agent") if code == 0 else None
+    if not agent:
+        return False, "no agent in the grooveherdr chat pane"
+    if not agent.get("interactive_ready") or agent.get("agent_status") not in ("idle", "done"):
+        return False, BUSY + (agent.get("agent_status") or "not ready")
+    code, data = herdr("agent", "prompt", pane, text)
+    return (code == 0 and "error" not in data), json.dumps(data)[:200]
+
+
+def cmd_tick(a):
+    if not settings()["enabled"]:
+        print("watch off")
+        return
+    ticks = groovespaces.watch_ticks()
+    if ticks and time.time() - ticks[-1] < groovespaces.WATCH_EVERY * 0.75 and not a.report:
+        print("skipped: checked {:.0f}s ago".format(time.time() - ticks[-1]))
+        return
+    r = run_check(a.report, notify=True)
+    if r["old"] is None:
+        print("baseline")
+        return
+    lines = [l for l in (r["stored"] or {}).get("pending_wake", []) if l] + wake_lines(r["events"], r["due"])
+    if not lines:
+        print("no wake ({} events)".format(len(r["events"])))
+        return
+    sent, why = deliver(WAKE_PROMPT + " | ".join(lines))
+    state = load(snapshot_path(), {})
+    state["pending_wake"] = [] if sent else lines[-20:]
+    save(snapshot_path(), state)
+    print(("woke the grooveherdr: " if sent else "wake pending ({}): ".format(why)) + " | ".join(lines))
+
+
+def cmd_check(a):
+    r = run_check(a.report, notify=a.notify)
+    now, report, new, old, stored = r["now"], r["report"], r["new"], r["old"], r["stored"]
+    events, notified, due, refreshed = r["events"], r["notified"], r["due"], r["refreshed"]
     warning = loop_note(now)
     if refreshed.startswith("failed"):
         warning = (warning + "; " if warning else "") + "couldn't refresh the groove marketplace (" + refreshed + ")"
@@ -353,40 +424,19 @@ BUSY = "the grooveherdr session is "
 
 
 def ensure_loop(wait=0.0, since=None, sleep=time.sleep, poll=None):
-    """What happened: running, off, not in use, start sent, or why it wasn't sent (BUSY…, no session).
-
-    Without `since`, a recent check means the loop runs, and nothing is sent. With `since` (a restart), a check
-    from before doesn't count and the start is sent anyway: `/grooveherdr:watch start` is safe to repeat.
-    While the session is missing, not ready or busy, it keeps looking every `poll` seconds for up to `wait`."""
+    """Make sure the watch runs: the board runs `tick`, so make sure the board runs. No Claude turn.
+    What happened: off, running, board started, or why not. --since and --wait are kept for older callers."""
     if not settings()["enabled"]:
         return "off"
-    if groovespaces.watch_state() == "never":
-        return "not in use"  # nobody has run the watch here: don't start a loop that costs tokens unasked
-    if since is None and groovespaces.watch_state() == "running":
+    if since is None and groovespaces.watch_state() == "running" and board_state() == "running":
         return "running"
-    poll = POLL if poll is None else poll
-    deadline = time.time() + max(0.0, wait)
-    while True:
-        why = None
-        pane = coordinator_pane()
-        if not pane:
-            why = "no grooveherdr session"
-        else:
-            code, data = herdr("agent", "get", pane)
-            agent = (data.get("result") or {}).get("agent") if code == 0 else None
-            if not agent:
-                why = "no agent in the grooveherdr chat pane"
-            elif not agent.get("interactive_ready") or agent.get("agent_status") not in ("idle", "done"):
-                why = BUSY + "{}; not sent".format(agent.get("agent_status") or "not ready")
-            else:
-                code, data = herdr("agent", "prompt", pane, LOOP_PROMPT)
-                if code == 0 and "error" not in data:
-                    return "start sent"
-                # right after a restart herdr can list the agent before it takes prompts (agent_not_found): retry
-                why = "couldn't send the start: {}".format(json.dumps(data)[:200])
-        if time.time() >= deadline:
-            return why
-        sleep(poll)
+    try:
+        p = subprocess.run([sys.executable, os.path.join(HERE, "space.py"), "board", "--wait", str(max(wait, 0.0))],
+                           capture_output=True, text=True, timeout=max(wait, 0.0) + 60)
+        out = (p.stdout or p.stderr).strip()
+        return "board started ({})".format(out[:120]) if p.returncode == 0 else "couldn't start the board: " + out[:200]
+    except Exception as e:
+        return "couldn't start the board: {}".format(e)
 
 
 def ensure_loop_later(wait=1800, poll=None):
@@ -429,6 +479,8 @@ def main():
     c.add_argument("--notify", action="store_true", help="post a herdr notification for what needs the user")
     c.add_argument("--json", action="store_true")
     c.add_argument("--report", help="a saved `groovespaces.py --json` report instead of asking herdr (for tests)")
+    k = sub.add_parser("tick")
+    k.add_argument("--report", help="a saved `groovespaces.py --json` report instead of asking herdr (for tests)")
     s = sub.add_parser("status")
     s.add_argument("--json", action="store_true")
     e = sub.add_parser("ensure-loop")
@@ -450,6 +502,8 @@ def main():
     a = ap.parse_args()
     if a.cmd == "check":
         cmd_check(a)
+    elif a.cmd == "tick":
+        cmd_tick(a)
     elif a.cmd == "status":
         cmd_status(a)
     elif a.cmd == "ensure-loop":

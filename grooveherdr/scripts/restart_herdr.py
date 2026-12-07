@@ -11,7 +11,7 @@ herdr's restore re-runs agents but no other pane commands, so the grooveherdr bo
 shell. Once the server runs again, this starts the board again (`space.py board`, which leaves the chat alone),
 on the restarted session's socket. --no-board skips that. Then, as soon as the resumed grooveherdr session is
 ready and idle (it waits up to 30 minutes while the session is busy), it sends `/grooveherdr:watch start`, which
-starts the watch loop unless one survived the resume (`watch.py ensure-loop`). --no-watch skips that.
+makes sure the board, which runs the watch, is back (`watch.py ensure-loop`). --no-watch skips that.
 
 It records the restart time in <state dir>/last-restart.json, for check_resume.py.
 
@@ -94,7 +94,7 @@ def restart_board(name, env, say, wait=60):
 
 
 def restart_watch(name, env, say, since, wait=1800):
-    """Ask the resumed grooveherdr session to start the watch loop if it's missing, as soon as it's idle (watch.py
+    """Make sure the board, which runs the watch, is back after the restart (watch.py
     decides; it does nothing for a watch that was never used, or one that's turned off)."""
     watch = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.py")
     try:
@@ -109,7 +109,7 @@ def main():
     ap = argparse.ArgumentParser(description="Restart the herdr server this pane runs in.")
     ap.add_argument("--delay", type=float, default=5.0)
     ap.add_argument("--no-board", action="store_true", help="don't start the grooveherdr board again afterwards")
-    ap.add_argument("--no-watch", action="store_true", help="don't check on the grooveherdr's watch loop afterwards")
+    ap.add_argument("--no-watch", action="store_true", help="don't check on the watch afterwards")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     env = clean_env()
@@ -119,7 +119,7 @@ def main():
     plan = "stop {0} and start it again with `{1} server`{3}; log: {2}".format(
         "session " + name if name else "the default session", " ".join(prefix), log_path,
         "".join(x for x, skip in ((", then start the grooveherdr board again", a.no_board),
-                                   (", then start the watch loop again if it stopped", a.no_watch)) if not skip))
+                                   (", then make sure the watch runs", a.no_watch)) if not skip))
     if a.dry_run:
         print("would " + plan)
         return

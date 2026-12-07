@@ -28,7 +28,7 @@ The user sees every groovespace (a repo with `.groove/`, with its worktrees) wit
    - grooveherdr itself behind (the report's `grooveherdr.behind`): `/grooveherdr:upgrade grooveherdr`, or the user can just say "update grooveherdr".
    - a groovespace with no daily log on a workday, or uncommitted groove files.
 4. **Tell the user when they're elsewhere.** When something needs their decision, or a job they asked you to watch finishes, post a notification as well as answering here: `herdr notification show "grooveherdr" --body "<what, and where: groovespace · space · agent>" --sound request`. herdr's `open_notification_target` key (default `prefix+o`) jumps there. Notify only when you're blocked on the user or work they asked about has finished, not for routine status.
-5. **The watch.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" status --json`. If `here` is true (this is the grooveherdr session), `enabled` is true and `loop` isn't `running`, start the watch the way `/grooveherdr:watch start` does: CronList first, and the loop skill with `2m /grooveherdr:watch` only if no scheduled task runs it. Say so in one line. Never start it in any other session.
+5. **The watch.** The board runs it (`watch.py tick` every two minutes, no Claude turn), and wakes you with `/grooveherdr:watch act …` only for what you act on. If this is the grooveherdr session (`watch.py status --json` says `here`), list your scheduled tasks with CronList and delete any that runs `/grooveherdr:watch`: an old `/loop` takes a turn every two minutes, and each makes herdr notify. Say so in one line if you deleted one. If `loop` isn't `running`, run `watch.py ensure-loop` (it starts the board).
 6. `tell <agent> <message>`: find the agent by name or pane ID in `agents_detail`. If it's asking (`blocked`), show what it's asking (`herdr agent read <pane> --source recent-unwrapped --lines 40`) and ask the user instead of sending. Otherwise send it with `herdr agent prompt <pane> "<message>"`, without waiting, and say where it went.
 
 7. `forget <groovespace>` (also "stop listing …", "that's not a real groovespace"): find its path in the report, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --forget <path>`, and say it stays off the list. It changes no files in that repo. `unforget <groovespace>` runs it with `--unforget <path>`; the report's `forgotten` lists the paths.
@@ -39,7 +39,7 @@ The grooveherdr space (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" open`, 
 
 ## Constraints
 
-- Read-only, apart from messages the user asked to route, starting the watch loop in step 5, and the list of forgotten groovespaces in step 7.
+- Read-only, apart from messages the user asked to route, making sure the watch runs and deleting an old watch `/loop` in step 5, and the list of forgotten groovespaces in step 7.
 - Never stop, close, restart or answer anything here: upgrades go through `/grooveherdr:upgrade`, which asks first.
 - Your home is yours alone: only you write there. Never start or send a worker to it. A task there gets a `repo:` elsewhere, or `worktree: true`. When the report flags an agent in your home (`others_in_home`), say so and offer to move it to its own repo.
 - Don't run bare `herdr`: it opens the TUI.

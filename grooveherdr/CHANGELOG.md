@@ -4,6 +4,13 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+### ⚠️ Changes in what you see
+
+- **The watch costs no Claude turns, and the grooveherdr acts on its own.** The board now runs the watch every two minutes (`watch.py tick`) instead of a `/loop` in the grooveherdr chat. Each loop turn made herdr notify and play a sound, and herdr can't mute one pane.
+  - **Notifications for you are unchanged:** an agent asking, a groovespace behind, a pull request ready or failing, the board down, a session in the grooveherdr's home.
+  - **The chat wakes only to act** (`/grooveherdr:watch act …`): a task's worker finished or went away, an upgrade due, a session in its home, a pull request newly failing. It checks a worker's report against the task's acceptance criteria, sends the worker one follow-up when something's missing, tells you when a task is ready to park, runs due upgrades, and reads failing checks. It never answers for you, marks a task Done, merges or closes anything. A wake that finds the chat busy waits for the next tick.
+  - **An old `/loop 2m /grooveherdr:watch` is deleted** by `/grooveherdr:watch start` and `/grooveherdr:status`. `watch.py ensure-loop` (used by `space.py open` and `restart_herdr.py`) now just makes sure the board runs.
+
 ## [0.5.1] - 2026-12-06
 
 ### 🔧 Changes

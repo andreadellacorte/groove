@@ -388,7 +388,19 @@ def close_space(sp, sessions, sleep=time.sleep):
 
 # ---------------------------------------------------------------- curses UI
 
-def run_ui(load, interval):
+def start_tick():
+    """The watch, every two minutes, in the background: `watch.py tick` checks without a Claude turn and wakes the
+    grooveherdr session only when there's something for it to act on. Its last output goes to tick.log."""
+    try:
+        os.makedirs(groovespaces.state_dir(), exist_ok=True)
+        log = open(os.path.join(groovespaces.state_dir(), "tick.log"), "w")
+        subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.py"), "tick"],
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    except Exception:
+        pass
+
+
+def run_ui(load, interval, tick=None):
     import curses
 
     def main(scr):
@@ -429,7 +441,11 @@ def run_ui(load, interval):
                 if pick:
                     sel = pick[0]
 
+        ticked = 0.0
         while True:
+            if tick and time.time() - ticked > groovespaces.WATCH_EVERY:
+                tick()
+                ticked = time.time()
             if time.time() - loaded > interval:
                 full = time.time() - full_at > 60
                 reload(full)
@@ -660,7 +676,7 @@ def main():
         model = load(full=True)
         print(json.dumps(model, indent=2, default=str) if a.json else render_text(model))
         return
-    if run_ui(load, a.interval) == "reload":
+    if run_ui(load, a.interval, tick=None if a.report else start_tick) == "reload":
         reload_in_place()
 
 

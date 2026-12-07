@@ -956,94 +956,73 @@ class AutoUpgrade(unittest.TestCase):
         self.assertEqual(again.strip().splitlines()[0], "no change", "tried a moment ago: not due again yet")
 
 
-class WatchLoop(unittest.TestCase):
-    """watch.py ensure-loop sends `/grooveherdr:watch start` (safe to repeat: the session checks CronList) to a
-    ready, idle grooveherdr session, waiting for one with --wait instead of giving up (#55)."""
+class WatchTick(unittest.TestCase):
+    """watch.py tick: the board's token-free watch. It wakes the grooveherdr session only for what it acts on, and
+    never types into a busy or unready session: the wake waits for the next tick."""
 
-    START = "w1:p1 /grooveherdr:watch start"
-
-    def ensure(self, agents=("idle",), ready=True, ticks_ago=None, enabled=True, args=(), refuse=0):
+    def tick(self, agents=("idle",), ready=True, before=(), after=(), enabled=True, pending=None):
         t = Path(tempfile.mkdtemp())
         (t / "bin").mkdir()
-        self._last_bin = str(t / "bin")
         stub = t / "bin" / "herdr"
         stub.write_text(ENSURE_HERDR.format(python=sys.executable))
         stub.chmod(0o755)
-        (t / "bin" / "state.json").write_text(json.dumps({"agents": list(agents), "ready": ready, "refuse": refuse}))
+        (t / "bin" / "state.json").write_text(json.dumps({"agents": list(agents), "ready": ready}))
         state, cfg = t / "state", t / "cfg"
         state.mkdir()
         cfg.mkdir()
-        if ticks_ago is not None:
-            (state / "watch-heartbeat").write_text("{:.0f}\n".format(time.time() - ticks_ago))
         if not enabled:
             (cfg / "watch.json").write_text(json.dumps({"enabled": False}))
         env = dict(os.environ, PATH="{}:{}".format(stub.parent, os.environ["PATH"]),
                    HERDR_PLUGIN_STATE_DIR=str(state), HERDR_PLUGIN_CONFIG_DIR=str(cfg))
-        p = subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "ensure-loop", "--poll", "0.05"] + list(args),
-                           capture_output=True, text=True, env=env, timeout=30)
-        self.assertEqual(p.returncode, 0, p.stderr)
+        env.pop("HERDR_PANE_ID", None)
+        report = t / "report.json"
+        out = []
+        for i, agents_now in enumerate((before, after)):
+            report.write_text(json.dumps(watch_report(agents_now)))
+            if i == 1 and pending is not None:
+                st = json.loads((state / "watch.json").read_text())
+                st["pending_wake"] = pending
+                (state / "watch.json").write_text(json.dumps(st))
+            p = subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "tick", "--report", str(report)],
+                               capture_output=True, text=True, env=env, timeout=30)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            out.append(p.stdout.strip())
         log = t / "bin" / "prompts.log"
-        return p.stdout.strip(), log.read_text().splitlines() if log.exists() else []
+        st = json.loads((state / "watch.json").read_text()) if (state / "watch.json").exists() else {}
+        return out, (log.read_text().splitlines() if log.exists() else []), st
 
-    def test_sends_the_start_to_a_stopped_loop_once(self):
-        self.assertEqual(self.ensure(ticks_ago=900), ("start sent", [self.START]))
+    def test_a_task_worker_finishing_wakes_the_grooveherdr(self):
+        out, prompts, _ = self.tick(before=[("w2:p1", "working", 3, "gt-0001")], after=[("w2:p1", "idle", 4, "gt-0001")])
+        self.assertEqual(out[0], "baseline")
+        self.assertEqual(len(prompts), 1)
+        self.assertTrue(prompts[0].startswith("w1:p1 /grooveherdr:watch act worker-finished GT-0001"), prompts)
 
-    def test_leaves_a_running_loop_alone(self):
-        self.assertEqual(self.ensure(ticks_ago=30), ("running", []))
+    def test_an_ordinary_session_finishing_doesnt(self):
+        out, prompts, _ = self.tick(before=[("w2:p1", "working", 3, "notes")], after=[("w2:p1", "idle", 4, "notes")])
+        self.assertEqual(prompts, [])
+        self.assertIn("no wake", out[1])
 
-    def test_never_types_into_a_busy_or_unready_session(self):
-        result, prompts = self.ensure(agents=("working",), ticks_ago=900)
-        self.assertEqual((result, prompts), ("the grooveherdr session is working; not sent", []))
-        self.assertEqual(self.ensure(ready=False, ticks_ago=900)[1], [])
-        self.assertEqual(self.ensure(agents=(None,), ticks_ago=900), ("no agent in the grooveherdr chat pane", []))
+    def test_never_types_into_a_busy_session_and_keeps_the_wake(self):
+        out, prompts, st = self.tick(agents=("working",), before=[("w2:p1", "working", 3, "gt-0001")],
+                                     after=[("w2:p1", "idle", 4, "gt-0001")])
+        self.assertEqual(prompts, [])
+        self.assertIn("wake pending", out[1])
+        self.assertTrue(st["pending_wake"] and st["pending_wake"][0].startswith("worker-finished GT-0001"))
+        out, prompts, _ = self.tick(ready=False, before=[("w2:p1", "working", 3, "gt-0001")],
+                                    after=[("w2:p1", "idle", 4, "gt-0001")])
+        self.assertEqual(prompts, [], "not ready: nothing typed")
 
-    def test_waits_for_a_busy_session_to_go_idle(self):
-        """#55: it used to give up for good when the session was busy at that moment."""
-        result, prompts = self.ensure(agents=("working", "working", "blocked", "idle"), ticks_ago=900,
-                                      args=["--wait", "10"])
-        self.assertEqual((result, prompts), ("start sent", [self.START]))
+    def test_a_pending_wake_goes_out_with_the_next_tick(self):
+        out, prompts, st = self.tick(before=[("w2:p1", "idle", 3)], after=[("w2:p1", "idle", 3)],
+                                     pending=["upgrade-due hub"])
+        self.assertEqual(prompts, ["w1:p1 /grooveherdr:watch act upgrade-due hub"])
+        self.assertEqual(st["pending_wake"], [])
 
-    def test_waits_for_the_session_to_come_back_after_a_restart(self):
-        """Right after a restart herdr may not have resumed the chat pane's agent yet."""
-        since = str(time.time() - 5)
-        result, prompts = self.ensure(agents=(None, None, "idle"), ticks_ago=900, args=["--since", since, "--wait", "10"])
-        self.assertEqual((result, prompts), ("start sent", [self.START]))
-
-    def test_retries_when_a_restored_agent_doesnt_take_prompts_yet(self):
-        """Seen in a real restart: one second in, `agent get` listed the chat pane's agent as ready and idle, but
-        `agent prompt` answered agent_not_found."""
-        since = str(time.time() - 1)
-        result, prompts = self.ensure(ticks_ago=900, refuse=2, args=["--since", since, "--wait", "10"])
-        self.assertEqual((result, prompts), ("start sent", [self.START]))
-        result, prompts = self.ensure(ticks_ago=900, refuse=99, args=["--since", since, "--wait", "0.2"])
-        self.assertTrue(result.startswith("couldn't send the start"), result)
-
-    def test_after_a_restart_it_sends_without_waiting_for_a_check(self):
-        """#55: it used to wait up to 300 s for a check before starting anything. A check from just before the
-        restart doesn't prove a loop survived, and the start is safe to repeat, so it's sent at once."""
-        since = str(time.time() - 10)
-        started = time.time()
-        result, prompts = self.ensure(ticks_ago=30, args=["--since", since, "--wait", "1800"])
-        self.assertEqual((result, prompts), ("start sent", [self.START]))
-        self.assertLess(time.time() - started, 10)
-
-    def test_later_returns_at_once_and_sends_from_the_background(self):
-        """space.py open runs from a key binding: a busy session hands the wait to a background ensure-loop."""
-        started = time.time()
-        result, _ = self.ensure(agents=("working", "working", "idle"), ticks_ago=900, args=["--later", "--wait", "20"])
-        self.assertEqual(result, "busy; the watch starts when the grooveherdr session is idle")
-        self.assertLess(time.time() - started, 5)
-        log = Path(self._last_bin) / "prompts.log"
-        for _ in range(100):
-            if log.exists():
-                break
-            time.sleep(0.1)
-        self.assertEqual(log.read_text().splitlines(), [self.START])
-
-    def test_does_nothing_for_a_watch_never_used_or_turned_off(self):
-        self.assertEqual(self.ensure(), ("not in use", []))
-        self.assertEqual(self.ensure(ticks_ago=900, enabled=False), ("off", []))
-
+    def test_off_means_off(self):
+        out, prompts, _ = self.tick(enabled=False, before=[("w2:p1", "working", 3, "gt-0001")],
+                                    after=[("w2:p1", "idle", 4, "gt-0001")])
+        self.assertEqual(out, ["watch off", "watch off"])
+        self.assertEqual(prompts, [])
 
 class BoardRead(unittest.TestCase):
     """Unread is herdr's own `done`, which clears when the pane is focused: the board keeps no record of its own."""

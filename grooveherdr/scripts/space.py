@@ -3,7 +3,7 @@
 `grooveherdr`) on the left and the board on the right. Safe to run any number of times.
 
   open    focus the space if it exists (restarting the chat's Claude session if it exited, the board, which
-          herdr's restore doesn't re-run, and the watch loop if it stopped: watch.py ensure-loop), or create it:
+          herdr's restore doesn't re-run; the board runs the watch), or create it:
           `herdr workspace create`, then herdr's `layout.apply` replaces its first tab with chat + board,
           then `herdr agent start grooveherdr` in the chat pane. Never creates a second space and never
           touches any other space.
@@ -232,11 +232,7 @@ def cmd_open(a):
         else:
             result["agent"] = "running"
         result["board"] = ensure_board(ws["workspace_id"])
-        if result["agent"] == "running":
-            import watch
-            result["watch"] = watch.ensure_loop()  # no waiting here: open runs from a key binding
-            if result["watch"] and result["watch"].startswith(watch.BUSY):
-                result["watch"] = watch.ensure_loop_later()
+        # the board runs the watch (`watch.py tick` every two minutes), so a running board is a running watch
     else:
         code, data = herdr("workspace", "create", "--cwd", home, "--label", label, "--no-focus")
         if code != 0:
