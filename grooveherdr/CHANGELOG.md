@@ -4,6 +4,18 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-07
+
+### ⚠️ Changes in what you see
+
+- **The grooveherdr upgrades on its own by default.** Groovespaces and grooveherdr itself that are behind come up as `upgrade due`, at most once an hour each, and the grooveherdr runs `/grooveherdr:upgrade <target> --auto`. The guardrails are unchanged: it stops and notifies you when a migration would change a repo's state, the tree isn't clean or agents are busy, and it never restarts herdr. To turn it off, tell the grooveherdr "stop upgrading on your own" (`watch.py config --auto-upgrade off`); `--auto-upgrade on` turns it back on. A setting you saved before stays as it is.
+
+### 🐞 Fixes
+
+- **A grooveherdr chat resumed by a herdr restart is still the coordinator.** It's started with `GROOVE_WORKLOG_GATE=off` and `GROOVEHERDR_COORDINATOR=1` through `claude --settings`, but herdr's restore resumes it without them. So the worklog gate came back (sending quiet watch checks back after midnight for "no daily log"), and the home guard took it for an outsider.
+  - **The gate:** `space.py open` and `setup.py install` now set `GROOVE_WORKLOG_GATE=off` in the home's `.claude/settings.local.json` (never committed; other keys kept). Only the grooveherdr works in its home, so the home needs no gate, and it holds across a resume.
+  - **The guard:** the home guard also knows the grooveherdr by its pane, the grooveherdr space's chat.
+
 ## [0.5.2] - 2026-12-07
 
 ### 🐞 Fixes

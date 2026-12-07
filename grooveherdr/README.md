@@ -20,7 +20,7 @@ herdr plugin install andreadellacorte/groove/grooveherdr --yes  # herdr side: th
 python3 "$(herdr plugin list --json | python3 -c 'import json,sys; print(next(p["plugin_root"] for p in json.load(sys.stdin)["result"]["plugins"] if p["plugin_id"]=="grooveherdr"))')/scripts/setup.py" install
 ```
 
-`setup.py install` sets the home (the current folder when it's a groovespace, or `--home DIR`), adds the keys, the tab-bar status and the priority Agents panel, and reloads herdr. If your `config.toml` sets `tab_bar_right` as an inline array, it's rewritten as `[[ui.tab_bar_right]]` tables first, with a backup. `setup.py remove` takes the settings out again; they sit between marker lines in `~/.config/herdr/config.toml`. From a checkout, use `herdr plugin link /path/to/groove/grooveherdr` instead of `herdr plugin install`.
+`setup.py install` sets the home (the current folder when it's a groovespace, or `--home DIR`) and turns groove's worklog gate off there (in its `.claude/settings.local.json`: only the grooveherdr works in its home, and the setting holds when herdr resumes the chat), adds the keys, the tab-bar status and the priority Agents panel, and reloads herdr. If your `config.toml` sets `tab_bar_right` as an inline array, it's rewritten as `[[ui.tab_bar_right]]` tables first, with a backup. `setup.py remove` takes the settings out again; they sit between marker lines in `~/.config/herdr/config.toml`. From a checkout, use `herdr plugin link /path/to/groove/grooveherdr` instead of `herdr plugin install`.
 
 The tab-bar entry and the board don't record that folder, which changes on every `herdr plugin update`. They call `run` in grooveherdr's config folder, which finds the plugin each time. After updating from 0.1.0 or 0.1.1, run `setup.py install` once more.
 
@@ -75,7 +75,7 @@ Every two minutes the **board** runs the check (`scripts/watch.py tick`), with n
 
 **New releases show up by themselves.** "Behind" compares with the newest versions in Claude Code's copy of the groove marketplace, and Claude Code refreshes that copy only now and then. So each check runs `claude plugin marketplace update groove` first when the copy is over an hour old; `/grooveherdr:status` does the same.
 
-**Upgrading on its own.** Tell the grooveherdr to "upgrade on your own" (`watch.py config --auto-upgrade on`). It's off unless turned on. With it on, whatever is behind comes up as `upgrade due` at most once an hour each, and the grooveherdr runs `/grooveherdr:upgrade <target> --auto`. That mode:
+**Upgrading on its own** (on by default). Whatever is behind comes up as `upgrade due` at most once an hour each, and the grooveherdr runs `/grooveherdr:upgrade <target> --auto`. To stop it, tell the grooveherdr to "stop upgrading on your own" (`watch.py config --auto-upgrade off`); `--auto-upgrade on` turns it back on. That mode:
 - **Asks nothing,** for a groovespace whose upgrade only moves the plugin and `groove-version`, and for grooveherdr itself.
 - **Stops and notifies you instead** when a migration would change a repo's state, the tree isn't clean, or agents are busy. It tries again an hour later.
 - **Never restarts herdr.** It reloads the board in place, logs the upgrade, and tells you once that a herdr restart loads the rest.

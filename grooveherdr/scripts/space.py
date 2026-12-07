@@ -191,6 +191,35 @@ def seed(no_seed):
 COORDINATOR_SETTINGS = '{"env": {"GROOVE_WORKLOG_GATE": "off", "GROOVEHERDR_COORDINATOR": "1"}}'
 
 
+HOME_ENV = {"GROOVE_WORKLOG_GATE": "off"}
+
+
+def ensure_home_settings(home):
+    """The gate off for sessions in the home, in its .claude/settings.local.json (never committed). `--settings` sets it
+    only for a chat this script starts: herdr's restore resumes the chat without it, and the gate came back. Only
+    the grooveherdr works in its home (any other session there is told so), so the home needs no gate. Other keys in
+    the file are kept; a file that isn't valid JSON is left alone. Returns a line to report, or ""."""
+    path = os.path.join(home, ".claude", "settings.local.json")
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        data = {}
+    except Exception:
+        return "{} isn't valid JSON: the worklog gate stays on there".format(path)
+    if not isinstance(data, dict):
+        return ""
+    env = data.setdefault("env", {})
+    if all(env.get(k) == v for k, v in HOME_ENV.items()):
+        return ""
+    env.update(HOME_ENV)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    return "worklog gate off for the home's sessions ({})".format(path)
+
+
 def coordinator_args(claude_args):
     """claude's arguments for the grooveherdr chat: the user's, plus the gate-off settings unless they pass their
     own --settings (claude reads one)."""
@@ -222,6 +251,9 @@ def cmd_open(a):
     home = os.path.realpath(os.path.expanduser(a.home or cfg.get("home")))
     claude_args = shlex.split(a.claude_args if a.claude_args is not None else cfg.get("claude_args", ""))
     result = {"space": None, "created": False, "agent": None}
+    note = ensure_home_settings(home)
+    if note:
+        result["home_settings"] = note
     ws = find_space(label)
     if ws:
         result["space"] = ws["workspace_id"]

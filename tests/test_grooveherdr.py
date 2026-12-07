@@ -936,6 +936,18 @@ class AutoUpgrade(unittest.TestCase):
         self.assertEqual(self.w.upgrades_due(self.report, {"auto_upgrade": True}, {"hub": now - 3700}, now),
                          ["hub", "grooveherdr"])
 
+    def test_on_by_default_and_off_when_asked(self):
+        state = Path(tempfile.mkdtemp())
+        env = dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=str(state))
+        settings = lambda: json.loads(subprocess.run(  # noqa: E731
+            [sys.executable, str(SCRIPTS / "watch.py"), "config"] + args, capture_output=True, text=True, env=env).stdout)
+        args = []
+        self.assertTrue(settings()["auto_upgrade"])
+        args = ["--auto-upgrade", "off"]
+        self.assertFalse(settings()["auto_upgrade"])
+        args = []
+        self.assertFalse(settings()["auto_upgrade"], "off stays off")
+
     def test_check_prints_it_and_remembers_the_attempt(self):
         state = Path(tempfile.mkdtemp())
         (state / "cfg").mkdir()
@@ -943,13 +955,14 @@ class AutoUpgrade(unittest.TestCase):
         report = state / "report.json"
         report.write_text(json.dumps(self.report))
         check = [sys.executable, str(SCRIPTS / "watch.py"), "check", "--report", str(report)]
+        config = [sys.executable, str(SCRIPTS / "watch.py"), "config", "--auto-upgrade"]
+        subprocess.run(config + ["off"], capture_output=True, text=True, env=env)
         subprocess.run(check, capture_output=True, text=True, env=env)  # the baseline
         self.assertEqual(subprocess.run(check, capture_output=True, text=True, env=env).stdout.strip(), "no change",
-                         "auto-upgrade is off by default")
-        subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "config", "--auto-upgrade", "on"],
-                       capture_output=True, text=True, env=env)
+                         "turned off: nothing is due")
+        (state / "cfg" / "watch.json").unlink()
         out = subprocess.run(check, capture_output=True, text=True, env=env).stdout
-        self.assertIn("upgrade due: hub (run /grooveherdr:upgrade hub --auto)", out)
+        self.assertIn("upgrade due: hub (run /grooveherdr:upgrade hub --auto)", out, "on by default")
         self.assertIn("upgrade due: grooveherdr (run /grooveherdr:upgrade grooveherdr --auto)", out)
         self.assertNotIn("change", out, "nothing else changed")
         again = subprocess.run(check, capture_output=True, text=True, env=env).stdout
@@ -1213,6 +1226,31 @@ class CoordinatorHome(unittest.TestCase):
         elsewhere = self.t / "other"
         elsewhere.mkdir()
         self.assertEqual(self.guard(elsewhere), "", "silent outside the home")
+
+    def test_a_resumed_coordinator_is_known_by_its_pane(self):
+        bin_ = self.t / "bin"
+        bin_.mkdir()
+        (bin_ / "herdr").write_text(ENSURE_HERDR.format(python=sys.executable))
+        (bin_ / "herdr").chmod(0o755)
+        (bin_ / "state.json").write_text(json.dumps({"agents": ["idle"]}))
+        path = "{}:{}".format(bin_, os.environ["PATH"])
+        self.assertEqual(self.guard(self.home, HERDR_PANE_ID="w1:p1", PATH=path), "",
+                         "the grooveherdr space's chat pane, resumed without its env")
+        self.assertIn("only the grooveherdr session writes here", self.guard(self.home, HERDR_PANE_ID="w2:p1", PATH=path))
+
+    def test_the_home_runs_without_the_worklog_gate(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import space
+        settings = self.home / ".claude" / "settings.local.json"
+        self.assertIn("worklog gate off", space.ensure_home_settings(str(self.home)))
+        self.assertEqual(json.loads(settings.read_text())["env"], {"GROOVE_WORKLOG_GATE": "off"})
+        self.assertEqual(space.ensure_home_settings(str(self.home)), "", "already set")
+        settings.write_text(json.dumps({"model": "opus", "env": {"X": "1"}}))
+        space.ensure_home_settings(str(self.home))
+        self.assertEqual(json.loads(settings.read_text()), {"model": "opus", "env": {"X": "1", "GROOVE_WORKLOG_GATE": "off"}})
+        settings.write_text("{ nope")
+        self.assertIn("isn't valid JSON", space.ensure_home_settings(str(self.home)))
+        self.assertEqual(settings.read_text(), "{ nope")
 
     def test_agents_in_the_home_are_flagged(self):
         sys.path.insert(0, str(SCRIPTS))

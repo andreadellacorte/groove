@@ -54,7 +54,7 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
 
 ## Auto mode (`--auto`)
 
-The watch's `upgrade due` lines ask for this, with auto-upgrade on (`watch.py config --auto-upgrade on`, or the user saying "upgrade on your own"). It's the same steps with no questions, and stricter about when to stop:
+The watch's `upgrade due` lines ask for this, with auto-upgrade on: the default, unless the user turned it off (`watch.py config --auto-upgrade off`, or "stop upgrading on your own"). It's the same steps with no questions, and stricter about when to stop:
 
 - **Stop and notify instead of upgrading a groovespace** (`herdr notification show "grooveherdr" --body "<what needs deciding> · <groovespace>" --sound request`):
   - when its tree isn't clean;
