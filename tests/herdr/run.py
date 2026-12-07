@@ -307,13 +307,30 @@ def ensure_session():
     log("herdr session {} ({})".format(SESSION, "started" if STARTED_SERVER else "already running"))
 
 
+def real_claude():
+    """The claude binary itself: the first on PATH that isn't this shim or an Omarchy account dispatcher
+    (~/.local/state/omarchy/agent-accounts/bin), which finds "the real claude" on PATH and would find the shim."""
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        path = os.path.join(d, "claude")
+        if not d or os.path.realpath(d) == os.path.realpath(str(SHIM)) or "/omarchy/agent-accounts/bin" in d:
+            continue
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return shutil.which("claude")
+
+
 def write_shim():
     """A `claude` that adds --plugin-dir, for the front of the herdr server's PATH. Panes inherit the server's
     environment, so the lead and every worker groove starts with `herdr agent start --kind claude` run it."""
-    real = shutil.which("claude")
+    real = real_claude()
     SHIM.mkdir(parents=True, exist_ok=True)
     shim = SHIM / "claude"
-    shim.write_text('#!/bin/sh\nexec {} --plugin-dir {} "$@"\n'.format(shlex.quote(real), shlex.quote(PLUGIN_DIR)))
+    # Omarchy's account dispatcher would pick the shim as "the real claude" and call it again, without end, so the
+    # shim calls the real binary itself and sets the account's config folder the way the dispatcher does.
+    account = ('[ -z "${CLAUDE_CONFIG_DIR:-}" ] && command -v omarchy-agent-account-home >/dev/null 2>&1 && '
+               'h=$(omarchy-agent-account-home claude 2>/dev/null) && [ -n "$h" ] && export CLAUDE_CONFIG_DIR="$h"\n')
+    shim.write_text('#!/bin/sh\n{}exec {} --plugin-dir {} "$@"\n'.format(
+        account, shlex.quote(real), shlex.quote(PLUGIN_DIR)))
     shim.chmod(0o755)
     return SHIM
 

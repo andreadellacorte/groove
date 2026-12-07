@@ -8,6 +8,7 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ### 🐞 Fixes
 
+- **The herdr end-to-end check's `--plugin-dir` shim works with Omarchy's account dispatcher.** Omarchy now puts a `claude` dispatcher on PATH that runs the first other `claude` it finds, which was the shim, which called the dispatcher again, without end, so the lead never started. The shim now runs the real binary and sets the selected account's config folder itself.
 - **Windows, first steps** (#66, from a user's notes; Windows still isn't supported): groove's scripts print UTF-8 even where the console's code page can't show ✓ (install crashed with `UnicodeEncodeError`), and admin-install says plainly when there's no git identity to commit with, and how to set one. The README's requirements say the hooks need a real `python3`.
 
 ### 🔧 Changes
