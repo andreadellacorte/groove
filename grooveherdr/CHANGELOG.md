@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-08
+
+### 🐞 Fixes
+
+- **The board's tick asks for the morning brief once a day, not again and again.** On 8 Dec the grooveherdr got `act daily-start-due` four times after the brief was written and committed. Two causes:
+  - **`daily_woken` was lost on every other check.** Each check saved the watch's state file with four keys only, dropping what `daily_lines()` had recorded, so the day's line came back. The save now keeps every key.
+  - **Stale and repeated lines waited in `pending_wake`.** When the grooveherdr was busy, undelivered lines stacked up and went out later. Repeats are now collapsed, and a `daily-start-due` or `daily-end-due` is dropped once it's no longer due (the brief or the close is in the home's log, which `daily.due()` already checks).
+
 ## [0.7.1] - 2026-12-07
 
 ### 🐞 Fixes

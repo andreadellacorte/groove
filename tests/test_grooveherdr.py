@@ -1135,6 +1135,40 @@ class WatchTick(unittest.TestCase):
             else:
                 os.environ["HERDR_PLUGIN_STATE_DIR"] = saved_env
 
+    def test_the_day_wakes_once_across_checks(self):
+        """8 Dec: run_check saved the state with four keys only, dropping daily_woken on every other check, so the
+        morning brief was asked for again and again."""
+        sys.path.insert(0, str(SCRIPTS))
+        import daily
+        import watch
+        state = Path(tempfile.mkdtemp())
+        report = state / "report.json"
+        report.write_text(json.dumps(watch_report([("w1:p1", "idle", 1)])))
+        saved_env, saved_due = os.environ.get("HERDR_PLUGIN_STATE_DIR"), daily.due
+        os.environ["HERDR_PLUGIN_STATE_DIR"] = str(state)
+        daily.due = lambda now, s: ["start"]
+        try:
+            asked = []
+            for _ in range(4):  # what the board's tick does: a check, then the day's lines
+                r = watch.run_check(str(report))
+                asked += watch.daily_lines(r["stored"] or {})
+            self.assertEqual(asked, ["daily-start-due"], "once, not on every other check")
+            self.assertIn("daily_woken", json.loads((state / "watch.json").read_text()))
+        finally:
+            daily.due = saved_due
+            if saved_env is None:
+                os.environ.pop("HERDR_PLUGIN_STATE_DIR", None)
+            else:
+                os.environ["HERDR_PLUGIN_STATE_DIR"] = saved_env
+
+    def test_pending_lines_are_collapsed_and_stale_day_lines_dropped(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        lines = ["daily-start-due", "upgrade-due hub", "daily-start-due", "", "upgrade-due hub", "daily-end-due"]
+        self.assertEqual(watch.still_wanted(lines, ["start", "end"]), ["daily-start-due", "upgrade-due hub", "daily-end-due"])
+        self.assertEqual(watch.still_wanted(lines, []), ["upgrade-due hub"],
+                         "the brief and the close were written meanwhile: no longer due")
+
     def test_off_means_off(self):
         out, prompts, _ = self.tick(enabled=False, before=[("w2:p1", "working", 3, "gt-0001")],
                                     after=[("w2:p1", "idle", 4, "gt-0001")])
@@ -1474,6 +1508,11 @@ class DailyAcross(unittest.TestCase):
         self.assertEqual(self.d.due(at("19:00"), {}), ["start", "end"])
         self.assertEqual(self.d.due(at("19:00"), {"daily": False}), [])
         self.assertEqual(self.d.due(at("09:00"), {"day_start": "10:00"}), [])
+        log = self.home / ".groove" / "memory" / "daily" / (datetime.now().date().isoformat() + ".md")
+        log.write_text("# today\n\n## Work log\n\n### Across groovespaces\n{}\nthe brief\n".format(self.d.BRIEF))
+        self.assertEqual(self.d.due(at("09:00"), {}), [], "the brief is in the home's log already")
+        log.write_text(log.read_text() + "\n## Day close across groovespaces\n{}\nthe close\n".format(self.d.CLOSE))
+        self.assertEqual(self.d.due(at("19:00"), {}), [], "and the close")
 
 
 class Runner(unittest.TestCase):
