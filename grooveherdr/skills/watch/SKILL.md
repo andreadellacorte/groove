@@ -42,6 +42,13 @@ The watch costs no Claude turns while nothing needs acting on: the board checks 
 5. **A ⚠ line about more than one loop:** list your scheduled tasks with CronList, and delete any that runs `/grooveherdr:watch` (the board watches now). Otherwise the checks came close together for another reason, such as checks run by hand: say nothing about it.
 6. **`config`**: pass the flags to `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" config` and show the result. `--follow <folder>` watches agents outside any groovespace whose folder is under it; `--repo <owner/name>` watches that repository's pull requests (needs `gh`); `--off` turns the watch off (the board's tick then does nothing); `--auto-upgrade off` stops you upgrading groovespaces and grooveherdr on your own ("stop upgrading on your own", "ask before upgrading"); it's on by default, and `--auto-upgrade on` turns it back on ("upgrade on your own"). `--keep-alive <tab label | agent name | session id> --heartbeat <file> [--stale <minutes>] [--resume-message <text>]` keeps a session going that's meant to run continuously ("keep the outreach session going"); its heartbeat is a file it touches as it runs, and if the session doesn't keep one yet, ask it to. `--no-keep-alive <target>` stops that. Folders, repositories and kept sessions stay in the user's own config folder.
 
+## Timed prompts
+
+When the user wants something sent to a session at a time ("at 9:43 tomorrow tell the outreach tab to …", "every weekday at 9 remind the notes session to …"), set it up so the board sends it, not a scheduled job of yours: those die with this session.
+- `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/timed.py" add --at HH:MM [--daily | --weekdays | --on YYYY-MM-DD] --to <tab label> --said "<the user's words, verbatim>" [--from "<their name>"] [--adds "<what you add>"] --record <where it's recorded, or none>`. With no `--daily`, `--weekdays` or `--on`, it goes out once, at the next HH:MM.
+- If it carries a decision of the user's, record it first (`/groove:decision`), then use `--decision D-x --in <groovespace>` in place of `--said` and `--record`.
+- `timed.py list` shows them, `remove <id>` drops one, `off` / `on` pause and resume them all. Say back what you set up in one line: when, to whom, what.
+
 ## Messages into other sessions
 
 - **Your own words** (a follow-up, a reminder) start with "The grooveherdr:", so they never read as the user's. Before sending one, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/relay.py" input <target>`: if it prints text (exit 1), someone is typing there, so don't send.
@@ -49,7 +56,7 @@ The watch costs no Claude turns while nothing needs acting on: the board checks 
 
 ## Constraints
 
-- What you may do on your own: notifications, `space.py board`, one follow-up to a task's own worker, and `/grooveherdr:upgrade --auto`. Never answer a question for the user, mark a task Done, merge, restart herdr, or close anything.
+- What you may do on your own: notifications, `space.py board`, one follow-up to a task's own worker, `/grooveherdr:upgrade --auto`, and setting up, listing or removing timed prompts the user asked for (the board sends them, not you). Never answer a question for the user, mark a task Done, merge, restart herdr, or close anything.
 - Notify only on what the script reports as new, so a lasting state notifies once.
 - Keep quiet checks quiet: one line, no extra commands.
 - Don't run bare `herdr`: it opens the TUI.

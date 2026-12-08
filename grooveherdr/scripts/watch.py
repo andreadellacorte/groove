@@ -12,7 +12,8 @@
                for what it acts on: an upgrade due, a task's worker that finished or went away, an agent in the
                grooveherdr's home, a pull request newly failing. A wake that finds the session busy waits for the next
                tick. A tick within a minute and a half of the last check does nothing, so a second board (the popup)
-               doesn't double it.
+               doesn't double it. Before anything else, every tick sends the timed prompts that are due
+               (timed.py), even with the watch off: each is something the user asked for.
   status       whether the watch loop is running (a check in the last few minutes), and whether this pane is
                the grooveherdr session's.
   ensure-loop  make sure the watch runs: the board runs `tick`, so this makes sure the board runs (`space.py board`),
@@ -25,7 +26,10 @@
   config       --follow DIR / --unfollow DIR: agents outside any groovespace to watch too, by folder (agents in
                groovespaces are always watched). --repo OWNER/NAME / --no-repo OWNER/NAME: repositories whose
                pull requests to watch (needs `gh`). --on / --off: the watch as a whole. --auto-upgrade on|off (on by default):
-               let the grooveherdr upgrade groovespaces and itself on its own (off unless turned on).
+               let the grooveherdr upgrade groovespaces and itself on its own. --daily on|off, --day-start HH:MM,
+               --day-end HH:MM: the brief and the close across groovespaces. --keep-alive TARGET --heartbeat FILE
+               [--stale MINUTES] [--resume-message TEXT] / --no-keep-alive TARGET: sessions to keep going
+               (keepalive.py). Timed prompts have their own script: timed.py.
 
 What it watches: every agent in a groovespace, and agents whose folder is under a followed one; never the
 grooveherdr session itself (its own checks would count as finished turns). After a herdr restart the sequence
@@ -34,6 +38,7 @@ numbers start again, so an agent whose number went down is re-baselined, not rep
 Usage: watch.py check [--notify] [--json] [--report FILE] | tick [--report FILE] | status [--json]
        | ensure-loop [--wait S] [--since UNIX] [--later]
        | config [--follow DIR] [--unfollow DIR] [--repo R] [--no-repo R] [--on | --off] [--auto-upgrade on|off]
+                [--daily on|off] [--day-start HH:MM] [--day-end HH:MM] [--keep-alive T --heartbeat F ...] [--no-keep-alive T]
 State: <state dir>/watch.json and watch-heartbeat. Settings: <config dir>/watch.json. Python 3.9, standard library only.
 """
 import argparse
@@ -90,7 +95,7 @@ def settings():
     return {"follow": s.get("follow", []), "repos": s.get("repos", []), "enabled": s.get("enabled", True),
             "auto_upgrade": s.get("auto_upgrade", True),  # on unless turned off (0.6.0)
             "daily": s.get("daily", True), "day_start": s.get("day_start", "08:00"), "day_end": s.get("day_end", "18:00"),
-            "keep_alive": s.get("keep_alive", [])}
+            "keep_alive": s.get("keep_alive", []), "timed": s.get("timed", []), "timed_off": s.get("timed_off", False)}
 
 
 def beat(now):
@@ -404,7 +409,19 @@ def deliver(text):
     return (code == 0 and "error" not in data), json.dumps(data)[:200]
 
 
+def timed_prompts():
+    """Send the timed prompts that are due (timed.py). First in every tick, and even with the watch off."""
+    try:
+        import timed
+        for line in timed.tick():
+            print(line)
+    except Exception as e:  # a broken timed prompt must not stop the watch
+        print("timed: {}".format(e))
+
+
 def cmd_tick(a):
+    if not a.report:
+        timed_prompts()
     if not settings()["enabled"]:
         print("watch off")
         return

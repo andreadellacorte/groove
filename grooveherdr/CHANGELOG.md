@@ -4,6 +4,20 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-08
+
+### ✨ New
+
+- **Timed prompts the board keeps, so they survive session restarts.** A Claude session's own scheduled jobs disappear with the session: quit it, or have it restart, and the next morning's timer is gone. Keep-alive covers loops that write a heartbeat; this covers the rest.
+  - **Setting one up:** `timed.py add --at 09:43 [--daily | --weekdays | --on YYYY-MM-DD] --to <tab> --said "<your words>" --record <link | none>`, or `--decision D-x` for a recorded decision. Or tell the grooveherdr what to send, when and to whom.
+  - **How it goes out:** the board's tick sends what's due, in the relay format under a "Scheduled for 09:43" line. It goes out only to a ready, idle session with nothing unsent in its input, so it may be a tick or two late. After three hours it tells you instead.
+  - **One-offs** are removed once they've gone out, and a missing session is reported once.
+  - **The watch off:** they keep firing, since each is something you asked for. `timed.py off` pauses them.
+
+### 🔧 Changes
+
+- `watch.py`'s description lists every `config` flag, and no longer says auto-upgrade is off by default.
+
 ## [0.10.0] - 2026-12-08
 
 ### ✨ New

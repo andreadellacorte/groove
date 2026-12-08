@@ -76,6 +76,13 @@ Every two minutes the **board** runs the check (`scripts/watch.py tick`), with n
 
 **New releases show up by themselves.** "Behind" compares with the newest versions in Claude Code's copy of the groove marketplace, and Claude Code refreshes that copy only now and then. So each check refreshes it (`claude plugin marketplace update groove`) when it's over an hour old, or at once when GitHub has a newer release tag than the copy (one `git ls-remote` per check): a release shows as behind within a check or two. `/grooveherdr:status` does the same.
 
+**Timed prompts.** "At 09:43, tell the outreach tab to start the morning batch", or "every weekday at 9". A Claude session's own scheduled jobs disappear when the session restarts, so the board keeps these instead. Tell the grooveherdr what to send, when and to which session, or use `timed.py add --at HH:MM [--daily | --weekdays | --on YYYY-MM-DD] --to <tab> --said "<your words>" --record <link | none>`. `--decision D-x` sends a recorded decision instead.
+- **Survives restarts:** the board's tick sends what's due, so it doesn't matter if the session restarted. The board does need to be running.
+- **Keeps firing with the watch off:** each one is something you asked for. `timed.py off` pauses them all.
+- **Format:** each goes out in the relay format, your words verbatim, under a "Scheduled for 09:43" line.
+- **When the target isn't free:** it waits while the session is busy, asking something, or has unsent text in its input. After three hours it tells you instead.
+- **One-offs** are removed once they've gone out.
+
 **Keeping a session going.** Some sessions are meant to run continuously, such as a loop that works through a list on its own schedule. They stop when their Claude session restarts or sleeps: their scheduled jobs live only as long as the session. Tell the grooveherdr to keep such a session going (`watch.py config --keep-alive <tab label> --heartbeat <file> --stale <minutes>`). The session touches the heartbeat file as it runs. The board's tick then checks it every two minutes, so this survives restarts:
 - **Heartbeat older than the limit, session idle:** the session gets a resume message, at most once per limit.
 - **Its output says the browser extension isn't connected:** you get a notification with how to reconnect, once per occurrence.
@@ -103,6 +110,7 @@ The tab bar and the board say `watch off` when no check has run for 6 minutes.
 
 They're also usable on their own, in Python 3.9 with the standard library:
 
+- `scripts/timed.py add | list | remove | off | on | check`: timed prompts (above); the board's tick runs `check`.
 - `scripts/keepalive.py check [--dry-run]`: the sessions kept going (above); the board's tick runs it.
 - `scripts/relay.py send | input`: messages into other sessions for the user. `send --decision D-x` sends a decision recorded with groove's `/groove:decision`, word for word.
 - `scripts/records.py`: reads a groovespace's decisions record, for the relay and the daily brief. The user's words come first, verbatim and dated, then "the grooveherdr adds: …", then where the decision is recorded. It refuses to send without the user's words, or over text someone hasn't sent yet in the target's input.
