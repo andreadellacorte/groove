@@ -24,6 +24,7 @@ repo: ../api                   # groove: where the work happens; optional
 worktree: /code/GRV-0042-retry-guard   # groove: true asks /groove:session-start for one, which then records its absolute path; empty: the repo itself; optional
 link: https://github.com/org/api/issues/12    # groove: external issue, never synced; optional
 session: 3f9c2a1e-…            # groove: the worker's Claude session id, for a resume; session-start and session-park set it; optional
+decisions: [D-0003]            # groove: the user's decisions this task carries out (.groove/memory/decisions.md); its brief quotes them; optional
 ---
 
 ## Description
@@ -51,7 +52,7 @@ What changed and why.
 <!-- SECTION:FINAL_SUMMARY:END -->
 ```
 
-Backlog.md keeps keys it doesn't know (`kind`, `repo`, `worktree`, `link`, `session`) when it edits a task. Leave out empty sections. Quote titles with single quotes, doubling any `'` inside.
+Backlog.md keeps keys it doesn't know (`kind`, `repo`, `worktree`, `link`, `session`, `decisions`) when it edits a task. Leave out empty sections. Quote titles with single quotes, doubling any `'` inside.
 
 Scrapped work is `Done` with the label `scrapped` and a Final Summary that gives the reasons.
 
@@ -66,7 +67,7 @@ With the CLI, `backlog task edit <id> … --plain`:
 - scrapping: `--final-summary "Scrapped: <reasons>" --add-label scrapped -s Done`
 - labels and dependencies: `--add-label`, `--remove-label`, `--dep <ids>`
 
-Never mark a task Done without a Final Summary, and not before the user confirms. Backlog.md has no flags for groove's fields (`kind`, `repo`, `worktree`, `link`, `session`): edit them in the file. Without the CLI, edit the file and set `updated_date`.
+Never mark a task Done without a Final Summary, and not before the user confirms. Backlog.md has no flags for groove's fields (`kind`, `repo`, `worktree`, `link`, `session`, `decisions`): edit them in the file. Without the CLI, edit the file and set `updated_date`.
 
 ## Archiving
 

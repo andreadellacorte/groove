@@ -18,7 +18,7 @@ from datetime import date
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import config, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
+from groove import config, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
 
 
 def rules(cfg):
@@ -96,6 +96,16 @@ def status_lines(cfg):
         parts = ["{} {}".format(counts[s], s) for s in ("In Progress", "To Do") if counts.get(s)]
         return "Tasks: " + (", ".join(parts) if parts else "none open") + " (`/groove:task-list` for details)."
 
+    def decided():
+        ds = decisions(ROOT)
+        if not ds:
+            return ""
+        active = [d for d in ds if d["status"] == "active"]
+        due = deviations_due(ds, date.today().isoformat())
+        return "Decisions: {} active, latest {} ({}){} (`/groove:decision`).".format(
+            len(active), ds[-1]["id"], ds[-1]["date"][:10],
+            "; {} deviation{} due for review".format(len(due), "" if len(due) == 1 else "s") if due else "")
+
     def graph():
         path = get(cfg, "graph.path")
         if not path:
@@ -104,7 +114,7 @@ def status_lines(cfg):
         nodes = sum(1 for d, _, fs in os.walk(full) for f in fs if f.endswith(".md") and f != "README.md")
         return "Graph: {} ({} nodes).".format(path, nodes)
 
-    for fn in (version, today_log, pending_capture, tasks, graph):
+    for fn in (version, today_log, pending_capture, tasks, decided, graph):
         add(fn)
     return "## Status\n" + "\n".join(lines) if lines else ""
 

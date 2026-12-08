@@ -4,6 +4,16 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-08
+
+### ✨ New
+
+- **Decisions travel by ID, in the user's own words.** These use groove 2.5's decisions record.
+  - **`relay.py send --decision D-x [--in <groovespace>]`** sends a recorded decision word for word, with its date and who said it, and points at the record. Nobody re-types the user's words.
+  - **`/grooveherdr:status tell`** records a decision first, then sends it by ID.
+  - **The daily brief** lists, for each groovespace, the decisions recorded since its last log and any deviations due for review. It names them; their words stay in the record.
+  - **`scripts/records.py`** reads a groovespace's decisions record. It's read-only, and grooveherdr keeps its own reader.
+
 ## [0.9.0] - 2026-12-08
 
 ### ✨ New

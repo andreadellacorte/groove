@@ -105,10 +105,27 @@ class Stats(unittest.TestCase):
         self.assertEqual(run_hook(STATS, {}, make_repo(index_md=None)).returncode, 1)
 
 
+class Decisions(unittest.TestCase):
+    def test_parse(self):
+        text = ("# Decisions\n\n## D-0001 — Always on\n- date: 2026-12-08 12:00 · by: Sam · status: superseded by D-0002\n"
+                "- source: daily log 2026-12-08\n\n> Keep it running.\n>\n> All the time.\n\n### Deviations\n"
+                "- 2026-12-08: Paused · review 2026-12-01 · open\n- 2026-12-02: Slower · review 2026-12-05 · closed 2026-12-04: ok\n"
+                "\n## D-0002 — Weekdays\n- date: 2026-12-09 08:00 · by: the user · status: active\n- supersedes: D-0001\n\n> Weekdays only.\n")
+        a, b = groove.parse_decisions(text)
+        self.assertEqual((a["id"], a["title"], a["by"], a["status"], a["source"]),
+                         ("D-0001", "Always on", "Sam", "superseded by D-0002", "daily log 2026-12-08"))
+        self.assertEqual(a["said"], "Keep it running.\n\nAll the time.")
+        self.assertEqual([(v["state"], v["closed"], v["note"]) for v in a["deviations"]],
+                         [("open", "", ""), ("closed", "2026-12-04", "ok")])
+        self.assertEqual((b["supersedes"], b["deviations"]), ("D-0001", []))
+        self.assertEqual([(d["id"], v["n"]) for d, v in groove.deviations_due([a, b], "2026-12-08")], [("D-0001", 1)])
+        self.assertEqual(groove.parse_decisions(""), [])
+
+
 class Syntax(unittest.TestCase):
     def test_python_scripts_run_on_3_9_syntax(self):
         import ast
-        for f in [ROOT / "lib" / "groove.py"] + sorted(SKILLS.glob("*/scripts/*.py")):
+        for f in [ROOT / "lib" / "groove.py"] + sorted(SKILLS.glob("*/scripts/*.py")) + sorted((ROOT / "scripts").glob("*.py")):
             with self.subTest(file=str(f.relative_to(ROOT))):
                 ast.parse(f.read_text(), feature_version=(3, 9))
 
