@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-08
+
+### 🐞 Fixes
+
+- **The daily brief and close show a long task title whole.** Backlog.md folds a long title over lines (`title: >-`), and `daily.py` showed `>-`. Its reader now handles folded and literal blocks, and values that go on in indented lines. The board's titles come from herdr, so they were never affected.
+
+Nothing to migrate.
+
 ## [0.12.1] - 2026-12-08
 
 ### 🐞 Fixes

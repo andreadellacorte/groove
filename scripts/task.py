@@ -125,8 +125,15 @@ def set_fields(path, fields):
             lines.append(new)
         else:
             end = idx + 1
-            while end < len(lines) and re.match(r"^[ \t]+-|^[ \t]*-[ \t]", lines[end]):
-                end += 1  # a block list under the key goes with it
+            # what belongs to the key goes with it: a block list, a block scalar's or a long value's indented lines
+            while end < len(lines):
+                if re.match(r"^[ \t]+\S|^-([ \t]|$)", lines[end]):
+                    end += 1
+                elif not lines[end].strip() and re.match(r"^[ \t]+\S", next(
+                        (l for l in lines[end + 1:] if l.strip()), "")):
+                    end += 1  # an empty line inside a block scalar
+                else:
+                    break
             lines[idx:end] = [new]
     with open(path, "w") as f:
         f.write(m.group(1) + "\n".join(lines) + "\n" + m.group(3) + text[m.end():])

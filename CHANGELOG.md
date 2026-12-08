@@ -6,6 +6,17 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.6.2] - 2026-12-08
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **A long task title reads whole.** Backlog.md writes a long title as a folded block (`title: >-` and then indented lines). groove read it as `>-`, in task lists, session lists, briefs and stats.
+  - groove's frontmatter reader now handles block scalars (`>`, `>-`, `>+`, `|`, `|-`, `|+`), plain values that go on in indented lines, and quoted values that close on a later line. A task title always reads as one line.
+  - An indented continuation line that looks like `key: value` no longer becomes a key of its own, and `\"` inside double quotes reads as `"`.
+  - Updating a field with `task.py` also removes that field's old continuation lines.
+
 ## [2.6.1] - 2026-12-08
 
 **Upgrading:** nothing to migrate.

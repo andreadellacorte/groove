@@ -60,9 +60,31 @@ def git(root, *args, timeout=20):
 # ---------------------------------------------------------------- a groovespace's own records
 
 def field(text, key):
+    """A top-level frontmatter value: on one line, a plain value that goes on in indented lines, a quoted one that
+    closes on a later line, or a block scalar (`key: >-` then indented lines, as Backlog.md writes a long title)."""
     m = re.search(r"^{}:[ \t]*(.*)$".format(re.escape(key)), text, re.M)
-    v = m.group(1).strip() if m else ""
-    return v[1:-1].replace("''", "'") if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"" else v
+    if not m:
+        return ""
+    v = m.group(1).strip()
+    more = []
+    for line in text[m.end():].split("\n")[1:]:
+        if line.strip() and not line[:1].isspace():
+            break
+        more.append(line.strip())
+    while more and not more[-1]:
+        more.pop()
+    if re.match(r"^[|>][+-]?[1-9]?[+-]?([ \t]+#.*)?$", v):
+        if v[0] == "|":
+            return "\n".join(more)
+        parts = []  # folded: a line break is a space, an empty line a line break
+        for line in more:
+            parts.append("\n" if not line else (" " + line if parts and parts[-1] != "\n" else line))
+        return "".join(parts).strip()
+    if more and (v[:1] not in "'\"[" or not (len(v) >= 2 and v.endswith(v[0]))):
+        v = " ".join([v] + [l for l in more if l])
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+        return v[1:-1].replace("''", "'") if v[0] == "'" else re.sub(r'\\(["\\/])', r"\1", v[1:-1])
+    return v
 
 
 def list_field(text, key):

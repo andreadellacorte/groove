@@ -65,45 +65,118 @@ def version_tuple(v):
 
 # ---- a small YAML subset: what groove's index.md and Backlog.md's frontmatter use -------------------
 
+BLOCK = re.compile(r"^([|>])([+-]?)[1-9]?([+-]?)$")
+
+
+def _unquote_double(v):
+    return re.sub(r'\\(["\\/])', r"\1", v)
+
+
 def _scalar(v):
     v = v.split(" #")[0].strip() if not v.strip().startswith(("'", '"')) else v.strip()
     if len(v) >= 2 and v[0] == v[-1] == "'":
         return v[1:-1].replace("''", "'")
     if len(v) >= 2 and v[0] == v[-1] == '"':
-        return v[1:-1]
+        return _unquote_double(v[1:-1])
     if v.startswith("[") and v.endswith("]"):
         return [_scalar(x) for x in v[1:-1].split(",") if x.strip()]
     return v
 
 
+def _closed(v):
+    """A quoted scalar that ends on this line."""
+    rest = v[1:]  # after the opening quote
+    if v[:1] == "'":  # '' inside is a quote, so it closes on an odd run of quotes: '' and 'it''s' are closed
+        return rest.endswith("'") and (len(rest) - len(rest.rstrip("'"))) % 2 == 1
+    if v[:1] == '"':  # \" inside is a quote
+        return rest.endswith('"') and (len(rest) - 1 - len(rest[:-1].rstrip("\\"))) % 2 == 0
+    return True
+
+
+def _indent(line):
+    return len(line) - len(line.lstrip())
+
+
+def _block(lines, i, parent, style, chomp):
+    """A block scalar's value: the lines after `key: >` (or |) indented deeper than the key. (value, next index)."""
+    body = []
+    while i < len(lines) and (not lines[i].strip() or _indent(lines[i]) > parent):
+        body.append(lines[i])
+        i += 1
+    trailing = 0
+    while body and not body[-1].strip():
+        body.pop()
+        trailing += 1
+    cut = min((_indent(l) for l in body if l.strip()), default=0)
+    rows = [l[cut:].rstrip() if l.strip() else "" for l in body]
+    if style == "|":
+        text = "\n".join(rows)
+    else:  # folded: a single line break becomes a space, an empty line a line break
+        parts = []
+        for r in rows:
+            parts.append("\n" if not r else (" " + r if parts and parts[-1] != "\n" else r))
+        text = "".join(parts)
+    if not text:
+        return "", i
+    return text + ("" if chomp == "-" else "\n" * (1 + trailing if chomp == "+" else 1)), i
+
+
 def frontmatter(text):
     """Top-level keys of a `---` block, one level of nesting (`section:` then indented `key: value`), and
-    block lists (`- item`). Values are strings or lists of strings."""
+    block lists (`- item`). Values are strings or lists of strings. A value can also span lines: a block scalar
+    (`key: >`, `>-`, `|`, `|-`, … then indented lines, as Backlog.md writes a long title), a plain value that
+    goes on in indented lines, or a quoted one that closes on a later line."""
     m = re.match(r"﻿?---[ \t]*\n(.*?)\n---[ \t]*(\n|$)", text, re.S)
     if not m:
         return {}
     out, section, last = {}, None, None   # last: (dict, key) the next "- item" belongs to
-    for line in m.group(1).splitlines():
+    plain = None                          # (dict, key, indent) of a plain value an indented line continues
+    lines = m.group(1).splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         item = re.match(r"^[ \t]*-[ \t]+(.*)$", line)
-        if item and last:
+        if item and last and not plain:
             d, k = last
             if not isinstance(d.get(k), list):
                 d[k] = []
             d[k].append(_scalar(item.group(1)))
             continue
+        if plain and _indent(line) > plain[2]:
+            d, k, _ = plain
+            d[k] = "{} {}".format(d[k], line.strip()) if d[k] else line.strip()
+            continue
+        plain = None
         kv = re.match(r"^([ \t]*)([\w-]+):[ \t]*(.*)$", line)
         if not kv:
             continue
         indent, key, value = kv.groups()
-        if indent and section is not None:
-            out[section][key] = _scalar(value) if value.strip() else ""
+        nested = bool(indent) and section is not None
+        target = out[section] if nested else out
+        v = value.strip()
+        block = BLOCK.match(v.split(" #")[0].strip()) if v[:1] in "|>" else None
+        if block:
+            target[key], i = _block(lines, i, len(indent), block.group(1), block.group(2) or block.group(3))
+            last = (target, key)
+            if not nested:
+                section = None
+            continue
+        if v[:1] in "'\"" and not _closed(v):
+            while i < len(lines) and not _closed(v):
+                v = "{} {}".format(v, lines[i].strip())
+                i += 1
+        if nested:
+            out[section][key] = _scalar(v) if v else ""
             last = (out[section], key)
-        elif not value.strip():
+            plain = (out[section], key, len(indent)) if v and v[:1] not in "'\"[" else None
+        elif not v:
             out[key], section, last = {}, key, (out, key)
         else:
-            out[key], section, last = _scalar(value), None, (out, key)
+            out[key], section, last = _scalar(v), None, (out, key)
+            plain = (out, key, 0) if v[:1] not in "'\"[" else None
     return out
 
 
@@ -168,6 +241,8 @@ def task(path, archived=False):
     for key in ("labels", "dependencies", "assignee"):
         v = t.get(key, [])
         t[key] = v if isinstance(v, list) else ([v] if v else [])
+    if isinstance(t.get("title"), str):
+        t["title"] = " ".join(t["title"].split())  # a block-scalar title keeps a final line break; a title is one line
     sections = {k.lower(): v.strip() for k, v in SECTION.findall(text)}
     t["description"] = sections.get("description", "")
     t["notes"] = sections.get("notes", "")
