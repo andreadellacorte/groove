@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from helpers import ROOT, frontmatter
@@ -1473,6 +1473,163 @@ class Relay(unittest.TestCase):
     def test_a_suggestion_in_the_input_doesnt_stop_it(self):
         p, prompts = self.send("--said", "Go.", "--record", "none", screens={"w1:p1": self.SUGGESTION})
         self.assertEqual((p.returncode, len(prompts)), (0, 1))
+
+
+TIMED_HERDR = """#!{python}
+# A stand-in for herdr for timed.py: world.json has agents, tabs and each pane's screen (with ANSI codes). Prompts
+# and notifications are logged to calls.log, one JSON list per call.
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+w = json.load(open(os.path.join(here, "world.json")))
+args = sys.argv[1:]
+def out(result):
+    print(json.dumps({{"result": result}}))
+if args[:2] == ["agent", "list"]:
+    out({{"agents": w["agents"]}})
+elif args[:2] == ["tab", "list"]:
+    out({{"tabs": w["tabs"]}})
+elif args[:2] == ["agent", "read"]:
+    print(w["screens"].get(args[2], ""))
+else:
+    with open(os.path.join(here, "calls.log"), "a") as f:
+        f.write(json.dumps(args) + "\\n")
+    out({{"type": "ok"}})
+"""
+
+
+class Timed(unittest.TestCase):
+    """timed.py: "at 09:43, send this to that session", kept by the board so it survives session restarts."""
+
+    EMPTY = "───\n❯\xa0\n───"
+    TYPED = "───\n❯\xa0half typed\n───"
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import timed
+        self.t = timed
+        self.entry = {"id": "t1", "at": "09:43", "when": "daily", "to": "outreach", "said": "Start the morning batch.",
+                      "said_at": "2026-12-08 18:00", "by": "the user", "record": "none", "adds": ""}
+        self.idle = {"pane_id": "w1:p1", "agent_status": "idle", "interactive_ready": True}
+
+    def at(self, stamp):
+        return datetime.strptime(stamp, "%Y-%m-%d %H:%M")
+
+    def test_when_its_due(self):
+        decide = lambda now, st=None, e=None: self.t.decide(e or self.entry, self.idle, "", st, self.at(now))  # noqa: E731
+        self.assertEqual(decide("2026-12-09 09:42")[0][0], None, "not yet")
+        (action, text), st = decide("2026-12-09 09:44")
+        self.assertEqual(action, "send", "due from its time on, not only at that exact minute")
+        self.assertEqual(text, "Scheduled for 09:43.\nFrom the user, 2026-12-08 18:00:\n> Start the morning batch.\n\n"
+                               "Recorded: nowhere yet")
+        self.assertEqual(decide("2026-12-09 10:30", st)[0][0], None, "once a day")
+        self.assertEqual(decide("2026-12-10 09:50", st)[0][0], "send", "and again the next day")
+        weekdays = dict(self.entry, when="weekdays")
+        self.assertEqual(decide("2026-12-12 09:50", e=weekdays)[0][0], None, "a Saturday")
+        once = dict(self.entry, when="2026-12-09")
+        self.assertEqual(decide("2026-12-09 09:50", e=once)[0][0], "send")
+        self.assertEqual(decide("2026-12-10 09:50", e=once)[0][0], None, "not the next day")
+
+    def test_it_waits_for_the_target_then_gives_up(self):
+        now = self.at("2026-12-09 09:45")
+        for agent, typed, why in ((dict(self.idle, agent_status="working"), "", "working"),
+                                  (dict(self.idle, agent_status="blocked"), "", "blocked"),
+                                  (self.idle, "half typed", "unsent text")):
+            (action, detail), _ = self.t.decide(self.entry, agent, typed, {}, now)
+            self.assertEqual(action, "hold", why)
+            self.assertIn(why, detail)
+        (action, detail), st = self.t.decide(self.entry, self.idle, "half typed", {}, self.at("2026-12-09 12:50"))
+        self.assertEqual(action, "notify", "three hours on, the user hears it didn't go out")
+        self.assertEqual(self.t.decide(self.entry, self.idle, "", st, self.at("2026-12-09 13:00"))[0][0], None)
+
+    def test_a_missing_session_is_told_once(self):
+        now = self.at("2026-12-09 09:45")
+        (action, _), st = self.t.decide(self.entry, None, "", {}, now)
+        self.assertEqual(action, "notify")
+        self.assertEqual(self.t.decide(self.entry, None, "", st, self.at("2026-12-09 10:00"))[0][0], "hold")
+
+    def stub(self, screens):
+        t = Path(tempfile.mkdtemp())
+        (t / "bin").mkdir()
+        stub = t / "bin" / "herdr"
+        stub.write_text(TIMED_HERDR.format(python=sys.executable))
+        stub.chmod(0o755)
+        (t / "bin" / "world.json").write_text(json.dumps({
+            "agents": [dict(self.idle, tab_id="w1:t1"), dict(self.idle, pane_id="w2:p1", tab_id="w2:t1")],
+            "tabs": [{"tab_id": "w1:t1", "label": "outreach"}, {"tab_id": "w2:t1", "label": "notes"}],
+            "screens": screens}))
+        (t / "cfg").mkdir()
+        (t / "state").mkdir()
+        env = dict(os.environ, PATH="{}:{}".format(t / "bin", os.environ["PATH"]), HERDR_PLUGIN_CONFIG_DIR=str(t / "cfg"),
+                   HERDR_PLUGIN_STATE_DIR=str(t / "state"))
+        return t, env
+
+    def timed(self, env, *args):
+        return subprocess.run([sys.executable, str(SCRIPTS / "timed.py")] + list(args), capture_output=True, text=True, env=env)
+
+    def calls(self, t):
+        log = t / "bin" / "calls.log"
+        return [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+
+    def test_add_list_remove_and_refusals(self):
+        t, env = self.stub({})
+        for args in (["--at", "9:43", "--to", "x", "--said", "y", "--record", "none"],
+                     ["--at", "09:43", "--to", "x", "--record", "none"],
+                     ["--at", "09:43", "--to", "x", "--said", "y"]):
+            with self.subTest(args=args):
+                self.assertNotEqual(self.timed(env, "add", *args).returncode, 0)
+        p = self.timed(env, "add", "--at", "09:43", "--weekdays", "--to", "outreach", "--said", "Start the batch.",
+                       "--record", "none")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("t1: on weekdays at 09:43, to outreach", p.stdout)
+        self.assertIn("Start the batch.", self.timed(env, "list").stdout)
+        self.assertEqual(self.timed(env, "remove", "t1").returncode, 0)
+        self.assertIn("no timed prompts", self.timed(env, "list").stdout)
+
+    def test_a_recorded_decision_is_the_words(self):
+        t, env = self.stub({})
+        repo = t / "repo"
+        (repo / ".groove" / "memory").mkdir(parents=True)
+        git(repo, "init", "-q")
+        (repo / ".groove" / "memory" / "decisions.md").write_text(
+            "# Decisions\n\n## D-0002 — Mornings\n- date: 2026-12-08 12:00 · by: the user · status: active\n\n> Start every morning.\n")
+        p = self.timed(env, "add", "--at", "09:00", "--daily", "--to", "outreach", "--decision", "D-0002", "--in", str(repo))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        e = json.loads(self.timed(env, "list", "--json").stdout)["timed"][0]
+        self.assertEqual((e["said"], e["said_at"]), ("Start every morning.", "2026-12-08 12:00"))
+        self.assertTrue(e["record"].startswith("D-0002 in "))
+
+    def test_check_sends_holds_and_drops_a_one_off(self):
+        t, env = self.stub({"w1:p1": self.EMPTY, "w2:p1": self.TYPED})
+        for to, when in (("outreach", "--on"), ("notes", "--daily")):
+            args = ["add", "--at", "09:00", "--to", to, "--said", "Go.", "--record", "none"]
+            args += ["--on", "2026-12-09"] if when == "--on" else ["--daily"]
+            self.assertEqual(self.timed(env, *args).returncode, 0)
+        out = self.timed(env, "check", "--now", "2026-12-09 09:05").stdout
+        self.assertIn("timed t1: sent to outreach", out)
+        self.assertIn("timed t2: waiting (notes has unsent text in its input)", out)
+        prompts = [c for c in self.calls(t) if c[:2] == ["agent", "prompt"]]
+        self.assertEqual([c[2] for c in prompts], ["w1:p1"])
+        self.assertTrue(prompts[0][3].startswith("Scheduled for 09:00.\nFrom the user"))
+        self.assertEqual([e["id"] for e in json.loads(self.timed(env, "list", "--json").stdout)["timed"]], ["t2"],
+                         "the one-off is gone once it went out; the daily one stays")
+        self.assertIn("nothing due", self.timed(env, "check", "--now", "2026-12-09 09:10").stdout.replace("timed t2: waiting", "nothing due"))
+
+    def test_paused_and_the_watch_off(self):
+        t, env = self.stub({"w1:p1": self.EMPTY})
+        self.timed(env, "add", "--at", "09:00", "--daily", "--to", "outreach", "--said", "Go.", "--record", "none")
+        self.timed(env, "off")
+        self.assertIn("nothing due", self.timed(env, "check", "--now", "2026-12-09 09:05").stdout)
+        self.timed(env, "on")
+        cfg = Path(env["HERDR_PLUGIN_CONFIG_DIR"]) / "watch.json"
+        settings = json.loads(cfg.read_text())
+        settings["enabled"] = False  # the watch off: timed prompts still go out, from the board's tick
+        cfg.write_text(json.dumps(settings))
+        just_now = datetime.now() - timedelta(minutes=1)
+        settings["timed"][0]["at"] = (just_now if just_now.date() == datetime.now().date() else datetime.now()).strftime("%H:%M")
+        cfg.write_text(json.dumps(settings))
+        p = subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "tick"], capture_output=True, text=True, env=env)
+        self.assertIn("timed t1: sent to outreach", p.stdout)
+        self.assertIn("watch off", p.stdout)
 
 
 class Setup(unittest.TestCase):
