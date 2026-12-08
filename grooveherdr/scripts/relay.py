@@ -19,6 +19,10 @@ from its own, so the receiving session can tell what the user said from what the
   input <target>
        Prints the target's unsent input text and exits 1 if there is some, 0 when the input line is empty. Use it
        before sending a session anything else, so nobody's half-written message gets mixed in.
+  drafts [--json]
+       Every Claude session whose input line holds text not sent yet, one per line ("<where>: <text>"), and exits 1
+       if there is any. A herdr restart, or closing the pane, loses that text: restart_herdr.py and the board check
+       this first.
 
 Python 3.9, standard library only.
 """
@@ -100,6 +104,32 @@ def screen_of(pane):
         return ""
 
 
+def drafts():
+    """Every Claude session whose input line holds text not sent yet: [{pane_id, name, tab, space, text}]."""
+    tabs = {t.get("tab_id"): (t.get("label") or "") for t in herdr_json("tab", "list").get("tabs", [])}
+    spaces = {w.get("workspace_id"): (w.get("label") or "") for w in herdr_json("workspace", "list").get("workspaces", [])}
+    found = []
+    for a in herdr_json("agent", "list").get("agents", []):
+        if (a.get("agent") or "claude") != "claude" or not a.get("pane_id"):
+            continue
+        text = unsent(screen_of(a["pane_id"]))
+        if text:
+            tab = tabs.get(a.get("tab_id"), "")
+            found.append({"pane_id": a["pane_id"], "name": a.get("name") or "", "space": spaces.get(a.get("workspace_id"), ""),
+                          "tab": "" if tab.isdigit() else tab, "text": text})
+    return found
+
+
+def place(d):
+    """Where a draft is, in words: the tab (or the session's name, or its pane) and its space."""
+    name = d.get("tab") or d.get("name") or d.get("pane_id")
+    return "{} in {}".format(name, d["space"]) if d.get("space") else name
+
+
+def describe(found, limit=60):
+    return "; ".join("{} ({!r})".format(place(d), d["text"][:limit]) for d in found)
+
+
 def ready(target):
     """(agent, why not): the target's agent when a message can go in now."""
     agent = find(target)
@@ -128,8 +158,14 @@ def main():
     s.add_argument("--dry-run", action="store_true")
     i = sub.add_parser("input")
     i.add_argument("target")
+    d = sub.add_parser("drafts")
+    d.add_argument("--json", action="store_true")
     a = ap.parse_args()
     try:
+        if a.cmd == "drafts":
+            found = drafts()
+            print(json.dumps(found, indent=2) if a.json else "\n".join("{}: {}".format(place(x), x["text"]) for x in found))
+            sys.exit(1 if found else 0)
         if a.cmd == "input":
             agent = find(a.target)
             if not agent:

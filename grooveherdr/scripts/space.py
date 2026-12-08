@@ -11,8 +11,10 @@
           and the chat is left alone, so it's safe while herdr is still restoring after a restart (restart_herdr.py
           runs it). --wait SECONDS retries until the board runs, for panes that aren't back yet. --restart makes a
           running board reload itself (its `R` key: it starts again in the same pane, from the plugin's current
-          folder): after a `herdr plugin update`, the new board without a herdr restart. Boards before 0.5.1 don't
-          know `R`; they need one herdr restart.
+          folder): after a `herdr plugin update`, the new board without a herdr restart. Not while the board has a
+          prompt or a confirmation open (its <state dir>/board-modal holds a running pid): the key would land in
+          what the user is typing, so it waits up to --wait SECONDS for it to close, then says so. Boards before
+          0.5.1 don't know `R`; they need one herdr restart.
   config  save settings: --home (the folder the chat runs in, ideally a groovespace so it has memory),
           --claude-args (passed to claude, e.g. "--model sonnet"), --label (default "grooveherdr")
   layout  print the layout.apply tree it would use (for checking)
@@ -154,6 +156,21 @@ def ensure_board(workspace_id):
     return "restarted"
 
 
+def board_modal():
+    """The pid of a board with a prompt or a confirmation open, or None. A pid that's no longer running (a board that
+    crashed with one open) doesn't count, so it can't hold reloads off for good."""
+    import groovespaces
+    try:
+        with open(os.path.join(groovespaces.state_dir(), "board-modal")) as f:
+            pid = int(f.read().strip())
+        os.kill(pid, 0)
+        return pid
+    except PermissionError:
+        return pid
+    except Exception:
+        return None
+
+
 def cmd_board(a):
     """Only the board: never creates the space or starts the chat's Claude session. Right after a restart,
     herdr may still be restoring: the space or its board pane may not be back yet, and the chat pane may sit
@@ -164,6 +181,12 @@ def cmd_board(a):
         ws = find_space(label)
         pane = next((p for p in panes_of(ws["workspace_id"]) if (p.get("label") or "") == "board"), None) if ws else None
         if pane and board_running(pane["pane_id"]):
+            while board_modal() and time.time() < deadline:
+                time.sleep(1.0)
+            if board_modal():
+                print(json.dumps({"space": ws["workspace_id"], "board": "not reloaded: the board has a prompt open, "
+                                  "and the reload key would land in it; run this again once it's closed"}))
+                return
             herdr("pane", "send-keys", pane["pane_id"], "R")  # not `q`: herdr closes a pane when its command ends
             time.sleep(2)
             ok = board_running(pane["pane_id"])
@@ -304,7 +327,8 @@ def main():
     o.add_argument("--claude-args", help="for this run only; `config --claude-args` saves them")
     b = sub.add_parser("board")
     b.add_argument("--wait", type=float, default=0.0, help="retry for up to this many seconds until the board runs")
-    b.add_argument("--restart", action="store_true", help="quit a running board first, so the new code starts")
+    b.add_argument("--restart", action="store_true",
+                   help="make a running board reload its code (its R key), unless it has a prompt open")
     c = sub.add_parser("config")
     c.add_argument("--home")
     c.add_argument("--claude-args")
