@@ -131,6 +131,23 @@ def worklog_gate(cfg):
     return env if env in ("off", "on", "strict") else get(cfg, "worklog.gate", "off")
 
 
+def git_identity(root=None):
+    """(name, email) this repo commits as, when one is set: git's environment variables or its config (includeIf
+    rules too). email is "" when none is set. Not `git var`: on macOS git makes one up from the host name, and a
+    commit goes out under it."""
+    def conf(key):
+        try:
+            r = subprocess.run(["git", "-C", root or project_root(), "config", "--get", key], capture_output=True,
+                               text=True, stdin=subprocess.DEVNULL, timeout=10)
+            return r.stdout.strip() if r.returncode == 0 else ""
+        except Exception:
+            return ""
+    env = os.environ.get
+    email = env("GIT_COMMITTER_EMAIL") or env("GIT_AUTHOR_EMAIL") or conf("user.email") or env("EMAIL") or ""
+    name = env("GIT_COMMITTER_NAME") or env("GIT_AUTHOR_NAME") or conf("user.name") or ""
+    return name.strip(), email.strip()
+
+
 def dropped_keys(cfg):
     return [k for k in DROPPED_KEYS if get(cfg, k, None) is not None]
 

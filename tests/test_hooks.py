@@ -10,7 +10,7 @@ import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from helpers import HOOKS, INDEX, ROOT, SESSION_START, git, make_repo, run_hook, with_section
+from helpers import GIT_ENV, HOOKS, INDEX, NO_IDENTITY, ROOT, SESSION_START, git, make_repo, run_hook, with_section
 
 HOOK_FILES = sorted(p for p in HOOKS.iterdir() if p.suffix in {".sh", ".py"})
 
@@ -81,8 +81,8 @@ class WorklogGate(unittest.TestCase):
         (self.repo / ".groove" / "index.md").write_text(index)
         self.commit_all()
 
-    def gate(self, payload):
-        out = run_hook(HOOKS / "worklog-gate.py", payload, self.repo).stdout.strip()
+    def gate(self, payload, env=GIT_ENV):
+        out = run_hook(HOOKS / "worklog-gate.py", payload, self.repo, extra_env=env).stdout.strip()
         return json.loads(out)["reason"] if out else None
 
     def commit_all(self):
@@ -152,6 +152,22 @@ class WorklogGate(unittest.TestCase):
         (self.repo / ".groove" / ".gitignore").write_text("")
         self.commit_all()
         self.assertIn("commit locally", self.gate({"transcript_path": self.tx}))
+
+    def test_no_git_identity_means_no_commit_asked(self):
+        """A repo that can't commit (no identity) isn't sent back for uncommitted files: the session couldn't fix it."""
+        self.log.write_text("## Work log\n")
+        self.assertIn("uncommitted", self.gate({"transcript_path": self.tx}))
+        self.assertIsNone(self.gate({"transcript_path": self.tx}, env=NO_IDENTITY))
+        os.utime(self.log, (time.time() - 7200,) * 2)
+        reason = self.gate({"transcript_path": self.tx}, env=NO_IDENTITY)
+        self.assertIn("no entry from this session", reason, "the log still counts")
+        self.assertNotIn("commit locally", reason)
+        self.assertIn("no git identity", reason)
+        self.set_gate("strict")
+        (self.repo / "src.py").write_text("x")
+        self.assertIsNone(self.gate({}, env=NO_IDENTITY), "strict too")
+        git(self.repo, "config", "user.email", "me@example.com")
+        self.assertIn("src.py", self.gate({}, env=NO_IDENTITY), "an identity in the repo's own config counts")
 
     def test_short_or_unknown_sessions_pass(self):
         self.assertIsNone(self.gate({}))

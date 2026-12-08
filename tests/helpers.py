@@ -17,6 +17,13 @@ GIT_ENV = {
     "GIT_COMMITTER_NAME": "groove-tests", "GIT_COMMITTER_EMAIL": "tests@example.com",
 }
 
+# No git identity anywhere: no global or system config, nothing in the environment, and useConfigOnly, so git on
+# macOS doesn't make one up from the host name.
+NO_IDENTITY = {
+    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "EMAIL": "", "GIT_CONFIG_COUNT": "1",
+    "GIT_CONFIG_KEY_0": "user.useConfigOnly", "GIT_CONFIG_VALUE_0": "true",
+}
+
 INDEX = """---
 groove-version: 2.0.0
 ---

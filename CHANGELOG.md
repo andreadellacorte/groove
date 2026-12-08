@@ -6,6 +6,26 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-08
+
+**Upgrading:** nothing to migrate.
+
+### ✨ New
+
+- **admin-install asks which git identity to commit as, when the repo has none.** Before, it went ahead regardless. On macOS git made up an identity from the host name, so groove's setup went out under it; elsewhere the commit failed and the worklog gate kept asking for one the session couldn't make.
+  - **Without an identity** (none in git's config or environment), it stages groove's files, commits nothing, and lists the identities the repos next to this one commit as.
+  - **The skill then asks you** which to use, showing each name, email and the repo it came from, plus "another one" and "skip". It never picks one for you: work and personal repos can sit side by side.
+  - **`install.py --identity-from <repo>`** copies the one you picked into this repo's own git config, never the global one, and makes the commit.
+  - **A re-run** makes the commit an earlier run couldn't, and touches nothing else: once the setup is committed, your later uncommitted work is left alone.
+
+### 🔧 Changes
+
+- **The worklog gate doesn't ask for commits in a repo with no git identity.** The session couldn't make them, so it no longer sends the turn back for uncommitted files there. When the log is missing, the close-out says once that commits need an identity, in place of the commit step.
+
+### 🐞 Fixes
+
+- **admin-install commits `.claude/settings.json` when `claude plugin install` just wrote it.** Installing the plugin for a project writes that file, holding groove's entries, right before admin-install runs. admin-install took it for the user's own uncommitted change and left it out of its commit. A new, untracked settings file that holds nothing but groove's entries is now committed with the rest; one with anything else in it is still left to you.
+
 ## [2.5.0] - 2026-12-08
 
 **Upgrading:** nothing to migrate. The decisions record is created the first time a decision is recorded.

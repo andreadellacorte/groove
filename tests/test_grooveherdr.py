@@ -87,7 +87,7 @@ class Manifests(unittest.TestCase):
 class Skills(unittest.TestCase):
     def test_skills_have_frontmatter_and_use_plugin_paths(self):
         dirs = sorted(p for p in (HERDR / "skills").iterdir() if (p / "SKILL.md").exists())
-        self.assertEqual([d.name for d in dirs], ["daily", "status", "upgrade", "watch"])
+        self.assertEqual([d.name for d in dirs], ["daily", "new", "status", "upgrade", "watch"])
         for d in dirs:
             with self.subTest(skill=d.name):
                 fm = frontmatter(d / "SKILL.md")
@@ -200,6 +200,17 @@ class Groovespaces(unittest.TestCase):
         self.assertEqual(sorted(later), ["hub", "old", "seen"])
         after = self.report("--no-live", "--no-history", "--forget", str(t / "seen"))
         self.assertEqual(sorted(after), ["hub", "old"])
+
+    def test_add_lists_a_new_groovespace_before_anything_ran_in_it(self):
+        t = self.tmp
+        make_repo(t / "fresh", "---\ngroove-version: 2.5.0\n---\n")
+        self.assertNotIn("fresh", self.report("--no-live", "--no-history"))
+        self.assertIn("fresh", self.report("--no-live", "--no-history", "--add", str(t / "fresh")))
+        self.assertIn("fresh", self.report("--no-live", "--no-history"), "kept in the registry")
+        (t / "not-groove").mkdir()
+        p = subprocess.run(self.base + ["--no-live", "--no-history", "--add", str(t / "not-groove")], capture_output=True,
+                           text=True)
+        self.assertTrue(any("isn't a groovespace" in n for n in json.loads(p.stdout)["notes"]))
 
     def test_forget_is_for_good_until_unforget(self):
         """#49: --forget used to last until the next run that read history, which listed the groovespace again."""
@@ -1980,6 +1991,159 @@ class Runner(unittest.TestCase):
                            text=True, env=self.env)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("NEEDS YOU", p.stdout)
+
+
+NEW_HERDR = """#!{python}
+# A stand-in for herdr for newspace.py: world.json has panes, workspaces and the new session's screen. Every call is
+# logged to calls.log, one JSON list per line.
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+w = json.load(open(os.path.join(here, "world.json")))
+args = sys.argv[1:]
+with open(os.path.join(here, "calls.log"), "a") as f:
+    f.write(json.dumps(args) + "\\n")
+def out(result, code=0):
+    print(json.dumps({{"result": result}}))
+    sys.exit(code)
+if args[:2] == ["pane", "list"]:
+    out({{"panes": w.get("panes", [])}})
+elif args[:2] == ["workspace", "list"]:
+    out({{"workspaces": w.get("workspaces", [])}})
+elif args[:2] == ["workspace", "create"]:
+    out({{"root_pane": {{"pane_id": "w9:p1"}}, "workspace": {{"workspace_id": "w9"}}, "tab": {{"tab_id": "w9:t1"}}}})
+elif args[:2] == ["agent", "get"]:
+    print(json.dumps({{"error": {{"code": "agent_not_found"}}}}))
+    sys.exit(1)
+elif args[:2] == ["agent", "start"]:
+    print(json.dumps({{"error": {{"code": "agent_not_ready", "message": "blocked during startup"}}}}))
+    sys.exit(1)
+elif args[:2] == ["agent", "read"]:
+    print(w.get("screen", ""))
+else:
+    out({{"type": "ok"}})
+"""
+
+
+class NewSpace(unittest.TestCase):
+    """newspace.py sets up a new groovespace: folder, git, an identity the user picked, groove, the registry, a space."""
+
+    # Claude Code's question in a folder it hasn't seen, as `herdr agent read` shows it (the prompt line left out)
+    TRUST = ("Accessing workspace:\n /work/new\n Quick safety check: Is this a project you created or one you "
+             "trust?\n ❯ No, exit\n   Yes, I trust this folder\n Enter to confirm · Esc to cancel")
+
+    def setUp(self):
+        self.t = Path(tempfile.mkdtemp(prefix="newspace-"))
+        t = self.t
+        self.bin = t / "bin"
+        self.bin.mkdir()
+        (self.bin / "herdr").write_text(NEW_HERDR.format(python=sys.executable))
+        (self.bin / "claude").write_text("#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/claude.log\"\n")
+        for f in ("herdr", "claude"):
+            (self.bin / f).chmod(0o755)
+        self.world({"screen": self.TRUST})
+        self.work = t / "work"
+        self.work.mkdir()
+        self.folder = self.work / "new"
+        claude = t / "claude-config" / "plugins"
+        claude.mkdir(parents=True)
+        (claude / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"groove@groove": [
+            {"scope": "project", "projectPath": str(self.folder.resolve()), "installPath": str(ROOT)}]}}))
+        (t / "config").mkdir()
+        self.env = dict(os.environ, PATH="{}:/usr/bin:/bin".format(self.bin), HOME=str(t / "home"),
+                        CLAUDE_CONFIG_DIR=str(t / "claude-config"), HERDR_PLUGIN_CONFIG_DIR=str(t / "config"),
+                        HERDR_PLUGIN_STATE_DIR=str(t / "state"), XDG_CACHE_HOME=str(t / "cache"),
+                        GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", EMAIL="", GIT_CONFIG_COUNT="1",
+                        GIT_CONFIG_KEY_0="user.useConfigOnly", GIT_CONFIG_VALUE_0="true")
+        for k in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
+                  "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJECT_DIR", "HERDR_SOCKET_PATH"):
+            self.env.pop(k, None)
+
+    def world(self, w):
+        (self.bin / "world.json").write_text(json.dumps(w))
+
+    def calls(self):
+        log = self.bin / "calls.log"
+        return [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+
+    def new(self, *args, folder=None, temp=True):
+        cmd = [sys.executable, str(SCRIPTS / "newspace.py"), str(folder or self.folder)] + list(args)
+        return subprocess.run(cmd + (["--include-temp"] if temp else []), capture_output=True, text=True,
+                              env=self.env)
+
+    def test_refusals(self):
+        home = self.t / "home"
+        home.mkdir()
+        self.assertEqual(self.new(folder=home).returncode, 2)
+        (self.t / "config" / "space.json").write_text(json.dumps({"home": str(self.work.resolve())}))
+        self.assertIn("grooveherdr's own home", self.new(folder=self.work).stdout)
+        make_repo(self.t / "gs", "---\ngroove-version: 2.5.0\n---\n")
+        r = self.new(folder=self.t / "gs" / "sub" / "new")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("inside the groovespace", r.stdout, "a folder that doesn't exist yet is checked too")
+        self.assertFalse((self.t / "gs" / "sub").exists())
+        r = self.new(temp=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("temp or cache", r.stdout)
+        self.assertFalse(self.folder.exists(), "a refusal makes nothing")
+
+    def test_the_identity_is_the_users_pick_then_everything_is_set_up(self):
+        make_repo(self.t / "gs", "---\ngroove-version: 2.5.0\n---\n")  # in the registry, as t <t@example.com>
+        git(self.t / "gs", "config", "user.email", "work@example.com")
+        (self.t / "state").mkdir()
+        (self.t / "state" / "groovespaces.json").write_text(json.dumps({"groovespaces": [str(self.t / "gs")]}))
+        notes = self.work / "notes"
+        notes.mkdir()
+        git(notes, "init", "-q")
+        git(notes, "config", "user.name", "Sam Example")
+        git(notes, "config", "user.email", "sam@example.com")
+        r = self.new()
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("Ask the user which to commit as", r.stdout)
+        self.assertIn("{}: Sam Example <sam@example.com>".format(notes), r.stdout)
+        self.assertIn("t <work@example.com>", r.stdout, "the registry's groovespaces too")
+        self.assertTrue((self.folder / ".git").is_dir())
+        self.assertFalse((self.folder / ".groove").exists(), "nothing else until the user picks")
+        self.assertFalse([c for c in self.calls() if c[:2] in (["workspace", "create"], ["agent", "start"])])
+
+        r = self.new("--identity-from", str(notes))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("commits as Sam Example <sam@example.com>", r.stdout)
+        out = subprocess.run(["git", "-C", str(self.folder), "log", "--format=%an <%ae>|%s"], capture_output=True,
+                             text=True, env=self.env).stdout.strip()
+        self.assertEqual(out, "Sam Example <sam@example.com>|groove: set up this repo (admin-install)")
+        self.assertIn("plugin install groove@groove --scope project", (self.bin / "claude.log").read_text())
+        registry = json.loads((self.t / "state" / "groovespaces.json").read_text())
+        self.assertIn(str(self.folder.resolve()), registry["groovespaces"])
+        calls = self.calls()
+        self.assertIn(["workspace", "create", "--cwd", str(self.folder.resolve()), "--label", "new", "--no-focus"],
+                      calls)
+        self.assertTrue(any(c[:3] == ["agent", "start", "new"] and "w9:p1" in c for c in calls))
+        self.assertIn("ℹ trust:", r.stdout)
+        self.assertIn("never answers it", r.stdout)
+        self.assertFalse([c for c in calls if "send-keys" in c or "send-text" in c or c[:2] == ["agent", "prompt"]],
+                         "Claude's trust question is the user's to answer")
+
+        self.world({"panes": [{"pane_id": "w9:p1", "workspace_id": "w9", "cwd": str(self.folder.resolve())}]})
+        r = self.new()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("no second one", r.stdout, "a re-run finishes, and makes no second space")
+
+    def test_no_identity_goes_on_without_committing(self):
+        r = self.new("--no-identity", "--no-space")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("no git identity here", r.stdout)
+        self.assertTrue((self.folder / ".groove" / "index.md").is_file())
+        self.assertNotEqual(subprocess.run(["git", "-C", str(self.folder), "rev-parse", "-q", "--verify", "HEAD"],
+                                           capture_output=True, env=self.env).returncode, 0)
+        self.assertFalse([c for c in self.calls() if c[:2] == ["workspace", "create"]])
+
+    def test_a_label_another_folder_has_is_refused(self):
+        self.world({"workspaces": [{"workspace_id": "w2", "label": "New"}]})
+        r = self.new("--no-identity")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--label", r.stdout)
+        self.assertFalse(self.folder.exists(), "refused before anything is made")
+        self.assertFalse([c for c in self.calls() if c[:2] == ["workspace", "create"]])
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ claude plugin marketplace add andreadellacorte/groove
 claude plugin install groove@groove --scope project
 ```
 
-restart claude code, then run `/groove:admin-install`. it asks nothing and sets everything up: git (if the folder isn't a repo yet), the config with the worklog gate and the graph on, the task store and the `backlog` cli, the memory folders, a starter `.groove/IDENTITY.md`, and the plugin turned on in the repo's `.claude/settings.json`. it ends with the health checks. if [herdr](https://github.com/herdrdev/herdr) is installed, herdr sessions are on too, and it offers [grooveherdr](#grooveherdr) in one step: the one question it asks.
+restart claude code, then run `/groove:admin-install`. it asks nothing first and sets everything up: git (if the folder isn't a repo yet), the config with the worklog gate and the graph on, the task store and the `backlog` cli, the memory folders, a starter `.groove/IDENTITY.md`, the plugin turned on in the repo's `.claude/settings.json`, and a local commit of all that. it ends with the health checks. it asks afterwards only when it must: if the repo has no git identity, which one to commit as (it shows the ones the repos next to it use, and copies the one you pick into this repo only); and if [herdr](https://github.com/herdrdev/herdr) is installed, herdr sessions are on too, and it offers [grooveherdr](#grooveherdr) in one step.
 
 commit `.claude/settings.json`: teammates who clone the repo are told to install the plugin, and each of them runs the `claude plugin install … --scope project` line once. a project-scope install belongs to its folder, so after moving the folder run that line again (`/groove:admin-doctor` notices).
 
@@ -209,7 +209,7 @@ these come with the plugin and run outside the model. every one of them does not
 | `session-start` | `SessionStart` (start, resume, clear, compact, fork) | adds groove's session context (see above) |
 | `session-capture` | `Stop` | stages a capture draft from the day's commits and uncommitted changes to `.groove/.cache/pending-capture.md` for next-session review |
 | `daily-end-reminder` | `Stop` | reminds about `/groove:daily-end` during work hours (16–21h) |
-| `worklog-gate` | `Stop` | on when `worklog.gate` is `on` or `strict` (admin-install sets `on`; `GROOVE_WORKLOG_GATE` overrides it for one session). sends the turn back once when work isn't tracked (no Work log entry from this session, or uncommitted groove files git tracks; with `strict`, any uncommitted file) and tells claude to log the thread, update the task and commit. it doesn't check tasks |
+| `worklog-gate` | `Stop` | on when `worklog.gate` is `on` or `strict` (admin-install sets `on`; `GROOVE_WORKLOG_GATE` overrides it for one session). sends the turn back once when work isn't tracked (no Work log entry from this session, or uncommitted groove files git tracks; with `strict`, any uncommitted file) and tells claude to log the thread, update the task and commit. in a repo with no git identity it doesn't ask for commits, which the session couldn't make. it doesn't check tasks |
 
 a plugin's hooks can't be switched off one by one, which is why the gate has its own setting.
 

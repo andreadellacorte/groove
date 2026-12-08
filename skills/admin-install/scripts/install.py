@@ -15,8 +15,14 @@ before it writes, and nothing the user owns is overwritten.
   .groove/IDENTITY.md         a short stub, when missing; after that it's the user's file
   .claude/settings.json       groove's marketplace and enabledPlugins entries merged in; every other key kept
   a local commit              of what it wrote, and only that (settings.json only when it had no other uncommitted
-                              change), so the worklog gate it turns on doesn't send the install's own turn back
+                              change), so the worklog gate it turns on doesn't send the install's own turn back.
+                              Only with a git identity set (config or environment; on macOS git would make one up):
+                              without one it stages the files and names the identities repos next to this one use,
+                              for the skill to ask the user about. A re-run commits a setup that never got its commit.
 Then it runs admin-doctor's checks and prints them.
+
+--identity-from REPO copies REPO's git user.name and user.email into this repo's own config (never the global one),
+so the commit can be made. Only after the user has picked it: a nearby repo can hold a work or a personal identity.
 
 With --grooveherdr it also sets up grooveherdr, groove's optional herdr coordinator, with this repo as its home:
 the Claude Code plugin (project scope), the herdr plugin (`herdr plugin install … --yes`), then the herdr plugin's
@@ -24,7 +30,8 @@ own `setup.py install --home <repo>` (keys, tab bar, reload). groove reaches gro
 installs, never through files in its own repo. Without the flag, when herdr is on PATH and grooveherdr isn't
 installed in it, one ℹ line says so.
 
-Usage: install.py [--prefix GRV] [--project NAME] [--grooveherdr] [--no-backlog-install] [--no-doctor] [--dry-run]
+Usage: install.py [--prefix GRV] [--project NAME] [--identity-from REPO] [--grooveherdr] [--no-backlog-install]
+                  [--no-doctor] [--dry-run]
   --prefix   Backlog.md task prefix, letters only (default: from the repo name)
 Exit 0 done; 2 bad arguments; 3 the repo needs /groove:admin-update first (nothing written).
 """
@@ -39,7 +46,7 @@ import sys
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), *[".."] * 3))
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import config, get, plugin_version, project_root, read  # noqa: E402
+from groove import config, get, git_identity, plugin_version, project_root, read  # noqa: E402
 
 TEMPLATE = os.path.join(PLUGIN_ROOT, "skills", "admin-install", "templates", "backlog.config.yml")
 MEMORY = ["daily", "weekly", "monthly", "specs", "learned", "docs"]
@@ -153,13 +160,58 @@ def grooveherdr(root):
     return lines
 
 
+def configured_identity(repo):
+    """(name, email) from a repo's git config alone (includeIf rules too), not the environment."""
+    code, out = quiet(["git", "-C", repo, "config", "--get-regexp", r"^user\.(name|email)$"], repo, 10)
+    found = dict(l.split(" ", 1) for l in out.splitlines() if " " in l) if code == 0 else {}
+    return found.get("user.name", "").strip(), found.get("user.email", "").strip()
+
+
+def nearby_identities(root, limit=3):
+    """The identities repos next to this one commit as: [(name, email, path)], one per identity, at most `limit`."""
+    parent = os.path.dirname(os.path.abspath(root))
+    try:
+        names = sorted(os.listdir(parent))[:200]
+    except OSError:
+        return []
+    found, seen = [], set()
+    for n in names:
+        path = os.path.join(parent, n)
+        if os.path.realpath(path) == os.path.realpath(root) or not os.path.exists(os.path.join(path, ".git")):
+            continue
+        name, email = configured_identity(path)
+        if email and (name, email) not in seen:
+            seen.add((name, email))
+            found.append((name, email, path))
+            if len(found) >= limit:
+                break
+    return found
+
+
+def no_identity(root):
+    """What to say when the repo has no git identity: the nearby ones, for the skill to ask the user about."""
+    near = nearby_identities(root)
+    if not near:
+        return ("ℹ git: no git identity here, so groove's files are staged but not committed — set one for this repo "
+                "(git config user.name \"Your Name\" and git config user.email you@example.com), then run install.py "
+                "again to commit them")
+    return "\n".join(["ℹ git: no git identity here, so groove's files are staged but not committed. Repos next to this "
+                      "one commit as:"] +
+                     ["  {}: {} <{}>".format(os.path.relpath(p, root), name or "(no name)", email)
+                      for name, email, p in near] +
+                     ["  Ask the user which to use, then run install.py --identity-from <repo> (copies it to this "
+                      "repo only), or set another with git config user.name / user.email and run install.py again"])
+
+
 def commit_setup(root, with_settings):
     """Commit what install wrote, and nothing else: .groove/ (as its .gitignore allows), backlog.config.yml, and
-    .claude/settings.json when it had no other uncommitted change."""
+    .claude/settings.json when it had no other uncommitted change. Without a git identity, only stage them."""
     paths = [p for p in [".groove", "backlog.config.yml"] + ([".claude/settings.json"] if with_settings else [])
              if os.path.exists(os.path.join(root, p))]
     if quiet(["git", "-C", root, "add", "--", *paths], root, 30)[0] != 0:
         return "ℹ couldn't stage groove's files — commit them yourself: git add .groove backlog.config.yml"
+    if not git_identity(root)[1]:
+        return no_identity(root)
     if quiet(["git", "-C", root, "diff", "--cached", "--quiet", "--", *paths], root, 30)[0] == 0:
         return "✓ git: nothing new to commit"
     code, out = quiet(["git", "-C", root, "commit", "-q", "-m", "groove: set up this repo (admin-install)", "--", *paths],
@@ -169,6 +221,27 @@ def commit_setup(root, with_settings):
              "\"Your Name\" and user.email you@example.com), then commit .groove/ and backlog.config.yml"
              if re.search(r"identity|user\.(name|email)|tell me who you are", out, re.I) else
              "ℹ git: couldn't commit groove's files ({}) — commit them yourself".format((out.splitlines() or ["?"])[-1])))
+
+
+def only_groove(raw):
+    """True when a settings.json holds nothing but groove's own entries, as `claude plugin install groove@groove
+    --scope project` writes it."""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return False
+    return (isinstance(data, dict) and set(data) <= {"enabledPlugins", "extraKnownMarketplaces"}
+            and set(data.get("enabledPlugins") or {}) <= {"groove@groove", "grooveherdr@groove"}
+            and set(data.get("extraKnownMarketplaces") or {}) <= {"groove"})
+
+
+def never_committed(root):
+    """True when groove's setup is here but its commit never happened (no git identity at the time): .groove/index.md
+    isn't in HEAD (staged doesn't count), and .gitignore doesn't keep it out."""
+    index = ".groove/index.md"
+    return (os.path.exists(os.path.join(root, index))
+            and quiet(["git", "-C", root, "cat-file", "-e", "HEAD:" + index], root, 30)[0] != 0
+            and quiet(["git", "-C", root, "check-ignore", "-q", "--", index], root, 30)[0] != 0)
 
 
 def needs_update(root, cfg):
@@ -183,6 +256,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prefix")
     ap.add_argument("--project")
+    ap.add_argument("--identity-from", metavar="REPO",
+                    help="copy REPO's git user.name and user.email into this repo's config, once the user picked it")
     ap.add_argument("--grooveherdr", action="store_true", help="also set up grooveherdr, with this repo as its home")
     ap.add_argument("--no-backlog-install", action="store_true", help="don't install the backlog CLI when it's missing")
     ap.add_argument("--no-doctor", action="store_true", help="don't run the health checks at the end")
@@ -192,6 +267,14 @@ def main():
         print("install: the prefix must be letters only (Backlog.md refuses digits and dashes): " + a.prefix, file=sys.stderr)
         sys.exit(2)
     root = project_root()
+    copied = ("", "")
+    if a.identity_from:
+        source = os.path.join(root, os.path.expanduser(a.identity_from))  # relative to the repo, as shown
+        copied = configured_identity(source) if os.path.isdir(source) else ("", "")
+        if not copied[1]:
+            print("install: {} has no git identity to copy (user.email isn't set there)".format(a.identity_from),
+                  file=sys.stderr)
+            sys.exit(2)
     groove = os.path.join(root, ".groove")
     cfg = config(root)
     why = needs_update(root, cfg)
@@ -209,6 +292,15 @@ def main():
                          "✗ git init failed ({}) — groove needs a git repository".format(out))
         else:
             lines.append("✓ git: would initialise this folder as a repository")
+    if copied[1]:
+        if a.dry_run:
+            lines.append("✓ git: would commit here as {} <{}>, from {}".format(copied[0], copied[1], a.identity_from))
+        else:
+            ok = all(quiet(["git", "-C", root, "config", "--local", "user." + k, v], root, 10)[0] == 0
+                     for k, v in (("name", copied[0]), ("email", copied[1])) if v)
+            lines.append("✓ git: this repo commits as {} <{}> (copied from {}, this repo's config only)".format(
+                copied[0], copied[1], a.identity_from) if ok else
+                "✗ git: couldn't set this repo's identity — git config user.name / user.email here")
 
     def write(path, text, what):
         done.append(what)
@@ -295,8 +387,12 @@ def main():
         lines.append("✓ .groove/IDENTITY.md started: fill it in as you go, groove adds it to every session")
 
     settings_path = os.path.join(root, ".claude", "settings.json")
-    settings_was_clean = quiet(["git", "-C", root, "status", "--porcelain", "--", settings_path], root, 30) == (0, "")
+    code, state = quiet(["git", "-C", root, "status", "--porcelain", "--untracked-files=all", "--", settings_path],
+                        root, 30)
+    settings_was_clean = (code, state) == (0, "")
     raw = read(settings_path, "{}") or "{}"
+    # new and holding only groove's entries: `claude plugin install … --scope project` wrote it just before this ran
+    settings_new_and_ours = code == 0 and state.startswith("??") and only_groove(raw)
     try:
         settings = json.loads(raw)
         if not isinstance(settings, dict):
@@ -334,7 +430,11 @@ def main():
         print()
     # last, after the doctor: `backlog doctor` fills in defaults in backlog.config.yml, which belong in the commit
     if done and not a.dry_run:
-        print(commit_setup(root, settings_was_clean and "settings" in done))
+        print(commit_setup(root, (settings_was_clean and "settings" in done) or settings_new_and_ours))
+    elif not a.dry_run and never_committed(root):
+        # an earlier run had no identity: its files are staged (settings.json only if it was groove's alone)
+        staged = quiet(["git", "-C", root, "diff", "--cached", "--quiet", "--", ".claude/settings.json"], root, 30)[0]
+        print(commit_setup(root, staged == 1))
 
 
 if __name__ == "__main__":

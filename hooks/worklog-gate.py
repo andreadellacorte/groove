@@ -6,7 +6,8 @@ session: grooveherdr's coordinator chat runs with it off). When on, it sends
 the turn back once if the work isn't tracked, with the close-out steps:
   - a session of MIN_TOOL_CALLS or more tool calls that hasn't touched today's Work log
   - uncommitted files in .groove/ or the graph folder; .gitignore decides what git tracks
-    (with `strict`, any uncommitted file in the repo counts)
+    (with `strict`, any uncommitted file in the repo counts). Not when the repo has no git identity: the session
+    couldn't commit them, so the close-out says once that commits need one instead.
 It does not check tasks. Silent outside groove repos. Python 3.9 compatible.
 """
 import json
@@ -18,7 +19,7 @@ from datetime import date, datetime
 MIN_TOOL_CALLS = 5
 sys.path.insert(0, os.path.join(os.environ.get("CLAUDE_PLUGIN_ROOT")
                                 or os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
-from groove import config, get, worker, worklog_gate  # noqa: E402
+from groove import config, get, git_identity, worker, worklog_gate  # noqa: E402
 
 
 def main():
@@ -53,7 +54,10 @@ def main():
     if not strict:
         paths = [p for p in paths if (p.startswith(".groove/") and not p.startswith(".groove/.cache/"))
                  or (graph and p.startswith(graph + "/"))]
-    if paths:
+    # no identity: commits can't be made here, so uncommitted files aren't the session's to fix (and on macOS git
+    # would make one up from the host name)
+    identity = bool(git_identity(root)[1])
+    if paths and identity:
         reasons.append("{} uncommitted path(s): {}".format(len(paths), " ".join(paths[:8])))
 
     today = date.today().isoformat()
@@ -91,8 +95,11 @@ def main():
         "decisions, and what is still open. One entry per thread of work; update it when the thread continues".format(today),
         step2,
     ]
-    if commit:
+    if commit and identity:
         steps.append("(3) commit locally in logical chunks; never push")
+    elif commit:
+        steps.append("(3) don't commit: this repo has no git identity, so tell the user once that commits need one "
+                     "(/groove:admin-install suggests one, or git config user.name / user.email)")
     print(json.dumps({"decision": "block", "reason":
         "groove worklog-gate: work is not tracked yet ({}). Close out: {}. This gate does not check tasks. "
         "If the session did nothing worth recording, say so in one line and stop.".format("; ".join(reasons), "; ".join(steps))}))
