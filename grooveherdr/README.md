@@ -1,6 +1,6 @@
 # grooveherdr
 
-groove across [herdr](https://herdr.dev)'s terminal UI: one herdr, several **groovespaces**, and the **grooveherdr**, a Claude Code session that coordinates them. It's an optional second plugin in the groove repo. groove works without it; grooveherdr needs groove and herdr 0.9 or later.
+groove across [herdr](https://herdr.dev)'s terminal UI: one herdr, several **groovespaces**, and the **grooveherdr**, a Claude Code session that coordinates them. It's an optional second plugin in the groove repo. groove works without it; grooveherdr needs groove and herdr 0.9.4 or later.
 
 - **groovespace:** one repo with `.groove/`, with its git worktrees. herdr spaces stay what you use them for (areas of focus, for example). Which groovespace a pane belongs to comes from its folder.
 - **the grooveherdr space:** an always-on chat with the grooveherdr on the left, and a live **board** of every herdr space and the Claude sessions in it on the right. From the board you check in with any session directly, or close one.

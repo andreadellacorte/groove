@@ -1,6 +1,6 @@
 {
   "name": "grooveherdr",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "groove across herdr: see every groovespace (a repo with .groove/) and the agents running in it, and the grooveherdr coordinating them, starting with upgrading a groovespace's groove.",
   "author": {
     "name": "Andrea Della Corte",

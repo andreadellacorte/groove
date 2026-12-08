@@ -87,6 +87,10 @@ scripts/release.sh 1.2.0 --dry-run    # preview — changes nothing
 
 It checks preconditions (clean tree, on `main`, `gh` signed in, tag not taken), bumps `plugin.json` unless the PR already did, promotes `## [Unreleased]` to `## [X.Y.Z] - <date>`, commits, pushes, tags `vX.Y.Z` and creates the GitHub Release from the changelog. Recovery: `scripts/release.sh release-only` (tag pushed, release missing) and `scripts/release.sh backfill`.
 
+### grooveherdr
+
+grooveherdr ships from `main`, with no tag or release script. Bump `version` in both `grooveherdr/.claude-plugin/plugin.json` and `grooveherdr/herdr-plugin.toml` in the PR, with a dated `grooveherdr/CHANGELOG.md` heading. Edit the `version =` line itself, not every match of the old number. Leave `min_herdr_version` alone: it's the oldest herdr app grooveherdr runs on, and herdr refuses the plugin below it. Raise it, and `OLDEST_HERDR` in `tests/test_grooveherdr.py`, only when grooveherdr starts using a newer herdr command, and say which one.
+
 ## Migrations
 
 A migration changes a repo's groove state: `.groove/index.md` keys, the `.groove/` structure, `AGENTS.md` sections, or groove's entries in `.claude/settings.json`. Plugin files update through Claude Code and never need one.
