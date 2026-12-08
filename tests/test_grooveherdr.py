@@ -18,6 +18,9 @@ from helpers import ROOT, frontmatter
 os.environ["HERDR_PLUGIN_STATE_DIR"] = tempfile.mkdtemp(prefix="grooveherdr-state-")
 
 HERDR = ROOT / "grooveherdr"
+# The oldest herdr app grooveherdr supports, and so herdr-plugin.toml's min_herdr_version: 0.9.4 added
+# `herdr plugin update` (/grooveherdr:upgrade's herdr side). Raise it only when grooveherdr needs a newer herdr command.
+OLDEST_HERDR = "0.9.4"
 SCRIPTS = HERDR / "scripts"
 FIXTURES = ROOT / "tests" / "fixtures" / "herdr-0.9.5"
 
@@ -58,9 +61,23 @@ class Manifests(unittest.TestCase):
         self.assertEqual(entry[0]["source"], "./grooveherdr")
         toml = (HERDR / "herdr-plugin.toml").read_text()
         self.assertRegex(toml, r'(?m)^id = "grooveherdr"$')
-        self.assertIn('version = "{}"'.format(plugin["version"]), toml, "herdr-plugin.toml and plugin.json versions differ")
+        self.assertRegex(toml, r'(?m)^version = "{}"$'.format(re.escape(plugin["version"])),
+                         "herdr-plugin.toml and plugin.json versions differ")
         for script in re.findall(r'"(scripts/[\w.-]+)"', toml):
             self.assertTrue((HERDR / script).is_file(), script)
+
+    def test_min_herdr_version_is_the_oldest_herdr_not_our_version(self):
+        """min_herdr_version is the herdr app's version: herdr refuses the plugin below it. Copying grooveherdr's own
+        version into it (as 0.10.0 and 0.11.0 did) locked out every herdr older than that number."""
+        toml = (HERDR / "herdr-plugin.toml").read_text()
+        ours = re.search(r'(?m)^version = "([\d.]+)"$', toml).group(1)
+        floor = re.search(r'(?m)^min_herdr_version = "([\d.]+)"$', toml).group(1)
+        self.assertNotEqual(floor, ours, "min_herdr_version copies grooveherdr's version")
+        as_tuple = lambda v: tuple(int(x) for x in v.split("."))  # noqa: E731
+        self.assertLessEqual(as_tuple(floor), as_tuple(OLDEST_HERDR),
+                             "min_herdr_version is above the oldest herdr grooveherdr supports")
+        self.assertEqual(floor, OLDEST_HERDR, "raise OLDEST_HERDR with the reason when a newer herdr is needed")
+        self.assertIn("herdr {} or later".format(OLDEST_HERDR), (HERDR / "README.md").read_text())
 
     def test_groove_itself_is_unchanged_at_the_root(self):
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())

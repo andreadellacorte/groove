@@ -1,8 +1,17 @@
 # Changelog: grooveherdr
 
-grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). Its version lives in `grooveherdr/.claude-plugin/plugin.json` and `grooveherdr/herdr-plugin.toml`, and they must match.
+grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). Its version lives in `grooveherdr/.claude-plugin/plugin.json` and `grooveherdr/herdr-plugin.toml`, and they must match. `min_herdr_version` in `herdr-plugin.toml` is something else: the oldest herdr app grooveherdr runs on. A release leaves it alone.
 
 ## [Unreleased]
+
+## [0.11.1] - 2026-12-08
+
+### 🐞 Fixes
+
+- **herdr 0.9.x can install and update grooveherdr again.** Since 0.10.0, `herdr-plugin.toml` set `min_herdr_version`, the oldest herdr *app* the plugin accepts, to grooveherdr's own version. So herdr 0.9.5, the current herdr, refused it ("plugin requires Herdr 0.10.0 or newer"), and the herdr side stayed on 0.9.0. Nothing in grooveherdr needs a newer herdr.
+  - `min_herdr_version` is now `0.9.4`, the oldest herdr with every command grooveherdr uses (`herdr plugin update`, for `/grooveherdr:upgrade`, came in 0.9.4).
+  - A release no longer touches it, and a test fails if it copies grooveherdr's version or rises above the oldest supported herdr.
+  - Nothing to migrate. The herdr side catches up at the next upgrade: `/grooveherdr:upgrade`, or the auto-upgrade within the hour.
 
 ## [0.11.0] - 2026-12-08
 
