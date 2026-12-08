@@ -89,7 +89,8 @@ def settings():
     s = load(settings_path(), {})
     return {"follow": s.get("follow", []), "repos": s.get("repos", []), "enabled": s.get("enabled", True),
             "auto_upgrade": s.get("auto_upgrade", True),  # on unless turned off (0.6.0)
-            "daily": s.get("daily", True), "day_start": s.get("day_start", "08:00"), "day_end": s.get("day_end", "18:00")}
+            "daily": s.get("daily", True), "day_start": s.get("day_start", "08:00"), "day_end": s.get("day_end", "18:00"),
+            "keep_alive": s.get("keep_alive", [])}
 
 
 def beat(now):
@@ -412,6 +413,7 @@ def cmd_tick(a):
         print("skipped: checked {:.0f}s ago".format(time.time() - ticks[-1]))
         return
     r = run_check(a.report, notify=True)
+    keep_alive()
     if r["old"] is None:
         print("baseline")
         return
@@ -427,6 +429,20 @@ def cmd_tick(a):
     state["pending_wake"] = [] if sent else lines[-20:]
     save(snapshot_path(), state)
     print(("woke the grooveherdr: " if sent else "wake pending ({}): ".format(why)) + " | ".join(lines))
+
+
+def keep_alive():
+    """The sessions set to keep going (keepalive.py): resume one whose heartbeat went stale, tell the user about a
+    disconnected browser extension. Runs in the board's tick, so it outlives the grooveherdr session."""
+    entries = settings()["keep_alive"]
+    if not entries:
+        return
+    import keepalive
+    state = load(snapshot_path(), {})
+    lines, state["keep_alive"] = keepalive.run(entries, state.get("keep_alive"))
+    save(snapshot_path(), state)
+    for line in lines:
+        print(line)
 
 
 def cmd_check(a):
@@ -545,6 +561,16 @@ def cmd_config(a):
             if not __import__("re").match(r"^\d{2}:\d{2}$", v):
                 sys.exit("watch: {} takes HH:MM".format(key.replace("_", "-")))
             s[key] = v
+    if a.keep_alive:
+        if not a.heartbeat:
+            sys.exit("watch: --keep-alive needs --heartbeat <file>, the file the session touches as it runs")
+        entry = {"target": a.keep_alive, "heartbeat": os.path.realpath(os.path.expanduser(a.heartbeat)),
+                 "stale": a.stale or 30}
+        if a.resume_message:
+            entry["message"] = a.resume_message
+        s["keep_alive"] = [e for e in s.get("keep_alive", []) if e.get("target") != a.keep_alive] + [entry]
+    if a.no_keep_alive:
+        s["keep_alive"] = [e for e in s.get("keep_alive", []) if e.get("target") != a.no_keep_alive]
     save(settings_path(), s)
     print(json.dumps(settings(), indent=2))
 
@@ -577,6 +603,11 @@ def main():
     g.add_argument("--off", action="store_true")
     g.add_argument("--auto-upgrade", choices=("on", "off"))
     g.add_argument("--daily", choices=("on", "off"), help="the brief and close across groovespaces, on their own")
+    g.add_argument("--keep-alive", metavar="TARGET", help="keep a session going: its tab label, agent name or session id")
+    g.add_argument("--heartbeat", metavar="FILE", help="with --keep-alive: the file the session touches as it runs")
+    g.add_argument("--stale", type=float, metavar="MINUTES", help="with --keep-alive: how old the heartbeat may get (30)")
+    g.add_argument("--resume-message", help="with --keep-alive: what to tell it ({file} and {minutes} are filled in)")
+    g.add_argument("--no-keep-alive", metavar="TARGET", help="stop keeping a session going")
     g.add_argument("--day-start", help="HH:MM: the brief is due from then (default 08:00)")
     g.add_argument("--day-end", help="HH:MM: the close is due from then (default 18:00)")
     a = ap.parse_args()
