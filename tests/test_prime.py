@@ -44,7 +44,7 @@ class SessionStart(unittest.TestCase):
 
     def test_keep_track_rule_only_when_the_gate_is_on(self):
         self.assertNotIn("Keep track as you go", context(make_repo()))
-        for mode, phrase in [("on", "only uncommitted groove files"), ("strict", "any uncommitted file")]:
+        for mode, phrase in [("on", "only uncommitted groove files this session changed"), ("strict", "any uncommitted file in the repo this session changed")]:
             with self.subTest(mode=mode):
                 text = context(make_repo(with_section(INDEX, "worklog:\n  gate: " + mode)))
                 self.assertIn("Keep track as you go", text)

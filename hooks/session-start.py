@@ -31,7 +31,8 @@ def rules(cfg):
             gate = worklog_gate(cfg)
             if gate not in ("on", "strict"):
                 continue
-            mode = "strict: any uncommitted file in the repo counts" if gate == "strict" else "only uncommitted groove files count"
+            mode = ("strict: any uncommitted file in the repo this session changed counts" if gate == "strict"
+                    else "only uncommitted groove files this session changed count")
             graph = get(cfg, "graph.path")
             graph_line = ("\n- When a new person, team, product or resource comes up, add or update its node in {} with `/groove:graph-node`.".format(graph)
                           if graph else "")

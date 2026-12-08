@@ -6,6 +6,20 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-08
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **The worklog gate counts only the files this session changed.** Several sessions can share one checkout. One session used to be sent back to commit another's uncommitted files, even when it had only read things. A file now counts when:
+  - one of the session's writing tools named it (Edit, Write, MultiEdit, NotebookEdit);
+  - one of its Bash commands mentions it, by path or file name, or mentions a task file's ID;
+  - groove's own scripts reported it: the ID `task.py create` printed, or the decisions record for `decisions.py`.
+
+  A file changed only by something that doesn't say which file (another program, or a subagent) isn't counted. The same goes for `strict`: any file in the repo this session changed.
+- **Task files are no longer missed.** Their names have spaces, so `git status` quoted them and the gate dropped them. It now reads `git status -z`, which leaves names as they are and gives a rename's old path as a field of its own.
+
 ## [2.6.0] - 2026-12-08
 
 **Upgrading:** nothing to migrate.
