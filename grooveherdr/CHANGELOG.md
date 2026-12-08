@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
+### ✨ New
+
+- **One format for messages the grooveherdr sends into other sessions for you,** so the receiving session can tell your words from the grooveherdr's: your words first, verbatim and dated (quoted line by line), then "the grooveherdr adds: …", then where the decision is recorded.
+  - **`scripts/relay.py send`** builds the message. It refuses to send without your words or without a record (`--record none` says there isn't one yet). It also refuses over text someone has typed in the target's input and not sent: Claude Code's own dim suggestion there doesn't count. And it refuses when the target is asking something.
+  - **`relay.py input <target>`** tells whether the target's input line is empty.
+  - **`/grooveherdr:status tell`** now goes through the relay. The grooveherdr's own follow-ups to workers start with "The grooveherdr:" and go out only when the worker's input line is empty.
+
 ## [0.8.0] - 2026-12-08
 
 ### ✨ New

@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Messages the grooveherdr sends into other sessions for the user, in one format that keeps the user's words apart
+from its own, so the receiving session can tell what the user said from what the grooveherdr thinks:
+
+    From the user, 2026-12-08 12:00:
+    > the user's words, verbatim, line by line
+
+    the grooveherdr adds: its own words, if any
+
+    Recorded: where the decision is written down (a link, a log entry), or "nowhere yet"
+
+  send --to <tab label | agent name | pane id | session id> --said <words> [--said-at <when>] [--from <who>]
+       [--adds <text>] --record <link or path | none> [--dry-run]
+       Refuses (exit 2): without the user's words; without --record; when the target isn't found; when it's asking
+       something (that needs the user); when its input line holds text not sent yet (someone is typing there).
+  input <target>
+       Prints the target's unsent input text and exits 1 if there is some, 0 when the input line is empty. Use it
+       before sending a session anything else, so nobody's half-written message gets mixed in.
+
+Python 3.9, standard library only.
+"""
+import argparse
+import datetime
+import json
+import re
+import subprocess
+import sys
+
+ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+DIM = re.compile(r"\x1b\[2m.*?(?=\x1b\[0m|$)")  # Claude Code draws its suggestion ('Try "…"') dim
+ADDS = "the grooveherdr adds: "
+
+
+class Refused(Exception):
+    pass
+
+
+def compose(said, said_at=None, who="the user", adds="", record=""):
+    """The message, or Refused: the user's words verbatim (quoted line by line, so nothing reads as the
+    grooveherdr's), then the grooveherdr's own words, then where the decision is recorded."""
+    if not (said or "").strip():
+        raise Refused("no words from the user to relay: the relay carries the user's words, verbatim")
+    if not (record or "").strip():
+        raise Refused("say where the decision is recorded (--record <link or path>, or --record none)")
+    when = said_at or datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    lines = ["From {}, {}:".format(who or "the user", when)]
+    lines += ["> " + l if l.strip() else ">" for l in said.strip("\n").splitlines()]
+    if (adds or "").strip():
+        lines += ["", ADDS + adds.strip()]
+    lines += ["", "Recorded: " + ("nowhere yet" if record.strip().lower() == "none" else record.strip())]
+    return "\n".join(lines)
+
+
+def unsent(screen):
+    """Text typed into a Claude Code input line and not sent yet, from `herdr agent read --source visible --ansi`.
+    The input line is the last `❯` line on screen. Claude Code's own suggestion there is drawn dim, and isn't text
+    anyone typed."""
+    lines = [l for l in (screen or "").splitlines() if "❯" in ANSI.sub("", l)]
+    if not lines:
+        return ""
+    text = ANSI.sub("", DIM.sub("", lines[-1]))
+    return text.split("❯", 1)[1].replace("\xa0", " ").strip()
+
+
+def herdr_call(*args):
+    """(ok, result) from a herdr command."""
+    try:
+        p = subprocess.run(["herdr"] + list(args), capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
+        data = json.loads(p.stdout) if (p.stdout or "").strip().startswith("{") else {}
+        ok = p.returncode == 0 and "error" not in data
+        return ok, (data.get("result") or {}) if ok else {}
+    except Exception:
+        return False, {}
+
+
+def herdr_json(*args):
+    return herdr_call(*args)[1]
+
+
+def find(target):
+    """The herdr agent a target names: its tab label, agent name, pane id or Claude session id."""
+    t = (target or "").strip().lower()
+    tabs = herdr_json("tab", "list").get("tabs", [])
+    tab_ids = {x.get("tab_id") for x in tabs if (x.get("label") or "").strip().lower() == t}
+    for a in herdr_json("agent", "list").get("agents", []):
+        session = ((a.get("agent_session") or {}).get("value") or "").lower()
+        if a.get("tab_id") in tab_ids or (a.get("name") or "").lower() == t or session == t or a.get("pane_id") == target:
+            return a
+    return None
+
+
+def screen_of(pane):
+    try:
+        return subprocess.run(["herdr", "agent", "read", pane, "--source", "visible", "--lines", "20", "--ansi"],
+                              capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL).stdout
+    except Exception:
+        return ""
+
+
+def ready(target):
+    """(agent, why not): the target's agent when a message can go in now."""
+    agent = find(target)
+    if not agent:
+        raise Refused("no session called {}".format(target))
+    if agent.get("agent_status") == "blocked":
+        raise Refused("{} is asking something; that needs the user, not a message".format(target))
+    typed = unsent(screen_of(agent["pane_id"]))
+    if typed:
+        raise Refused("{} has unsent text in its input ({!r}); not sending over it".format(target, typed[:80]))
+    return agent
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Relay the user's words to another session, in the relay format.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("send")
+    s.add_argument("--to", required=True)
+    s.add_argument("--said", default="", help="the user's words, verbatim")
+    s.add_argument("--said-at", help="when the user said it (default: now)")
+    s.add_argument("--from", dest="who", default="the user", help="who said it (default: the user)")
+    s.add_argument("--adds", default="", help="the grooveherdr's own words, kept apart")
+    s.add_argument("--record", default="", help="where the decision is recorded, or none")
+    s.add_argument("--dry-run", action="store_true")
+    i = sub.add_parser("input")
+    i.add_argument("target")
+    a = ap.parse_args()
+    try:
+        if a.cmd == "input":
+            agent = find(a.target)
+            if not agent:
+                raise Refused("no session called {}".format(a.target))
+            typed = unsent(screen_of(agent["pane_id"]))
+            print(typed)
+            sys.exit(1 if typed else 0)
+        text = compose(a.said, a.said_at, a.who, a.adds, a.record)
+        agent = ready(a.to)
+        if a.dry_run:
+            print("would send to {} ({}):\n{}".format(a.to, agent["pane_id"], text))
+            return
+        if not herdr_call("agent", "prompt", agent["pane_id"], text)[0]:
+            raise Refused("herdr didn't take the message for {}".format(a.to))
+        print("sent to {} ({})".format(a.to, agent["pane_id"]))
+    except Refused as e:
+        print("relay: not sent: {}".format(e), file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

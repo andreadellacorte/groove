@@ -1360,6 +1360,102 @@ class KeepAlive(unittest.TestCase):
         self.assertEqual(json.loads(p.stdout)["keep_alive"], [])
 
 
+RELAY_HERDR = """#!{python}
+# A stand-in for herdr for relay.py: world.json has agents, tabs and each pane's screen (with ANSI codes). Prompts
+# are logged to prompts.log, one JSON list per call.
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+w = json.load(open(os.path.join(here, "world.json")))
+args = sys.argv[1:]
+def out(result):
+    print(json.dumps({{"result": result}}))
+if args[:2] == ["agent", "list"]:
+    out({{"agents": w["agents"]}})
+elif args[:2] == ["tab", "list"]:
+    out({{"tabs": w["tabs"]}})
+elif args[:2] == ["agent", "read"]:
+    print(w["screens"].get(args[2], ""))
+elif args[:2] == ["agent", "prompt"]:
+    with open(os.path.join(here, "prompts.log"), "a") as f:
+        f.write(json.dumps(args[2:]) + "\\n")
+    out({{"agent": {{"pane_id": args[2]}}}})
+else:
+    out({{"type": "ok"}})
+"""
+
+
+class Relay(unittest.TestCase):
+    """relay.py: the user's words verbatim and dated, then the grooveherdr's, then where it's recorded; never without
+    the user's words, never over unsent text."""
+
+    EMPTY = "⏺ Done.\n\n───\n❯\xa0\n───\n  status line"
+    SUGGESTION = '───\n❯\xa0\x1b[0m\x1b[2mTry "how do I log an error?"\x1b[0m\n───'
+    TYPED = "───\n❯\xa0half typed note\n───"
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import relay
+        self.r = relay
+
+    def test_the_format(self):
+        text = self.r.compose("Merge it.\nBut not before CI is green.", "2026-12-08 12:00", "the user",
+                              "CI went green at 11:58.", "groove#71")
+        self.assertEqual(text, "From the user, 2026-12-08 12:00:\n> Merge it.\n> But not before CI is green.\n\n"
+                               "the grooveherdr adds: CI went green at 11:58.\n\nRecorded: groove#71")
+        plain = self.r.compose("Go ahead.", "2026-12-08 12:00", record="none")
+        self.assertNotIn("adds", plain, "nothing to add: no line for it")
+        self.assertTrue(plain.endswith("Recorded: nowhere yet"))
+
+    def test_refuses_without_the_users_words_or_a_record(self):
+        for said, record in (("", "groove#71"), ("  \n", "groove#71"), ("Go.", "")):
+            with self.assertRaises(self.r.Refused):
+                self.r.compose(said, record=record)
+
+    def test_unsent_input(self):
+        self.assertEqual(self.r.unsent(self.EMPTY), "")
+        self.assertEqual(self.r.unsent(self.SUGGESTION), "", "Claude Code's dim suggestion isn't typed text")
+        self.assertEqual(self.r.unsent(self.TYPED), "half typed note")
+        self.assertEqual(self.r.unsent("❯ an earlier message\n⏺ reply\n───\n❯\xa0\n───"), "",
+                         "the input line is the last one; earlier messages don't count")
+
+    def send(self, *args, screens=None, status="idle"):
+        t = Path(tempfile.mkdtemp())
+        (t / "bin").mkdir()
+        stub = t / "bin" / "herdr"
+        stub.write_text(RELAY_HERDR.format(python=sys.executable))
+        stub.chmod(0o755)
+        (t / "bin" / "world.json").write_text(json.dumps({
+            "agents": [{"pane_id": "w1:p1", "tab_id": "w1:t1", "name": "", "agent_status": status}],
+            "tabs": [{"tab_id": "w1:t1", "label": "notes"}], "screens": screens or {"w1:p1": self.EMPTY}}))
+        env = dict(os.environ, PATH="{}:{}".format(t / "bin", os.environ["PATH"]))
+        p = subprocess.run([sys.executable, str(SCRIPTS / "relay.py"), "send", "--to", "notes"] + list(args),
+                           capture_output=True, text=True, env=env)
+        log = t / "bin" / "prompts.log"
+        return p, [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+
+    def test_sends_exactly_the_format(self):
+        p, prompts = self.send("--said", "Ship it.", "--said-at", "2026-12-08 12:00", "--adds", "Tests pass.",
+                               "--record", "daily log 2026-12-08")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(prompts, [["w1:p1", "From the user, 2026-12-08 12:00:\n> Ship it.\n\nthe grooveherdr adds: "
+                                             "Tests pass.\n\nRecorded: daily log 2026-12-08"]])
+
+    def test_refusals_send_nothing(self):
+        cases = [(["--record", "none"], {}, "idle", "no words from the user"),
+                 (["--said", "Go.", "--record", "none"], {"w1:p1": self.TYPED}, "idle", "unsent text"),
+                 (["--said", "Go.", "--record", "none"], {}, "blocked", "is asking something")]
+        for args, screens, status, why in cases:
+            with self.subTest(why=why):
+                p, prompts = self.send(*args, screens=screens or None, status=status)
+                self.assertEqual(p.returncode, 2)
+                self.assertIn(why, p.stderr)
+                self.assertEqual(prompts, [])
+
+    def test_a_suggestion_in_the_input_doesnt_stop_it(self):
+        p, prompts = self.send("--said", "Go.", "--record", "none", screens={"w1:p1": self.SUGGESTION})
+        self.assertEqual((p.returncode, len(prompts)), (0, 1))
+
+
 class Setup(unittest.TestCase):
     def setUp(self):
         self.t = Path(tempfile.mkdtemp())

@@ -19,7 +19,7 @@ The watch costs no Claude turns while nothing needs acting on: the board checks 
 
 0. **`act <lines>`** (sent by the board's tick; lines separated by ` | `). Act on each line yourself, then reply with one line per line acted on. Notify the user (`herdr notification show "grooveherdr" --body "<what> · <where>" --sound request`) only when something needs their decision.
    - `worker-finished <TASK-ID>: …`: the task's worker finished a turn. Find the task in its groovespace (`groovespaces.py --json` gives the paths) and its report, `.groove/handoffs/<TASK-ID>.md` there.
-     - **A report:** check it against the task's acceptance criteria. All met: notify the user once that the task is ready to park (`/groove:session-park <TASK-ID>` in that groovespace; Done is theirs to confirm). Some not met: send the worker one follow-up (`herdr agent prompt <task-id> "<what's missing, by criterion>"`), and say so. If you already sent a follow-up for this task today, notify the user instead.
+     - **A report:** check it against the task's acceptance criteria. All met: notify the user once that the task is ready to park (`/groove:session-park <TASK-ID>` in that groovespace; Done is theirs to confirm). Some not met: send the worker one follow-up (`herdr agent prompt <task-id> "The grooveherdr: <what's missing, by criterion>"`), and say so. If you already sent a follow-up for this task today, notify the user instead.
      - **No report:** read its last lines (`herdr agent read <task-id> --source recent-unwrapped --lines 40`). Still working through the task: say nothing. Asking something only the user can answer: notify them. Stopped without reporting: remind it once to write the report where its brief says.
    - `worker-gone <TASK-ID>: …`: its tab closed. If the task is still In Progress with no report, notify the user: it needs `/groove:session-start <TASK-ID>` to resume, or parking.
    - `upgrade-due <target>`: run `/grooveherdr:upgrade <target> --auto`, and report its outcome in one line.
@@ -41,6 +41,11 @@ The watch costs no Claude turns while nothing needs acting on: the board checks 
    - `gone`: one line.
 5. **A ⚠ line about more than one loop:** list your scheduled tasks with CronList, and delete any that runs `/grooveherdr:watch` (the board watches now). Otherwise the checks came close together for another reason, such as checks run by hand: say nothing about it.
 6. **`config`**: pass the flags to `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" config` and show the result. `--follow <folder>` watches agents outside any groovespace whose folder is under it; `--repo <owner/name>` watches that repository's pull requests (needs `gh`); `--off` turns the watch off (the board's tick then does nothing); `--auto-upgrade off` stops you upgrading groovespaces and grooveherdr on your own ("stop upgrading on your own", "ask before upgrading"); it's on by default, and `--auto-upgrade on` turns it back on ("upgrade on your own"). `--keep-alive <tab label | agent name | session id> --heartbeat <file> [--stale <minutes>] [--resume-message <text>]` keeps a session going that's meant to run continuously ("keep the outreach session going"); its heartbeat is a file it touches as it runs, and if the session doesn't keep one yet, ask it to. `--no-keep-alive <target>` stops that. Folders, repositories and kept sessions stay in the user's own config folder.
+
+## Messages into other sessions
+
+- **Your own words** (a follow-up, a reminder) start with "The grooveherdr:", so they never read as the user's. Before sending one, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/relay.py" input <target>`: if it prints text (exit 1), someone is typing there, so don't send.
+- **The user's words** always go through `relay.py send` (see `/grooveherdr:status tell`), verbatim and dated, with yours kept apart.
 
 ## Constraints
 
