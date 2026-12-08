@@ -4,6 +4,24 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-08
+
+### ✨ New
+
+- **`/grooveherdr:new <folder>`: a new groovespace in one go.** Or say "set up a new groovespace at ~/Workspace/x".
+  - **The steps:** the folder, `git init`, a git identity, `claude plugin install groove@groove --scope project`, that plugin's own admin-install (committed), the board's list, and a herdr space labelled after the folder with a Claude session in it.
+  - **A re-run finishes what an earlier run couldn't.** Each step checks before it acts, and a folder that already has a space doesn't get a second one.
+  - **The identity is yours to pick.** When the folder has none, it lists the ones the board's groovespaces and the folder's neighbours commit as, and the grooveherdr asks you. The one you pick goes into that repo's own config.
+  - **Claude's trust question stays yours.** A new folder makes Claude ask whether to trust it. The grooveherdr never answers it: it tells you it's waiting, and in which space.
+  - **It refuses** the home folder, its own home, a folder inside another groovespace, and temp or cache folders.
+- **`groovespaces.py --add <path>`** lists a new groovespace on the board before anything has run in it.
+
+### 🔧 Changes
+
+- When the grooveherdr's own chat waits for input as it starts, `space.py` now says it's most likely Claude's trust question, and that it's yours to answer.
+
+Nothing to migrate. The new skill loads at the next herdr restart.
+
 ## [0.11.1] - 2026-12-08
 
 ### 🐞 Fixes

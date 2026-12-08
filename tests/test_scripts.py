@@ -5,7 +5,7 @@ import shutil
 import tempfile
 import unittest
 
-from helpers import GIT_ENV, HOOKS, INDEX, ROOT, SKILLS, git, make_repo, run_hook, with_section
+from helpers import GIT_ENV, HOOKS, INDEX, NO_IDENTITY, ROOT, SKILLS, git, make_repo, run_hook, with_section
 
 INSTALL = SKILLS / "admin-install" / "scripts" / "install.py"
 DOCTOR = SKILLS / "admin-doctor" / "scripts" / "doctor.py"
@@ -32,6 +32,11 @@ def stub_bin(**scripts):
             f.write("#!/bin/sh\n" + body + "\n")
         os.chmod(path, 0o755)
     return d
+
+
+def subprocess_code(cmd):
+    import subprocess
+    return subprocess.run(cmd, capture_output=True).returncode
 
 
 def write_task(repo, tid, fm):
@@ -159,18 +164,47 @@ class Install(unittest.TestCase):
         gate = run_hook(HOOKS / "worklog-gate.py", {}, repo)
         self.assertEqual(gate.stdout.strip(), "", "the gate it just turned on has nothing to send back")
         head = git(repo, "rev-parse", "HEAD")
+        (repo / ".groove" / "memory" / "daily" / "2026-01-02.md").write_text("the user's, uncommitted\n")
         self.assertNotIn("git:", run(INSTALL, repo, "--no-doctor", env=GIT_ENV).stdout, "a re-run writes nothing")
-        self.assertEqual(git(repo, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), head, "and commits none of the user's later work")
 
     def test_no_git_identity_is_said_plainly(self):
-        repo = make_repo(index_md=None)
-        home = tempfile.mkdtemp(prefix="groove-home-")
-        # useConfigOnly: git on macOS would otherwise make one up from the host name
-        r = run(INSTALL, repo, "--no-doctor", env={"HOME": home, "GIT_CONFIG_GLOBAL": os.devnull,
-                                                    "GIT_CONFIG_NOSYSTEM": "1", "EMAIL": "", "GIT_CONFIG_COUNT": "1",
-                                                    "GIT_CONFIG_KEY_0": "user.useConfigOnly",
-                                                    "GIT_CONFIG_VALUE_0": "true"})
+        parent = tempfile.mkdtemp(prefix="groove-work-")
+        repo = os.path.join(parent, "new")
+        os.makedirs(repo)
+        env = dict(NO_IDENTITY, HOME=tempfile.mkdtemp(prefix="groove-home-"))
+        r = run(INSTALL, repo, "--no-doctor", env=env)
         self.assertIn("no git identity here", r.stdout)
+        self.assertIn("A  .groove/index.md", git(repo, "status", "--porcelain"), "staged, ready for the commit")
+        self.assertEqual(subprocess_code(["git", "-C", repo, "rev-parse", "--verify", "-q", "HEAD"]), 1,
+                         "no commit under a made-up identity")
+        os.makedirs(os.path.join(parent, "notes"))
+        git(os.path.join(parent, "notes"), "init", "-q")
+        git(os.path.join(parent, "notes"), "config", "user.name", "Sam Example")
+        git(os.path.join(parent, "notes"), "config", "user.email", "sam@example.com")
+        r = run(INSTALL, repo, "--no-doctor", env=env)
+        self.assertIn("../notes: Sam Example <sam@example.com>", r.stdout, "the identity next door, for the user to pick")
+        self.assertIn("--identity-from", r.stdout)
+        self.assertEqual(run(INSTALL, repo, "--no-doctor", "--identity-from", "../elsewhere", env=env).returncode, 2)
+        r = run(INSTALL, repo, "--no-doctor", "--identity-from", "../notes", env=env)
+        self.assertIn("this repo commits as Sam Example <sam@example.com>", r.stdout)
+        self.assertIn("✓ git: committed groove's files locally", r.stdout, "the re-run makes the commit it couldn't")
+        self.assertEqual(git(repo, "config", "--local", "user.email").strip(), "sam@example.com")
+        self.assertEqual(git(repo, "log", "--format=%an <%ae>").strip(), "Sam Example <sam@example.com>")
+        self.assertIn(".groove/index.md", git(repo, "show", "--name-only", "--format=", "HEAD"))
+        self.assertNotIn("git:", run(INSTALL, repo, "--no-doctor", env=env).stdout, "then a re-run writes nothing")
+
+    def test_settings_claude_plugin_install_wrote_are_committed_too(self):
+        """`claude plugin install groove@groove --scope project` writes .claude/settings.json just before admin-install
+        runs. Holding only groove's entries, it's groove's to commit, not the user's uncommitted change."""
+        repo = make_repo(index_md=None)
+        (repo / ".claude").mkdir()
+        (repo / ".claude" / "settings.json").write_text(json.dumps({
+            "enabledPlugins": {"groove@groove": True},
+            "extraKnownMarketplaces": {"groove": {"source": {"source": "github", "repo": "andreadellacorte/groove"}}}}))
+        run(INSTALL, repo, "--no-doctor", env=GIT_ENV)
+        self.assertIn(".claude/settings.json", git(repo, "show", "--name-only", "--format=", "HEAD"))
+        self.assertEqual(git(repo, "status", "--porcelain"), "")
 
     def test_settings_with_other_changes_are_left_to_the_user(self):
         repo = make_repo(index_md=None)

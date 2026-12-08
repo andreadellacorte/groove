@@ -233,7 +233,8 @@ def start_agent(pane_id, claude_args):
                        "--", *coordinator_args(claude_args), timeout=90)
     err = data.get("error") or {}
     if err.get("code") == "agent_not_ready":
-        return "started, but Claude is waiting for input in the chat pane (a folder-trust prompt?)"
+        return ("started, but Claude is waiting for input in the chat pane: most likely asking whether to trust the "
+                "folder. That's yours to answer there; grooveherdr never answers it for you")
     if code != 0:
         return "couldn't start the grooveherdr session: {}".format(err.get("message") or data)
     return "started"

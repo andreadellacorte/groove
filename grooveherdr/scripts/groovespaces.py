@@ -20,15 +20,16 @@ never shows `done`), so a watch can tell that a turn finished between two looks.
 Usage:
   groovespaces.py [--json | --line] [--no-live] [--no-history]
                   [--panes FILE --workspaces FILE [--agents FILE] [--tabs FILE]] [--session-file FILE] [--claude-dir DIR]
-                  [--plugins-dir DIR] [--registry FILE] [--forget PATH] [--unforget PATH] [--herdr-plugins FILE]
-                  [--refresh]
+                  [--plugins-dir DIR] [--registry FILE] [--forget PATH] [--unforget PATH] [--add PATH]
+                  [--herdr-plugins FILE] [--refresh]
 --refresh first brings Claude Code's copy of the groove marketplace up to date when it's more than an hour old
 (`claude plugin marketplace update groove`), so a new groove or grooveherdr release shows as `behind`.
 
 --line prints one short status line for herdr's tab bar (live panes and the registry only, so it's quick).
 Groovespaces under the system temp dirs or the cache folder ($XDG_CACHE_HOME, default ~/.cache: test repos and
 scratch work) are skipped unless --include-temp. --forget drops a groovespace for good: the registry remembers it,
-so live panes and history can't bring it back; --unforget lists it again.
+so live panes and history can't bring it back; --unforget lists it again. --add lists a new groovespace before any
+pane or transcript has run in it (newspace.py does it as it sets one up).
 --panes/--workspaces/--agents/--tabs read saved `herdr pane list` / `workspace list` / `agent list` / `tab list` output
 instead of asking herdr. The report's `spaces` lists every herdr space in herdr's order, with its tabs, including spaces
 where no agent runs; each agent carries its tab's label (`tab`, empty when the tab has herdr's default number).
@@ -280,6 +281,18 @@ def save_registry(path, roots, forgotten=()):
             f.write("\n")
     except Exception:
         pass
+
+
+def register(path, registry=None):
+    """List a groovespace in the registry, and take it off the forgotten list. Its root, or None when the folder isn't
+    a groovespace (no .groove/index.md)."""
+    root = os.path.realpath(os.path.expanduser(path))
+    if not os.path.isfile(os.path.join(root, ".groove", "index.md")):
+        return None
+    registry = registry or default_registry()
+    known, forgotten = load_registry(registry)
+    save_registry(registry, set(known) | {root}, [f for f in forgotten if f != root])
+    return root
 
 
 # ---------------------------------------------------------------- status of one groovespace
@@ -651,15 +664,19 @@ def main():
     ap.add_argument("--registry")
     ap.add_argument("--forget", action="append", default=[], help="drop a groovespace for good (--unforget undoes it)")
     ap.add_argument("--unforget", action="append", default=[], help="list a forgotten groovespace again")
+    ap.add_argument("--add", action="append", default=[], help="list a new groovespace in the registry")
     ap.add_argument("--include-temp", action="store_true",
                     help="keep groovespaces under the system temp dirs and the cache folder")
     a = ap.parse_args()
+    added = [(p, register(p, a.registry)) for p in a.add]
     refreshed = refresh_marketplace(a.plugins_dir or (os.path.join(a.claude_dir, "plugins") if a.claude_dir else None)) \
         if a.refresh else ""
     report = collect(live=not a.no_live, history=not (a.no_history or a.line), panes_file=a.panes,
                      workspaces_file=a.workspaces, session_path=a.session_file, claude_dir=a.claude_dir,
                      plugins_dir=a.plugins_dir, registry=a.registry, forget=a.forget, include_temp=a.include_temp,
                      agents_file=a.agents, unforget=a.unforget, tabs_file=a.tabs, herdr_plugins_file=a.herdr_plugins)
+    report["notes"] += ["{} isn't a groovespace (no .groove/index.md), so it wasn't added".format(p)
+                        for p, root in added if not root]
     if refreshed.startswith("failed"):
         report["notes"].append("couldn't refresh the groove marketplace, so new releases may not show: " + refreshed)
     if a.line:
