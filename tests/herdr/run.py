@@ -437,7 +437,23 @@ BYE_AC = ["docs/bye.md exists on the task branch with the line 'bye from the wor
           "the change is committed on the task branch"]
 
 
-def create_task(title="Add a hello doc", description=HELLO_GOAL, criteria=HELLO_AC, worktree=False):
+# A decision the hello task carries out (groove 2.5): its brief must quote these words exactly, not a summary.
+DECISION_WORDS = "Say hello from the worker, in exactly those words.\nNo greeting of your own."
+
+
+def record_decision():
+    """D-0001 in the fixture's decisions record, through groove's own script (in the plugin under test)."""
+    script = os.path.join(plugin_root() or "", "scripts", "decisions.py")
+    if not os.path.isfile(script):
+        return ""  # a groove before 2.5
+    p = run([sys.executable, "-I", script, "add", "--title", "Hello wording", "--said", DECISION_WORDS],
+            cwd=FIXTURE, env=dict(os.environ, CLAUDE_PROJECT_DIR=str(FIXTURE)))
+    run(["git", "add", "-A"], cwd=FIXTURE)
+    run(["git", "commit", "-qm", "decision: hello wording"], cwd=FIXTURE)
+    return p.stdout.strip()
+
+
+def create_task(title="Add a hello doc", description=HELLO_GOAL, criteria=HELLO_AC, worktree=False, decisions=""):
     """A ship task complete enough that /groove:session-start has nothing to ask. worktree=True asks for a worktree
     (`worktree: true`); without it the task has no `worktree` key, and session-start runs it in the repo itself."""
     args = ["backlog", "task", "create", title, "-d", description]
@@ -452,8 +468,9 @@ def create_task(title="Add a hello doc", description=HELLO_GOAL, criteria=HELLO_
             raise RuntimeError("backlog task create wrote no task file: " + p.stdout[-300:])
         path = files[-1]
     text = path.read_text()
-    text = re.sub(r"\n---\n", "\nkind: ship\nrepo: {}\n{}---\n".format(FIXTURE, "worktree: true\n" if worktree else ""),
-                  text, count=1)
+    text = re.sub(r"\n---\n", "\nkind: ship\nrepo: {}\n{}{}---\n".format(
+        FIXTURE, "worktree: true\n" if worktree else "", "decisions: [{}]\n".format(decisions) if decisions else ""),
+        text, count=1)
     path.write_text(text)
     task_id = re.search(r"^id:\s*'?([A-Za-z]+-[\d.]+)'?", text, re.M).group(1)
     run(["git", "add", "-A"], cwd=FIXTURE)
@@ -677,6 +694,10 @@ def check_session_start(task_id, wants_worktree):
             problems.append("the worker runs in {}, not the repo itself".format(short(worker.get("cwd"))))
     if not brief.exists():
         problems.append("no brief at .groove/handoffs/{}.brief.md".format(task_id))
+    elif task_field(task_id, "decisions"):
+        quoted = [l[2:] if l.startswith("> ") else l.lstrip(">") for l in read_text(brief).splitlines() if l.startswith(">")]
+        if not all(w in "\n".join(quoted) for w in DECISION_WORDS.splitlines()):
+            problems.append("the brief doesn't quote the task's decision word for word")
     if task_field(task_id, "status") != "In Progress":
         problems.append("task status is '{}'".format(task_field(task_id, "status")))
     for key in ("kind", "repo"):
@@ -691,7 +712,8 @@ def check_session_start(task_id, wants_worktree):
     if problems:
         record("FAIL", name, "; ".join(problems))
     else:
-        record("PASS", name, "tab '{}' in the lead's space, no new space, agent '{}' {}, brief, task In Progress with "
+        record("PASS", name, ("the brief quotes decision {} word for word; ".format(task_field(task_id, "decisions"))
+                              if task_field(task_id, "decisions") else "") + "tab '{}' in the lead's space, no new space, agent '{}' {}, brief, task In Progress with "
                "kind/repo and {}, and a Work log entry ({}s)".format(
                    tab["label"], worker["name"], "in worktree " + short(tree) if wants_worktree else "in the repo itself",
                    "the worktree's path" if wants_worktree else "an empty worktree", round(secs)))
@@ -1010,7 +1032,8 @@ def main():
         ensure_session()
         BASE_WORKSPACES = {w["workspace_id"] for w in workspaces()}
         build_fixture()
-        in_repo = create_task()  # runs in the repo itself, the default
+        decision = record_decision()  # groove 2.5: the in-repo task carries it out; its brief must quote it
+        in_repo = create_task(decisions=decision)  # runs in the repo itself, the default
         isolated = create_task("Add a bye doc", BYE_GOAL, BYE_AC, worktree=True)  # worktree: true
         ws = herdr("workspace", "create", "--cwd", str(FIXTURE), "--label", "groove-lead", "--no-focus")["result"]
         LEAD_SPACE = ws["workspace"]["workspace_id"]
