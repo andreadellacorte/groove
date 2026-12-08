@@ -1451,6 +1451,25 @@ class Relay(unittest.TestCase):
                 self.assertIn(why, p.stderr)
                 self.assertEqual(prompts, [])
 
+    def test_a_recorded_decision_goes_out_word_for_word(self):
+        repo = Path(tempfile.mkdtemp())
+        git(repo, "init", "-q")
+        (repo / ".groove" / "memory").mkdir(parents=True)
+        (repo / ".groove" / "memory" / "decisions.md").write_text(
+            "# Decisions\n\n## D-0004 — Always on\n- date: 2026-12-08 12:00 · by: Sam · status: active\n\n"
+            "> Keep it running.\n> All the time.\n")
+        p, prompts = self.send("--decision", "d-0004", "--in", str(repo), "--adds", "Starting now.")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(prompts[0][1], "From Sam, 2026-12-08 12:00:\n> Keep it running.\n> All the time.\n\n"
+                                        "the grooveherdr adds: Starting now.\n\nRecorded: D-0004 in {}".format(
+                                            os.path.realpath(repo / ".groove" / "memory" / "decisions.md")))
+        for args, why in ((["--decision", "D-0009", "--in", str(repo)], "no decision D-0009"),
+                          (["--decision", "D-0004", "--in", str(repo), "--said", "other words"], "don't give --said")):
+            with self.subTest(why=why):
+                p, prompts = self.send(*args)
+                self.assertEqual((p.returncode, prompts), (2, []))
+                self.assertIn(why, p.stderr)
+
     def test_a_suggestion_in_the_input_doesnt_stop_it(self):
         p, prompts = self.send("--said", "Go.", "--record", "none", screens={"w1:p1": self.SUGGESTION})
         self.assertEqual((p.returncode, len(prompts)), (0, 1))
@@ -1694,6 +1713,20 @@ class DailyAcross(unittest.TestCase):
         self.assertEqual(api["blocked"], ["AP-0003 Waits (waits on AP-0004)"])
         self.assertEqual((api["asking"], api["behind"]), (["ap-0004"], ["plugin 2.3.1 → 2.4.0"]))
         self.assertIn("## api", self.d.text(r))
+
+    def test_the_brief_has_new_decisions_and_deviations_due(self):
+        (self.repo / ".groove" / "memory").mkdir(parents=True, exist_ok=True)
+        (self.repo / ".groove" / "memory" / "decisions.md").write_text(
+            "# Decisions\n\n## D-0001 — Old\n- date: 2026-11-01 09:00 · by: the user · status: active\n\n> Old.\n\n"
+            "### Deviations\n- 2026-11-02: Paused · review {} · open\n\n"
+            "## D-0002 — Always on\n- date: {} 09:00 · by: the user · status: active\n\n> Keep it running.\n".format(
+                self.day, self.day))
+        api = self.d.gather("start", self.day)["groovespaces"][1]
+        self.assertEqual(api["decisions_new"], ["D-0002 Always on"])
+        self.assertEqual(api["deviations_due"], ["D-0001: Paused (review {})".format(self.day)])
+        text = self.d.text(self.d.gather("start", self.day))
+        self.assertIn("decisions recorded: D-0002 Always on", text)
+        self.assertNotIn("Keep it running", text, "the brief names decisions; their words stay in the record")
 
     def test_the_close_fills_a_quiet_log_and_writes_once(self):
         r = self.d.gather("end", self.day)

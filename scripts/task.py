@@ -35,7 +35,8 @@ sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
 from groove import is_done, project_root, read, task as read_task, tasks  # noqa: E402
 
 PRIORITY = {"critical": 0, "high": 1, "normal": 2, "": 2, "low": 3, "deferred": 4}
-GROOVE_FIELDS = ("kind", "repo", "worktree", "link", "session")
+GROOVE_FIELDS = ("kind", "repo", "worktree", "link", "session", "decisions")
+LIST_FIELDS = ("decisions",)  # written as [D-0001, D-0003]: the decisions a task carries out, quoted in its brief
 MEMORY = {"promises": "Promises", "mistakes": "Mistakes"}
 
 
@@ -83,6 +84,10 @@ def done_ids(root):
     return {str(t["id"]).lower() for t in tasks(root, archived=True) if is_done(t)}
 
 
+def as_list(v):
+    return [str(x) for x in v] if isinstance(v, list) else [x.strip() for x in str(v or "").split(",") if x.strip()]
+
+
 def row(t, done):
     deps = [str(d) for d in t.get("dependencies", [])]
     return {"id": t["id"], "title": t.get("title", ""), "status": t.get("status", ""),
@@ -91,6 +96,7 @@ def row(t, done):
             "is_ready": all(d.lower() in done for d in deps), "updated": t.get("updated_date", "") or t.get("created_date", ""),
             "kind": t.get("kind", ""), "repo": t.get("repo", ""), "worktree": t.get("worktree", ""),
             "session": t.get("session", ""), "link": t.get("link", ""), "archived": t.get("archived", False),
+            "decisions": as_list(t.get("decisions")),
             "acceptance": [{"checked": c, "text": x} for c, x in t.get("acceptance", [])],
             "final_summary": t.get("final_summary", ""), "path": t.get("path", "")}
 
@@ -239,7 +245,7 @@ def cmd_show(root, a):
         r["id"], r["title"], r["status"], r["priority"] or "-", r["type"] or "-", r["parent"] or "-"))
     for k in GROOVE_FIELDS:
         if r[k]:
-            print("{}: {}".format(k, r[k]))
+            print("{}: {}".format(k, ", ".join(r[k]) if isinstance(r[k], list) else r[k]))
     for label, body in (("Description", t.get("description")), ("Notes", t.get("notes")),
                         ("Final Summary", t.get("final_summary"))):
         if body:
@@ -259,7 +265,7 @@ def parse_sets(pairs):
         k, v = p.split("=", 1)
         if k not in GROOVE_FIELDS:
             sys.exit("task: --set is for groove's fields ({}), not {}".format(", ".join(GROOVE_FIELDS), k))
-        out[k] = v
+        out[k] = [x.strip().upper() for x in v.split(",") if x.strip()] if k in LIST_FIELDS else v
     return out
 
 

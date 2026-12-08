@@ -21,6 +21,8 @@ What not to touch, how to work, limits on scope, tests to run.
 
 ## Context
 Links, specs, earlier reports (`.groove/handoffs/…`), anything the worker should read first.
+The decisions this task carries out (its `decisions:`), each quoted word for word from `.groove/memory/decisions.md`:
+the user's words, not a summary.
 
 ## When you are done
 - ship, in a worktree: commit on the branch; open a PR only if the Constraints say so, otherwise leave the branch for a local merge.

@@ -6,6 +6,29 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-08
+
+**Upgrading:** nothing to migrate. The decisions record is created the first time a decision is recorded.
+
+### ✨ New
+
+- **A decisions record, so the user's words reach the work unchanged.** A decision passed on through prompts, notes, logs and messages tends to get paraphrased on the way, until the agent doing the work does something narrower than what was decided.
+  - **Where it's kept:** `.groove/memory/decisions.md`, each decision in the user's own words, dated, with an ID (`D-0007`), what it supersedes, and any deviation (doing something else for now, on purpose) with a date to review it.
+  - **`/groove:decision`** records one, never paraphrasing, and never recording a proposal as the user's decision. It also lists decisions, records deviations and reviews them.
+  - **`scripts/decisions.py`:** `add`, `deviate`, `review`, `show`, `list`, `due`, `since`.
+- **Decisions are quoted by ID, not restated.**
+  - **Tasks:** a task's new `decisions: [D-0007]` field (`task.py --set decisions=D-0007`) puts them word for word into the worker's brief (`/groove:session-start`).
+  - **Messages:** grooveherdr's relay can send one by ID.
+  - **groove's rules** now say to record a decision and quote it by ID.
+- **Decisions show up where they matter:**
+  - the session status line: "Decisions: 4 active, latest D-0007 (…); 1 deviation due for review";
+  - `/groove:daily-start`: deviations due for review, and decisions recorded since the last workday.
+
+### 🐞 Fixes
+
+- `task.py show` lists groove's fields correctly, `decisions` included.
+- The Python 3.9 syntax test now covers `scripts/`.
+
 ## [2.4.0] - 2026-12-07
 
 ### 🐞 Fixes

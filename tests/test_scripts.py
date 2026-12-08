@@ -12,6 +12,7 @@ DOCTOR = SKILLS / "admin-doctor" / "scripts" / "doctor.py"
 SESSIONS = SKILLS / "session-list" / "scripts" / "session_list.py"
 GRAPH = SKILLS / "graph-render" / "scripts" / "graph_render.py"
 TASK = ROOT / "scripts" / "task.py"
+DECISIONS = ROOT / "scripts" / "decisions.py"
 # keep a developer's backlog, herdr and Claude Code plugin installs out of the results
 NO_CLI = {"PATH": "/usr/bin:/bin", "CLAUDE_CONFIG_DIR": tempfile.mkdtemp(prefix="groove-claude-")}
 
@@ -264,12 +265,83 @@ class Doctor(unittest.TestCase):
         self.assertIn("no .groove/index.md", r.stdout)
 
 
+class DecisionsPy(unittest.TestCase):
+    """scripts/decisions.py: the user's decisions in their own words, quoted by ID."""
+
+    def setUp(self):
+        self.repo = make_repo()
+
+    def d(self, *args, ok=True):
+        r = run(DECISIONS, self.repo, *args)
+        if ok:
+            self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def record(self):
+        return (self.repo / ".groove" / "memory" / "decisions.md").read_text()
+
+    def test_add_keeps_the_words_verbatim(self):
+        words = "Keep it running all the time.\n\nNot in finite runs:  ever."
+        self.assertEqual(self.d("add", "--title", "Always on", "--said", words, "--at", "2026-12-08 12:00").stdout.strip(),
+                         "D-0001")
+        text = self.record()
+        self.assertIn("## D-0001 — Always on\n- date: 2026-12-08 12:00 · by: the user · status: active", text)
+        self.assertIn("> Keep it running all the time.\n>\n> Not in finite runs:  ever.", text)
+        shown = json.loads(self.d("show", "D-0001", "--json").stdout)
+        self.assertEqual(shown["said"], words, "the same words come back out, spacing and all")
+
+    def test_refuses_without_the_users_words(self):
+        for args in (["--title", "x"], ["--title", "x", "--said", "   "], ["--said", "go"]):
+            with self.subTest(args=args):
+                self.assertEqual(self.d("add", *args, ok=False).returncode, 1)
+        self.assertFalse((self.repo / ".groove" / "memory" / "decisions.md").exists(), "nothing written")
+
+    def test_supersede_and_list(self):
+        self.d("add", "--title", "Always on", "--said", "Keep it running.")
+        self.assertEqual(self.d("add", "--title", "Weekdays", "--said", "Weekdays only.", "--supersedes", "d-0001")
+                         .stdout.strip(), "D-0002")
+        self.assertIn("status: superseded by D-0002", self.record())
+        self.assertIn("- supersedes: D-0001", self.record())
+        self.assertEqual([l.split()[0] for l in self.d("list").stdout.splitlines()], ["D-0002"])
+        self.assertEqual(len(self.d("list", "--all").stdout.splitlines()), 2)
+        self.assertEqual(self.d("add", "--title", "x", "--said", "y", "--supersedes", "D-0009", ok=False).returncode, 1)
+
+    def test_deviations_due_and_review(self):
+        self.d("add", "--title", "Always on", "--said", "Keep it running.")
+        self.d("add", "--title", "Other", "--said", "Something else.")
+        self.d("deviate", "D-0001", "--what", "Paused for a release", "--review", "2026-12-01", "--on", "2026-11-28")
+        self.assertIn("D-0001 deviation 1: Paused for a release (review 2026-12-01)", self.d("due", "--today", "2026-12-08").stdout)
+        self.assertEqual(self.d("due", "--today", "2026-11-30").stdout, "", "not due yet")
+        self.d("review", "D-0001", "--next", "2026-12-20")
+        self.assertEqual(self.d("due", "--today", "2026-12-08").stdout, "")
+        self.d("review", "D-0001", "--close", "back on")
+        self.assertRegex(self.record(), r"review 2026-12-20 · closed \d{4}-\d{2}-\d{2}: back on")
+        self.assertIn("## D-0002 — Other", self.record(), "the next decision is still whole")
+        self.assertEqual(self.d("review", "D-0001", "--close", "again", ok=False).returncode, 1, "no open deviation left")
+
+    def test_since(self):
+        self.d("add", "--title", "Old", "--said", "a", "--at", "2026-12-01 09:00")
+        self.d("add", "--title", "New", "--said", "b", "--at", "2026-12-08 09:00")
+        self.assertEqual(self.d("since", "2026-12-05").stdout.split()[0], "D-0002")
+
+    def test_only_in_a_groove_repo(self):
+        plain = make_repo(index_md=None)
+        self.assertEqual(run(DECISIONS, plain, "list").returncode, 1)
+
+
 class TaskPy(unittest.TestCase):
     """scripts/task.py (#44), on its file fallback, so CI needs no backlog binary."""
 
     def setUp(self):
         self.repo = make_repo(index_md=None)
         run(INSTALL, self.repo, "--prefix", "TP", "--no-doctor")
+
+    def test_decisions_field_is_a_list(self):
+        tid = self.task("create", "Carry it out").stdout.strip().split()[0]
+        self.task("update", tid, "--set", "decisions=d-0003, D-0007")
+        t = json.loads(self.task("show", tid, "--json").stdout)
+        self.assertEqual(t.get("decisions"), ["D-0003", "D-0007"])
+        self.assertIn("decisions: D-0003, D-0007", self.task("show", tid).stdout, "the text view shows them too")
 
     def task(self, *args, ok=True):
         r = run_hook(TASK, {}, self.repo, extra_env=dict(NO_CLI, GROOVE_TASK_NO_CLI="1"), args=args)

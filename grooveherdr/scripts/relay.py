@@ -11,6 +11,9 @@ from its own, so the receiving session can tell what the user said from what the
 
   send --to <tab label | agent name | pane id | session id> --said <words> [--said-at <when>] [--from <who>]
        [--adds <text>] --record <link or path | none> [--dry-run]
+  send --to <target> --decision D-x [--in <groovespace>] [--adds <text>] [--dry-run]
+       the user's words come from a recorded decision (groove's .groove/memory/decisions.md, in --in or the current
+       repo), word for word, with its date and who said it, and it's the record: nobody re-types the words.
        Refuses (exit 2): without the user's words; without --record; when the target isn't found; when it's asking
        something (that needs the user); when its input line holds text not sent yet (someone is typing there).
   input <target>
@@ -120,6 +123,8 @@ def main():
     s.add_argument("--from", dest="who", default="the user", help="who said it (default: the user)")
     s.add_argument("--adds", default="", help="the grooveherdr's own words, kept apart")
     s.add_argument("--record", default="", help="where the decision is recorded, or none")
+    s.add_argument("--decision", help="send a recorded decision: its words, date and who said it, and it's the record")
+    s.add_argument("--in", dest="where", default=".", help="the groovespace whose decisions record has --decision")
     s.add_argument("--dry-run", action="store_true")
     i = sub.add_parser("input")
     i.add_argument("target")
@@ -132,6 +137,20 @@ def main():
             typed = unsent(screen_of(agent["pane_id"]))
             print(typed)
             sys.exit(1 if typed else 0)
+        if a.decision:
+            import os
+            import subprocess as sp
+            import records
+            where = os.path.abspath(a.where)
+            top = sp.run(["git", "-C", where, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+            root = top.stdout.strip() if top.returncode == 0 and top.stdout.strip() else where
+            d = records.decision(root, a.decision)
+            if not d:
+                raise Refused("no decision {} in {}".format(a.decision, records.path_of(root)))
+            if a.said:
+                raise Refused("--decision brings the user's words; don't give --said as well")
+            a.said, a.said_at, a.who = d["said"], d["date"], d["by"] or a.who
+            a.record = a.record or "{} in {}".format(d["id"], records.path_of(root))
         text = compose(a.said, a.said_at, a.who, a.adds, a.record)
         agent = ready(a.to)
         if a.dry_run:

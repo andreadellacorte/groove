@@ -199,6 +199,70 @@ def memory_tree(all_tasks):
     return {"containers": containers, **groups}
 
 
+# ---- decisions ------------------------------------------------------------------------------------
+# .groove/memory/decisions.md keeps the user's decisions in their own words, one block per decision:
+#
+#   ## D-0003 — <short title>
+#   - date: 2026-12-08 12:00 · by: the user · status: active            (or: superseded by D-0005)
+#   - supersedes: D-0001                                                 (optional)
+#   - source: <where it was said>                                        (optional)
+#
+#   > the user's words, verbatim, line by line
+#
+#   ### Deviations
+#   - 2026-12-08: <what's done differently, and why> · review 2026-12-22 · open   (or: closed 2026-12-20: <note>)
+#
+# scripts/decisions.py writes it; skills quote decisions by ID instead of restating them.
+
+DECISION = re.compile(r"^## (D-\d+) — (.*)$", re.M)
+DEVIATION = re.compile(r"^- (\d{4}-\d{2}-\d{2}): (.*) · review (\d{4}-\d{2}-\d{2}) · (open|closed(?: (\d{4}-\d{2}-\d{2}))?)"
+                       r"(?:: (.*))?$")
+
+
+def decisions_path(root=None):
+    return os.path.join(root or project_root(), ".groove", "memory", "decisions.md")
+
+
+def parse_decisions(text):
+    """The decisions in a decisions.md text, in file order: dicts with id, title, date, by, status, supersedes,
+    source, said (the user's words, verbatim) and deviations [{n, date, what, review, state, closed, note}]."""
+    out = []
+    heads = list(DECISION.finditer(text or ""))
+    for i, m in enumerate(heads):
+        block = text[m.end():heads[i + 1].start() if i + 1 < len(heads) else len(text)]
+        body, _, devs = block.partition("\n### Deviations")
+        d = {"id": m.group(1), "title": m.group(2).strip(), "date": "", "by": "", "status": "active", "supersedes": "",
+             "source": "", "said": "", "deviations": []}
+        said = []
+        for line in body.splitlines():
+            if line.startswith("- "):
+                for part in line[2:].split(" · "):
+                    key, sep, value = part.partition(": ")
+                    if sep and key.strip() in ("date", "by", "status", "supersedes", "source"):
+                        d[key.strip()] = value.strip()
+            elif line.startswith(">"):
+                said.append(line[2:] if line.startswith("> ") else line[1:])
+        d["said"] = "\n".join(said).strip("\n")
+        for line in devs.splitlines():
+            dm = DEVIATION.match(line.strip())
+            if dm:
+                d["deviations"].append({"n": len(d["deviations"]) + 1, "date": dm.group(1), "what": dm.group(2),
+                                        "review": dm.group(3), "state": dm.group(4).split()[0],
+                                        "closed": dm.group(5) or "", "note": dm.group(6) or ""})
+        out.append(d)
+    return out
+
+
+def decisions(root=None):
+    """The repo's decisions record (parse_decisions of .groove/memory/decisions.md); [] when there is none."""
+    return parse_decisions(read(decisions_path(root)))
+
+
+def deviations_due(all_decisions, today):
+    """Open deviations whose review date has come: [(decision, deviation)]. `today` is YYYY-MM-DD."""
+    return [(d, v) for d in all_decisions for v in d["deviations"] if v["state"] == "open" and v["review"] <= today]
+
+
 def worker(root=None):
     """(task id, hub) when this session is a herdr worker in a task's worktree, else None. groove's hooks stand down
     there (#22): the worktree has the hub's committed .groove/, but the worker's record belongs in the hub.

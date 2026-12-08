@@ -165,7 +165,9 @@ def gather(kind, day):
                "asking": [a.get("name") or a.get("title") or a["pane_id"] for a in agents if a.get("state") == "blocked"],
                "unread": [a.get("name") or a.get("title") or a["pane_id"] for a in agents if a.get("state") == "done"]}
         if kind == "start":
+            import records
             last = last_logged(root, day)
+            row.update(decisions_new=records.since(root, last or day), deviations_due=records.due(root, day))
             row.update(last_day=last, last_day_log=work_log(root, last) if last else [],
                        ready=[short(t) for t in ready[:3]], more_ready=max(0, len(ready) - 3),
                        blocked=["{} (waits on {})".format(short(t), ", ".join(t["waits_on"])) for t in blocked])
@@ -194,6 +196,10 @@ def text(report):
                     lines.append("{}: {}".format(label, "; ".join(items)))
             if g["more_ready"]:
                 lines.append("and {} more ready".format(g["more_ready"]))
+            if g.get("decisions_new"):
+                lines.append("decisions recorded: " + "; ".join(g["decisions_new"]))
+            if g.get("deviations_due"):
+                lines.append("deviations due for review: " + "; ".join(g["deviations_due"]))
         else:
             lines.append("{} commit{} today; Work log: {}".format(len(g["commits"]), "" if len(g["commits"]) == 1 else "s",
                                                                  "; ".join(g["work_log"]) or "none"))

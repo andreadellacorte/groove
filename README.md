@@ -75,6 +75,7 @@ change a task with `scripts/task.py` (`update`, `done`, `scrap`, `archive`), whi
 | skill | purpose |
 |---|---|
 | `/groove:memory-rollup week\|month` | roll the daily logs up into a weekly or monthly log (daily-end runs it when due) |
+| `/groove:decision` | record a decision in the user's own words, to quote by ID; deviations with a review date |
 | `/groove:memory-mistakes` | log and resolve workflow mistakes |
 | `/groove:memory-promises` | capture and resolve deferred items |
 | `/groove:memory-retrospective [week\|month\|all] [--stats]` | is the loop compounding: the numbers, then the mistakes and learnings behind them |
@@ -145,7 +146,7 @@ herdr:                     # written when herdr is installed
 
 a key that's missing means off, so a repo set up before 2.3 keeps what it had.
 
-memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not configurable). tasks live in `.groove/tasks/` as backlog.md files, configured by `backlog.config.yml` at the repo root (backlog.md reads a custom folder only from there). that's all the config there is: groove picks sensible conventions over settings.
+memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not configurable). the user's decisions live in `.groove/memory/decisions.md`, in their own words (`/groove:decision`), created the first time one is recorded. tasks live in `.groove/tasks/` as backlog.md files, configured by `backlog.config.yml` at the repo root (backlog.md reads a custom folder only from there). that's all the config there is: groove picks sensible conventions over settings.
 
 **what's committed** is up to `.gitignore`, as in any repo. `/groove:admin-install` writes a starting `.groove/.gitignore` once, which commits everything but the `.cache/` scratch folder and has commented-out `memory/`, `tasks/` and `handoffs/` lines: uncomment one to keep that part on your machine only. groove never rewrites the file after that.
 

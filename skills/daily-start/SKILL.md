@@ -37,6 +37,9 @@ The workday is prepared: recent days are reviewed, today's daily memory file is 
 - After the recent-days review, check for open promises via `/groove:memory-promises --list`:
   - If open promises: show inline note: `→ N open promise(s) — run /groove:memory-promises --list to review`
   - If none: skip silently
+- Decisions (only when `.groove/memory/decisions.md` exists): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/decisions.py" due` and `decisions.py since <the last day with a log>`:
+  - deviations due for review: `⚠ N deviation(s) due for review — /groove:decision due`
+  - decisions recorded since the last workday: list them by ID and title (`→ D-0007 Keep the loop always on`)
 - After the recent-days review, check for open mistake incidents via `/groove:memory-mistakes --list`:
   - If open incidents: show inline warning: `⚠ N open incident(s) — resolve at next /groove:work-compound`
   - If none: skip silently

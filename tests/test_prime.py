@@ -6,7 +6,10 @@ import unittest
 
 from helpers import INDEX, SESSION_START, make_repo, run_hook, with_section
 
-BUDGET = 3000  # groove's own text: rules plus status lines, identity excluded
+BUDGET = 3000
+DECISIONS_FILE = ("# Decisions\n\n## D-0001 — Always on\n- date: 2026-12-01 12:00 · by: the user · status: superseded by D-0002\n\n"
+                  "> Keep it running.\n\n## D-0002 — Weekdays\n- date: 2026-12-08 09:00 · by: the user · status: active\n\n"
+                  "> Weekdays only.\n\n### Deviations\n- 2026-12-01: Paused · review 2026-12-02 · open\n")  # groove's own text: rules plus status lines, identity excluded
 
 
 def context(repo, env=None):
@@ -101,8 +104,20 @@ class SessionStart(unittest.TestCase):
         repo = make_repo(index)
         (repo / ".groove" / ".cache").mkdir()
         (repo / ".groove" / ".cache" / "pending-capture.md").write_text("# Pending capture — 2026-12-04 10:00\n")
+        (repo / ".groove" / "memory").mkdir(parents=True, exist_ok=True)
+        (repo / ".groove" / "memory" / "decisions.md").write_text(DECISIONS_FILE)
         text = context(repo)
+        self.assertIn("Decisions: 1 active", text, "the budget counts the decisions line")
         self.assertLess(len(text), BUDGET, "groove's session text is {} characters".format(len(text)))
+
+    def test_decisions_line(self):
+        repo = make_repo()
+        self.assertNotIn("active, latest", context(repo), "no record, no line")
+        (repo / ".groove" / "memory").mkdir(parents=True, exist_ok=True)
+        (repo / ".groove" / "memory" / "decisions.md").write_text(DECISIONS_FILE)
+        text = context(repo)
+        self.assertIn("Decisions: 1 active, latest D-0002 (2026-12-08); 1 deviation due for review", text)
+        self.assertNotIn("Keep it running", text, "the user's words stay in the record, not in every session")
 
     def test_no_network_calls(self):
         source = SESSION_START.read_text()
