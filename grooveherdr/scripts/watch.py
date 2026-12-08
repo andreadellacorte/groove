@@ -39,6 +39,7 @@ State: <state dir>/watch.json and watch-heartbeat. Settings: <config dir>/watch.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -323,6 +324,19 @@ def wake_lines(events, due):
     return lines
 
 
+def still_wanted(lines, due_now):
+    """The wake lines worth sending now, in order, each once: an undelivered line can wait in pending_wake for many
+    checks, so repeats are collapsed, and a `daily-<start|end>-due` that's no longer due (the brief or the close was
+    written meanwhile, say) is dropped."""
+    out = []
+    for l in lines:
+        m = re.match(r"^daily-(start|end)-due$", l or "")
+        if not l or l in out or (m and m.group(1) not in due_now):
+            continue
+        out.append(l)
+    return out
+
+
 def run_check(report_file=None, notify=False):
     """One check: compare, notify, save. Returns what cmd_check and cmd_tick print or act on."""
     now = time.time()
@@ -349,8 +363,12 @@ def run_check(report_file=None, notify=False):
     tried = (stored.get("upgrades") if isinstance(stored, dict) else None) or {}
     due = upgrades_due(report, cfg, tried, now)
     tried.update({t: now for t in due})
-    pending = (stored.get("pending_wake") if isinstance(stored, dict) else None) or []
-    save(snapshot_path(), {"at": now, "snapshot": new, "upgrades": tried, "pending_wake": pending})
+    # keep every other key (daily_woken among them): saving only these four used to drop daily_woken on every
+    # other check, and the morning brief was asked for again and again
+    state = dict(stored) if isinstance(stored, dict) else {}
+    state.update({"at": now, "snapshot": new, "upgrades": tried,
+                  "pending_wake": (state.get("pending_wake") or [])})
+    save(snapshot_path(), state)
     return {"now": now, "report": report, "new": new, "old": old, "stored": stored, "events": events,
             "notified": notified, "due": due, "refreshed": refreshed, "prs_unknown": unknown}
 
@@ -399,6 +417,8 @@ def cmd_tick(a):
         return
     lines = [l for l in (r["stored"] or {}).get("pending_wake", []) if l] + wake_lines(r["events"], r["due"])
     lines += daily_lines(r["stored"] or {})
+    import daily
+    lines = still_wanted(lines, daily.due(None, settings()))
     if not lines:
         print("no wake ({} events)".format(len(r["events"])))
         return
