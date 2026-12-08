@@ -78,6 +78,39 @@ def herdr_list(data, key):
     return [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
 
 
+def run_bounded(cmd, timeout):
+    """(returncode, stdout), or (None, "") when it didn't finish in `timeout` seconds. The command runs in its own
+    process group, killed as a whole on a timeout, so nothing it started (git under claude, say) can keep the caller
+    waiting on its output."""
+    import signal
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                             text=True, start_new_session=True)
+    except Exception:
+        return 1, ""
+    try:
+        out, _ = p.communicate(timeout=timeout)
+        return p.returncode, out or ""
+    except subprocess.TimeoutExpired:
+        stop(p, signal)
+        return None, ""
+
+
+def stop(p, signal):
+    """Kill a process started with start_new_session=True, and everything it started."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except Exception:  # no process groups (Windows), or it's gone already
+        try:
+            p.kill()
+        except Exception:
+            pass
+    try:
+        p.communicate(timeout=2)
+    except Exception:
+        pass
+
+
 def run(cmd, cwd=None, timeout=10):
     try:
         p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
@@ -307,6 +340,7 @@ def own_versions(plugins_dir, herdr_plugins):
 
 MARKETPLACE = "groove"
 REFRESH_EVERY = 3600  # seconds: how stale Claude Code's copy of the marketplace may get before a refresh
+REFRESH_TIMEOUT = 30  # seconds a refresh may take before it's abandoned (it runs inside the watch's check)
 
 
 def marketplace_age(plugins_dir, name=MARKETPLACE, now=None):
@@ -354,7 +388,9 @@ def refresh_marketplace(plugins_dir=None, name=MARKETPLACE, every=REFRESH_EVERY,
             newest = ""
         if not (newest and have and version_tuple(newest) > version_tuple(have)):
             return "fresh"
-    code, out = run(["claude", "plugin", "marketplace", "update", name], timeout=120)
+    code, out = run_bounded(["claude", "plugin", "marketplace", "update", name], REFRESH_TIMEOUT)
+    if code is None:
+        return "failed: no answer in {}s".format(REFRESH_TIMEOUT)
     return "refreshed" if code == 0 else "failed: " + (out.strip().splitlines() or ["claude didn't answer"])[-1][:160]
 
 

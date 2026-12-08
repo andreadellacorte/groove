@@ -151,20 +151,47 @@ def pr_rows(items):
     return out
 
 
-def pull_requests(repos):
+PR_TIMEOUT = 20.0  # seconds for every `gh pr list` of a check together: a slow GitHub costs a check at most this
+
+
+def pull_requests(repos, timeout=PR_TIMEOUT):
+    """({repo: rows} for the repositories gh answered, {repo: why} for the ones it didn't). The calls run side by side
+    under one deadline, each in its own process group, killed as a whole when the deadline passes, so a slow network
+    or GitHub never holds the check up (it used to, for minutes, and checks piled up behind it)."""
+    import signal
     if not repos or not shutil.which("gh"):
-        return {}
-    out = {}
+        return {}, {}
+    procs, out, unknown = {}, {}, {}
     for repo in repos:
         try:
-            p = subprocess.run(["gh", "pr", "list", "-R", repo, "--json",
-                                "number,title,isDraft,mergeable,statusCheckRollup"],
-                               capture_output=True, text=True, timeout=20)
-            if p.returncode == 0:
-                out[repo] = pr_rows(json.loads(p.stdout or "[]"))
-        except Exception:
-            pass
-    return out
+            procs[repo] = subprocess.Popen(["gh", "pr", "list", "-R", repo, "--json",
+                                            "number,title,isDraft,mergeable,statusCheckRollup"],
+                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                                           text=True, start_new_session=True)
+        except Exception as e:
+            unknown[repo] = "gh didn't start ({})".format(e)
+    deadline = time.time() + timeout
+    for repo, p in procs.items():
+        try:
+            stdout, _ = p.communicate(timeout=max(0.1, deadline - time.time()))
+        except subprocess.TimeoutExpired:
+            groovespaces.stop(p, signal)
+            unknown[repo] = "gh didn't answer in {:.0f}s".format(timeout)
+            continue
+        try:
+            if p.returncode != 0:
+                raise ValueError("gh exited {}".format(p.returncode))
+            out[repo] = pr_rows(json.loads(stdout or "[]"))
+        except ValueError as e:
+            unknown[repo] = str(e)[:120]
+    return out, unknown
+
+
+def with_last_known(prs, unknown, old):
+    """The pull requests to compare: a repository gh didn't answer for keeps its state from the last snapshot, so
+    nothing seems opened, closed or changed just because the answer didn't come."""
+    last = (old or {}).get("prs", {})
+    return dict(prs, **{repo: last[repo] for repo in unknown if repo in last})
 
 
 def board_state():
@@ -301,16 +328,17 @@ def run_check(report_file=None, notify=False):
     now = time.time()
     beat(now)
     cfg = settings()
-    refreshed = ""
+    refreshed, unknown = "", {}
+    stored = load(snapshot_path(), None)
+    old = stored.get("snapshot") if isinstance(stored, dict) else None
     if report_file:
         report, prs, board = json.load(open(report_file)), {}, ""
     else:
         refreshed = groovespaces.refresh_marketplace()  # at most once an hour: new releases show as behind
         report = groovespaces.collect(history=False)
-        prs, board = pull_requests(cfg["repos"]), board_state()
+        prs, unknown = pull_requests(cfg["repos"])
+        prs, board = with_last_known(prs, unknown, old), board_state()
     new = snapshot(report, cfg, os.environ.get("HERDR_PANE_ID"), prs, board)
-    stored = load(snapshot_path(), None)
-    old = stored.get("snapshot") if isinstance(stored, dict) else None
     events = diff(old, new)
     notified = []
     if notify:
@@ -324,7 +352,7 @@ def run_check(report_file=None, notify=False):
     pending = (stored.get("pending_wake") if isinstance(stored, dict) else None) or []
     save(snapshot_path(), {"at": now, "snapshot": new, "upgrades": tried, "pending_wake": pending})
     return {"now": now, "report": report, "new": new, "old": old, "stored": stored, "events": events,
-            "notified": notified, "due": due, "refreshed": refreshed}
+            "notified": notified, "due": due, "refreshed": refreshed, "prs_unknown": unknown}
 
 
 def daily_lines(stored, now=None):
@@ -388,9 +416,13 @@ def cmd_check(a):
     warning = loop_note(now)
     if refreshed.startswith("failed"):
         warning = (warning + "; " if warning else "") + "couldn't refresh the groove marketplace (" + refreshed + ")"
+    for repo, why in sorted(r["prs_unknown"].items()):
+        warning = (warning + "; " if warning else "") + "pull requests unknown for {} ({}; kept the last state)".format(
+            repo, why)
     if a.json:
         print(json.dumps({"baseline": old is None, "events": events, "notified": notified, "warning": warning,
-                          "agents": len(new["agents"]), "upgrade_due": due, "refresh": refreshed}, indent=2))
+                          "agents": len(new["agents"]), "upgrade_due": due, "refresh": refreshed,
+                          "prs_unknown": r["prs_unknown"]}, indent=2))
         return
     if old is None:
         asking = [x for x in new["agents"].values() if x["state"] == "blocked"]

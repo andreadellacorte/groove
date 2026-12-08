@@ -4,6 +4,16 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-07
+
+### 🐞 Fixes
+
+- **A slow GitHub or network no longer holds the watch up.**
+  - **What happened:** three times on 5–6 Dec, `gh pr list` took minutes. The check waited for it, later checks started on top of it, and their start times bunched together, which set off a false "more than one watch loop" warning.
+  - **One deadline:** the `gh` calls now run side by side under a 20-second deadline. Each runs in its own process group, killed as a whole when time is up, so nothing `gh` started can keep the check waiting.
+  - **No answer means unknown:** a repository that doesn't answer in time, or where `gh` fails, keeps its last known pull-request state, so nothing seems opened or closed. The check reports it as unknown.
+  - **The hourly marketplace refresh** gets the same bounded call, with a 30-second limit instead of 120.
+
 ## [0.7.0] - 2026-12-07
 
 ### ✨ New

@@ -927,6 +927,78 @@ class Freshness(unittest.TestCase):
         self.assertEqual(self.g.refresh_marketplace(str(self.plugins)), "no marketplace")
 
 
+SLOW_GH = """#!/bin/sh
+# A stand-in for gh: fast/repo answers, slow/repo hangs and leaves a child holding its output, bad/repo fails.
+case "$*" in
+  *fast/repo*) echo '[{"number": 7, "title": "ready", "isDraft": false, "mergeable": "MERGEABLE", "statusCheckRollup": []}]' ;;
+  *slow/repo*) (sleep 41.{mark}) & sleep 42.{mark} ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+class SlowGitHub(unittest.TestCase):
+    """A slow network or GitHub never holds a check up: the gh calls share one deadline, and a repository that
+    doesn't answer keeps its last known state."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        import groovespaces
+        self.w, self.g = watch, groovespaces
+        self.t = Path(tempfile.mkdtemp())
+        (self.t / "bin").mkdir()
+        # a marker unique to this run: another run of this suite at the same time has its own sleeps
+        self.mark = "{:06d}".format(os.getpid() % 1000000)
+        for name in ("gh", "claude"):
+            (self.t / "bin" / name).write_text(SLOW_GH.replace("{mark}", self.mark))
+            (self.t / "bin" / name).chmod(0o755)
+        self.saved = os.environ["PATH"]
+        os.environ["PATH"] = "{}:{}".format(self.t / "bin", self.saved)
+
+    def tearDown(self):
+        os.environ["PATH"] = self.saved
+
+    def test_one_deadline_and_nothing_left_running(self):
+        started = time.time()
+        out, unknown = self.w.pull_requests(["fast/repo", "slow/repo", "bad/repo"], timeout=1)
+        self.assertLess(time.time() - started, 5, "the slow repository costs the deadline, not minutes")
+        self.assertEqual(list(out), ["fast/repo"])
+        self.assertEqual(out["fast/repo"]["7"]["verdict"], "ready")
+        self.assertEqual(unknown["slow/repo"], "gh didn't answer in 1s")
+        self.assertIn("exited", unknown["bad/repo"])
+        for _ in range(20):  # the kill is immediate; reaping can take a moment
+            left = subprocess.run(["pgrep", "-f", r"sleep 4[12]\." + self.mark], capture_output=True,
+                                  text=True).stdout.split()
+            if not left:
+                break
+            time.sleep(0.2)
+        self.assertEqual(left, [], "gh and the child it started were killed together")
+
+    def test_no_answer_keeps_the_last_state(self):
+        cfg = {"follow": [], "repos": ["o/r", "o/s"], "enabled": True}
+        last = {"o/r": {"7": {"title": "ready", "verdict": "ready"}}, "o/s": {"1": {"title": "x", "verdict": "pending"}}}
+        old = self.w.snapshot({"groovespaces": [], "other_agents": []}, cfg, prs=last)
+        prs = self.w.with_last_known({"o/s": {}}, {"o/r": "gh didn't answer in 20s"}, old)
+        new = self.w.snapshot({"groovespaces": [], "other_agents": []}, cfg, prs=prs)
+        self.assertEqual([(e["kind"], e["repo"]) for e in self.w.diff(old, new)], [("pr-closed", "o/s")],
+                         "o/r kept its state (no pr-closed for #7); o/s answered and #1 is gone")
+
+    def test_a_slow_refresh_is_abandoned(self):
+        self.assertEqual(self.g.run_bounded(["sh", "-c", "sleep 43"], 0.5), (None, ""))
+        plugins = self.t / "plugins"
+        plugins.mkdir()
+        (plugins / "known_marketplaces.json").write_text(json.dumps({"groove": {"lastUpdated": "2026-01-01T00:00:00.000Z"}}))
+        (self.t / "bin" / "claude").write_text("#!/bin/sh\nsleep 44\n")
+        saved, self.g.REFRESH_TIMEOUT = self.g.REFRESH_TIMEOUT, 0.5
+        try:
+            started = time.time()
+            self.assertEqual(self.g.refresh_marketplace(str(plugins)), "failed: no answer in 0.5s")
+            self.assertLess(time.time() - started, 4)
+        finally:
+            self.g.REFRESH_TIMEOUT = saved
+
+
 class AutoUpgrade(unittest.TestCase):
     """With auto-upgrade on, what's behind is due for `/grooveherdr:upgrade <target> --auto`, at most once an hour."""
 
