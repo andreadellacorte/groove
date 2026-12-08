@@ -1237,6 +1237,129 @@ class GroovespacesTurns(unittest.TestCase):
                 hb.unlink()
 
 
+KA_HERDR = """#!{python}
+# A stand-in for herdr for keepalive.py: world.json has agents and tabs, and each pane's output. Prompts and
+# notifications are logged to calls.log.
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+w = json.load(open(os.path.join(here, "world.json")))
+args = sys.argv[1:]
+def out(result):
+    print(json.dumps({{"result": result}}))
+if args[:2] == ["agent", "list"]:
+    out({{"agents": w["agents"]}})
+elif args[:2] == ["tab", "list"]:
+    out({{"tabs": w["tabs"]}})
+elif args[:2] == ["agent", "read"]:
+    print(w["output"].get(args[2], ""))
+else:
+    with open(os.path.join(here, "calls.log"), "a") as f:
+        f.write(json.dumps(args) + "\\n")
+    out({{"type": "ok"}})
+"""
+
+
+class KeepAlive(unittest.TestCase):
+    """keepalive.py: a session meant to run continuously is resumed when its heartbeat goes stale, and the user hears
+    about a disconnected browser extension, once per occurrence."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import keepalive
+        self.k = keepalive
+        self.entry = {"target": "outreach", "heartbeat": "/x/heartbeat", "stale": 30}
+        self.idle = {"pane_id": "w1:p1", "agent_status": "idle", "interactive_ready": True, "completion_seq": 4}
+
+    def test_stale_and_idle_gets_one_resume_message_per_limit(self):
+        now = 100000.0
+        actions, st = self.k.decide(self.entry, self.idle, 45 * 60, "", {}, now)
+        self.assertEqual([a[0] for a in actions], ["prompt"])
+        self.assertIn("hasn't changed for 45 minutes", actions[0][1])
+        self.assertEqual(self.k.decide(self.entry, self.idle, 50 * 60, "", st, now + 300)[0], [],
+                         "not again until another limit has passed")
+        self.assertEqual([a[0] for a in self.k.decide(self.entry, self.idle, 80 * 60, "", st, now + 1900)[0]], ["prompt"])
+
+    def test_alive_busy_or_asking_is_left_alone(self):
+        self.assertEqual(self.k.decide(self.entry, self.idle, 5 * 60, "", {}, 1000.0)[0], [], "fresh heartbeat")
+        for status in ("working", "blocked"):
+            busy = dict(self.idle, agent_status=status)
+            self.assertEqual(self.k.decide(self.entry, busy, 90 * 60, "", {}, 1000.0)[0], [], status)
+        self.assertEqual([a[0] for a in self.k.decide(self.entry, self.idle, None, "", {}, 1000.0)[0]], ["prompt"],
+                         "no heartbeat file at all counts as stale")
+
+    def test_a_browser_extension_drop_is_told_once_per_occurrence(self):
+        out = "⏺ Checked 12 profiles.\n  Browser extension is not connected, so I can't open the next page.\n❯ "
+        actions, st = self.k.decide(self.entry, self.idle, 90 * 60, out, {}, 1000.0)
+        self.assertEqual([a[0] for a in actions], ["notify"], "the user reconnects it; no resume message")
+        self.assertIn("Reconnect it", actions[0][1])
+        self.assertEqual(self.k.decide(self.entry, self.idle, 90 * 60, out, st, 1300.0)[0], [], "same occurrence")
+        later = dict(self.idle, completion_seq=9)
+        self.assertEqual([a[0] for a in self.k.decide(self.entry, later, 90 * 60, out, st, 2000.0)[0]], ["notify"],
+                         "a new occurrence, after another turn")
+
+    def test_no_session_is_told_once(self):
+        actions, st = self.k.decide(self.entry, None, None, "", {}, 1000.0)
+        self.assertEqual([a[0] for a in actions], ["notify"])
+        self.assertEqual(self.k.decide(self.entry, None, None, "", st, 2000.0)[0], [])
+        self.assertFalse(self.k.decide(self.entry, self.idle, 60, "", st, 3000.0)[1]["missing"], "back again")
+
+    def test_extension_text(self):
+        for line in ("Browser extension is not connected", "The Chrome extension disconnected.",
+                     "Claude in Chrome isn't connected right now", "browser lost the connection to the extension"):
+            self.assertTrue(self.k.extension_problem(line), line)
+        for line in ("I connected the two notes", "Opened the browser and read the page"):
+            self.assertEqual(self.k.extension_problem(line), "", line)
+
+    def test_finds_by_tab_label_agent_name_or_session(self):
+        agents = [{"pane_id": "w1:p1", "tab_id": "w1:t1", "name": "", "agent_session": {"value": "abc-123"}},
+                  {"pane_id": "w2:p1", "tab_id": "w2:t1", "name": "loop"}]
+        tabs = [{"tab_id": "w1:t1", "label": "Outreach"}]
+        self.assertEqual(self.k.find("outreach", agents, tabs)["pane_id"], "w1:p1")
+        self.assertEqual(self.k.find("loop", agents, tabs)["pane_id"], "w2:p1")
+        self.assertEqual(self.k.find("abc-123", agents, tabs)["pane_id"], "w1:p1")
+        self.assertIsNone(self.k.find("nothing", agents, tabs))
+
+    def test_run_prompts_and_notifies_through_herdr(self):
+        t = Path(tempfile.mkdtemp())
+        (t / "bin").mkdir()
+        stub = t / "bin" / "herdr"
+        stub.write_text(KA_HERDR.format(python=sys.executable))
+        stub.chmod(0o755)
+        beat = t / "heartbeat"
+        beat.write_text("x")
+        os.utime(beat, (time.time() - 3600, time.time() - 3600))
+        (t / "bin" / "world.json").write_text(json.dumps({
+            "agents": [dict(self.idle, tab_id="w1:t1"), {"pane_id": "w2:p1", "tab_id": "w2:t1", "agent_status": "idle",
+                                                         "interactive_ready": True, "completion_seq": 2}],
+            "tabs": [{"tab_id": "w1:t1", "label": "outreach"}, {"tab_id": "w2:t1", "label": "sync"}],
+            "output": {"w2:p1": "Chrome extension disconnected"}}))
+        saved = os.environ["PATH"]
+        os.environ["PATH"] = "{}:{}".format(t / "bin", saved)
+        try:
+            lines, state = self.k.run([dict(self.entry, heartbeat=str(beat)),
+                                       {"target": "sync", "heartbeat": str(beat), "stale": 30}], {})
+        finally:
+            os.environ["PATH"] = saved
+        calls = [json.loads(l) for l in (t / "bin" / "calls.log").read_text().splitlines()]
+        self.assertEqual(calls[0][:3], ["agent", "prompt", "w1:p1"])
+        self.assertEqual(calls[1][:3], ["notification", "show", "grooveherdr"])
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(sorted(state), ["outreach", "sync"])
+
+    def test_config(self):
+        cfg = Path(tempfile.mkdtemp())
+        env = dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=str(cfg))
+        w = [sys.executable, str(SCRIPTS / "watch.py"), "config"]
+        self.assertNotEqual(subprocess.run(w + ["--keep-alive", "outreach"], capture_output=True, text=True,
+                                           env=env).returncode, 0, "a heartbeat file is required")
+        p = subprocess.run(w + ["--keep-alive", "outreach", "--heartbeat", "/tmp/hb", "--stale", "20"],
+                           capture_output=True, text=True, env=env)
+        entries = json.loads(p.stdout)["keep_alive"]
+        self.assertEqual([(e["target"], e["stale"]) for e in entries], [("outreach", 20.0)])
+        p = subprocess.run(w + ["--no-keep-alive", "outreach"], capture_output=True, text=True, env=env)
+        self.assertEqual(json.loads(p.stdout)["keep_alive"], [])
+
+
 class Setup(unittest.TestCase):
     def setUp(self):
         self.t = Path(tempfile.mkdtemp())

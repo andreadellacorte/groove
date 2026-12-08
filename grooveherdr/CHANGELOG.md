@@ -4,6 +4,18 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-08
+
+### ✨ New
+
+- **Keep a session going.** A session meant to run continuously, such as a loop that works through a list on its own schedule, stops when its Claude session restarts or sleeps: its scheduled jobs live only as long as the session, and a browser-extension drop just gets logged.
+  - **Setting:** `watch.py config --keep-alive <tab label | agent name | session id> --heartbeat <file> --stale <minutes>`, or tell the grooveherdr to keep that session going. `--no-keep-alive` stops it.
+  - **The board's tick** (`keepalive.py`) checks it every two minutes, so this survives restarts:
+    - a heartbeat older than the limit, with the session idle, gets a resume message, at most once per limit;
+    - output saying the browser extension isn't connected gets you a notification with how to reconnect, once per occurrence, and no resume message;
+    - a session that's gone gets you a notification, once;
+    - a working session, or one asking you something, is left alone.
+
 ## [0.7.2] - 2026-12-08
 
 ### 🐞 Fixes

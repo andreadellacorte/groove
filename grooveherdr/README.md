@@ -76,6 +76,12 @@ Every two minutes the **board** runs the check (`scripts/watch.py tick`), with n
 
 **New releases show up by themselves.** "Behind" compares with the newest versions in Claude Code's copy of the groove marketplace, and Claude Code refreshes that copy only now and then. So each check refreshes it (`claude plugin marketplace update groove`) when it's over an hour old, or at once when GitHub has a newer release tag than the copy (one `git ls-remote` per check): a release shows as behind within a check or two. `/grooveherdr:status` does the same.
 
+**Keeping a session going.** Some sessions are meant to run continuously, such as a loop that works through a list on its own schedule. They stop when their Claude session restarts or sleeps: their scheduled jobs live only as long as the session. Tell the grooveherdr to keep such a session going (`watch.py config --keep-alive <tab label> --heartbeat <file> --stale <minutes>`). The session touches the heartbeat file as it runs. The board's tick then checks it every two minutes, so this survives restarts:
+- **Heartbeat older than the limit, session idle:** the session gets a resume message, at most once per limit.
+- **Its output says the browser extension isn't connected:** you get a notification with how to reconnect, once per occurrence.
+- **No session any more:** you get a notification, once.
+- **Working, or asking you something:** it's left alone.
+
 **Upgrading on its own** (on by default). Whatever is behind comes up as `upgrade due` at most once an hour each, and the grooveherdr runs `/grooveherdr:upgrade <target> --auto`. To stop it, tell the grooveherdr to "stop upgrading on your own" (`watch.py config --auto-upgrade off`); `--auto-upgrade on` turns it back on. That mode:
 - **Asks nothing,** for a groovespace whose upgrade only moves the plugin and `groove-version`, and for grooveherdr itself.
 - **Stops and notifies you instead** when a migration would change a repo's state, the tree isn't clean, or agents are busy. It tries again an hour later.
@@ -97,6 +103,7 @@ The tab bar and the board say `watch off` when no check has run for 6 minutes.
 
 They're also usable on their own, in Python 3.9 with the standard library:
 
+- `scripts/keepalive.py check [--dry-run]`: the sessions kept going (above); the board's tick runs it.
 - `scripts/watch.py check | status | ensure-loop | config`: the watch (above). Its state is `watch.json` and `watch-heartbeat` in grooveherdr's state folder.
 - `scripts/groovespaces.py [--json | --line]` finds groovespaces in herdr's live panes, herdr's saved session, Claude Code's history and its registry (`~/.local/state/grooveherdr/groovespaces.json`). Repos under the system temp folders or the cache folder (`$XDG_CACHE_HOME`, default `~/.cache`) are skipped unless `--include-temp`. `--forget <path>` drops one for good: the registry remembers it, so it isn't added back from history. `--unforget <path>` lists it again. You can also tell the grooveherdr to forget a groovespace.
 - `scripts/board.py [--once]`: the board. `--once` prints it as text. It's the only script that reads panes, for the recaps.
