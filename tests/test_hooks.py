@@ -58,11 +58,26 @@ class SessionCapture(unittest.TestCase):
         self.assertIn("new.md", (repo / ".groove" / ".cache" / "pending-capture.md").read_text())
 
 
-def transcript(started_ago_s=3600, tool_calls=6):
+def transcript(started_ago_s=3600, tool_calls=6, writes=(), commands=(), reads=()):
+    """A session transcript as Claude Code writes it (compact JSON lines): `writes` are files an Edit named, `reads`
+    files a Read named, `commands` (command, output) pairs run with Bash."""
     p = Path(tempfile.mkdtemp(prefix="groove-tx-")) / "t.jsonl"
     ts = datetime.fromtimestamp(time.time() - started_ago_s, timezone.utc).isoformat().replace("+00:00", "Z")
+    dump = lambda o: json.dumps(o, separators=(",", ":"))  # noqa: E731
     lines = ['{"type":"mode","mode":"normal"}', json.dumps({"type": "user", "timestamp": ts})]
     lines += ['{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]}}'] * tool_calls
+    for path in writes:
+        lines.append(dump({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "w" + str(len(lines)), "name": "Edit", "input": {"file_path": str(path)}}]}}))
+    for path in reads:
+        lines.append(dump({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "r" + str(len(lines)), "name": "Read", "input": {"file_path": str(path)}}]}}))
+    for command, output in commands:
+        tid = "b" + str(len(lines))
+        lines.append(dump({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": command}}]}}))
+        lines.append(dump({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": tid, "content": [{"type": "text", "text": output}]}]}}))
     p.write_text("\n".join(lines) + "\n")
     return str(p)
 
@@ -113,7 +128,54 @@ class WorklogGate(unittest.TestCase):
 
     def test_uncommitted_log_is_listed_file_by_file(self):
         self.log.write_text("## Work log\n")
-        self.assertIn(".groove/memory/daily/", self.gate({"transcript_path": self.tx}))
+        self.assertIn(".groove/memory/daily/", self.gate({"transcript_path": transcript(writes=[self.log])}))
+
+    def test_only_this_sessions_files_count(self):
+        """Other sessions share the checkout: their uncommitted files aren't this session's to commit (#5)."""
+        self.log.write_text("## Work log\n")
+        self.commit_all()
+        theirs = self.repo / ".groove" / "memory" / "learned" / "theirs.md"
+        theirs.parent.mkdir(parents=True)
+        theirs.write_text("another session's\n")
+        self.assertIsNone(self.gate({"transcript_path": self.tx}))
+        self.assertIsNone(self.gate({"transcript_path": transcript(reads=[theirs])}), "reading it isn't changing it")
+        mine = self.repo / ".groove" / "memory" / "learned" / "mine.md"
+        mine.write_text("this session's\n")
+        reason = self.gate({"transcript_path": transcript(writes=[mine])})
+        self.assertIn("1 uncommitted path(s) this session changed: .groove/memory/learned/mine.md", reason)
+        self.assertNotIn("theirs.md", reason)
+        self.assertIsNone(self.gate({}), "no transcript: nothing to tie a file to this session")
+
+    def test_task_files_count_by_id_and_names_with_spaces_are_kept(self):
+        """Every task file has spaces in its name: git used to quote them, and the gate dropped them."""
+        self.log.write_text("## Work log\n")
+        self.commit_all()
+        tasks = self.repo / ".groove" / "tasks" / "tasks"
+        tasks.mkdir(parents=True)
+        (tasks / "grv-0007 - Fix the export.md").write_text("---\nid: GRV-0007\n---\n")
+        (tasks / "grv-0071 - Something else.md").write_text("---\nid: GRV-0071\n---\n")
+        reason = self.gate({"transcript_path": transcript(commands=[
+            ("python3 scripts/task.py update GRV-0007 --status 'In Progress'", "GRV-0007")])})
+        self.assertIn(".groove/tasks/tasks/grv-0007 - Fix the export.md", reason)
+        self.assertNotIn("grv-0071", reason, "GRV-0007 isn't GRV-0071")
+        (tasks / "grv-0008 - New one.md").write_text("---\nid: GRV-0008\n---\n")
+        reason = self.gate({"transcript_path": transcript(commands=[
+            ("python3 \"$CLAUDE_PLUGIN_ROOT/scripts/task.py\" create \"New one\"", "GRV-0008")])})
+        self.assertIn("grv-0008 - New one.md", reason, "the ID task.py create printed")
+        self.assertNotIn("grv-0007", reason)
+
+    def test_decisions_and_renames(self):
+        self.log.write_text("## Work log\n")
+        (self.repo / ".groove" / "memory" / "old.md").write_text("x\n")
+        self.commit_all()
+        git(self.repo, "mv", ".groove/memory/old.md", ".groove/memory/new.md")
+        (self.repo / ".groove" / "memory" / "decisions.md").write_text("# Decisions\n")
+        reason = self.gate({"transcript_path": transcript(commands=[
+            ("python3 scripts/decisions.py add --title T --said 'words'", "D-0001"),
+            ("git mv .groove/memory/old.md .groove/memory/new.md", "")])})
+        self.assertIn(".groove/memory/decisions.md", reason)
+        self.assertIn(".groove/memory/new.md", reason, "a rename's old path is read as its own field, not a new entry")
+        self.assertNotIn("old.md,", reason)
 
     def test_logged_and_committed_passes(self):
         self.log.write_text("## Work log\n")
@@ -124,10 +186,14 @@ class WorklogGate(unittest.TestCase):
         self.log.write_text("## Work log\n")
         self.commit_all()
         (self.repo / "src.py").write_text("x")
-        self.assertIsNone(self.gate({"transcript_path": self.tx}))
+        tx = transcript(writes=[self.repo / "src.py"])
+        self.assertIsNone(self.gate({"transcript_path": tx}))
         self.set_gate("strict")
         (self.repo / "src.py").write_text("y")
-        self.assertIn("src.py", self.gate({"transcript_path": self.tx}))
+        (self.repo / "other.py").write_text("another session's")
+        reason = self.gate({"transcript_path": tx})
+        self.assertIn("src.py", reason)
+        self.assertNotIn("other.py", reason, "strict counts this session's files too, not everyone's")
 
     def test_log_older_than_the_session_is_sent_back(self):
         self.log.write_text("## Work log\n")
@@ -156,18 +222,20 @@ class WorklogGate(unittest.TestCase):
     def test_no_git_identity_means_no_commit_asked(self):
         """A repo that can't commit (no identity) isn't sent back for uncommitted files: the session couldn't fix it."""
         self.log.write_text("## Work log\n")
-        self.assertIn("uncommitted", self.gate({"transcript_path": self.tx}))
-        self.assertIsNone(self.gate({"transcript_path": self.tx}, env=NO_IDENTITY))
+        tx = transcript(writes=[self.log])
+        self.assertIn("uncommitted", self.gate({"transcript_path": tx}))
+        self.assertIsNone(self.gate({"transcript_path": tx}, env=NO_IDENTITY))
         os.utime(self.log, (time.time() - 7200,) * 2)
-        reason = self.gate({"transcript_path": self.tx}, env=NO_IDENTITY)
+        reason = self.gate({"transcript_path": tx}, env=NO_IDENTITY)
         self.assertIn("no entry from this session", reason, "the log still counts")
         self.assertNotIn("commit locally", reason)
         self.assertIn("no git identity", reason)
         self.set_gate("strict")
         (self.repo / "src.py").write_text("x")
-        self.assertIsNone(self.gate({}, env=NO_IDENTITY), "strict too")
+        wrote = {"transcript_path": transcript(tool_calls=0, writes=[self.repo / "src.py"])}
+        self.assertIsNone(self.gate(wrote, env=NO_IDENTITY), "strict too")
         git(self.repo, "config", "user.email", "me@example.com")
-        self.assertIn("src.py", self.gate({}, env=NO_IDENTITY), "an identity in the repo's own config counts")
+        self.assertIn("src.py", self.gate(wrote, env=NO_IDENTITY), "an identity in the repo's own config counts")
 
     def test_short_or_unknown_sessions_pass(self):
         self.assertIsNone(self.gate({}))

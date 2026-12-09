@@ -29,7 +29,7 @@ Otherwise, walk the user through each config key in order. For each key: show th
 
 | Key | Default | Options | Question to ask |
 |---|---|---|---|
-| `worklog.gate` | `on` | `off \| on \| strict` | "Turn on the worklog gate? When on, a turn that ends with work untracked (no Work log entry from the session, or uncommitted groove files) is sent back once with close-out steps. strict also counts any uncommitted file in the repo, which suits notes repos and is noisy in code repos." |
+| `worklog.gate` | `on` | `off \| on \| strict` | "Turn on the worklog gate? When on, a turn that ends with work untracked (no Work log entry from the session, or uncommitted groove files it changed) is sent back once with close-out steps. strict also counts any uncommitted file in the repo the session changed, which suits notes repos and is noisy in code repos." |
 | `graph.path` | `.groove/memory/graph` | a folder path, or blank | "Keep a relationship graph of people, teams, products and resources? Give a folder (suggested: `.groove/memory/graph`) or leave blank to keep it off. You can turn it on later with /groove:graph-install." |
 | `herdr.enabled` | `on` when `herdr` is on PATH, else `off` | `on \| off` | "Run task sessions in herdr? on adds /groove:session-start, -park and -list, which open a herdr tab per task in your current space, in the repo itself (or a git worktree when a task asks for one). Needs herdr; see the herdr section of the README." |
 | `herdr.max_active` | `3` | positive integer | (only when herdr is on) "How many task tabs may be open at once? (default: 3)" |
