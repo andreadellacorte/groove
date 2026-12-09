@@ -7,15 +7,19 @@ waits a few seconds so the caller can finish its turn, stops the server, waits u
 starts it again as a headless server. Attached herdr windows close when the server stops: run `herdr`
 again to attach to the restored session.
 
+Text typed into a session's input and not sent yet doesn't survive a restart. So first it looks for any
+(`relay.py drafts`) and, when it finds some, refuses (exit 1) and names the sessions: send or clear the text, then
+run it again. --force restarts anyway, and that text is lost.
+
 herdr's restore re-runs agents but no other pane commands, so the grooveherdr board would come back as a bare
 shell. Once the server runs again, this starts the board again (`space.py board`, which leaves the chat alone),
-on the restarted session's socket. --no-board skips that. Then, as soon as the resumed grooveherdr session is
-ready and idle (it waits up to 30 minutes while the session is busy), it sends `/grooveherdr:watch start`, which
-makes sure the board, which runs the watch, is back (`watch.py ensure-loop`). --no-watch skips that.
+on the restarted session's socket. --no-board skips that. Then it makes sure the watch, which the board runs, is
+back (`watch.py ensure-loop`, which waits up to 30 minutes for the resumed grooveherdr session to be ready and
+idle). --no-watch skips that.
 
 It records the restart time in <state dir>/last-restart.json, for check_resume.py.
 
-Usage: restart_herdr.py [--delay SECONDS] [--no-board] [--no-watch] [--dry-run]
+Usage: restart_herdr.py [--delay SECONDS] [--no-board] [--no-watch] [--force] [--dry-run]
 Python 3.9, standard library only.
 """
 import argparse
@@ -105,13 +109,31 @@ def restart_watch(name, env, say, since, wait=1800):
         say("watch: couldn't run watch.py ensure-loop ({})".format(e))
 
 
+def unsent_drafts():
+    """Sessions in this herdr with text typed and not sent yet (relay.py drafts), asked before anything changes."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import relay
+    return relay.drafts()
+
+
+def relay_describe(found):
+    import relay
+    return relay.describe(found)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Restart the herdr server this pane runs in.")
     ap.add_argument("--delay", type=float, default=5.0)
     ap.add_argument("--no-board", action="store_true", help="don't start the grooveherdr board again afterwards")
     ap.add_argument("--no-watch", action="store_true", help="don't check on the watch afterwards")
+    ap.add_argument("--force", action="store_true", help="restart even when a session has text not sent yet (it's lost)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
+    found = [] if a.force else unsent_drafts()
+    if found:
+        print("not restarting: text not sent yet in {}. A restart loses it: send or clear it, then run this again "
+              "(--force restarts anyway, and loses it)".format(relay_describe(found)))
+        sys.exit(1)
     env = clean_env()
     name = session_name(env)
     prefix = ["herdr"] + (["--session", name] if name else [])

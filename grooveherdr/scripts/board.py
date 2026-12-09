@@ -18,8 +18,11 @@ Keys:  ↑↓ (or k j) select    enter  go to the session    p  peek at its last
 Closing asks first and names everything that will close. herdr closes a space with its last tab, so when a session
 is the last thing in its space, the board leaves an empty shell tab there and the space stays. An idle or done
 session gets `/exit` first, so it's saved; the board shows and logs (<state dir>/closed-sessions.log) the `claude --resume <id>` that brings it back.
-A working session, or one asking you something, closes only after you type `close`. The grooveherdr's own space, chat
-and board are never closed. Apart from closing and `m`, the board never types into anything.
+A working session, one asking you something, or one with text typed in its input and not sent yet (the confirmation
+shows it), closes only after you type `close`. The grooveherdr's own space, chat and board are never closed. Apart
+from closing and `m`, the board never types into anything.
+While a prompt or a confirmation is open, the board keeps its pid in <state dir>/board-modal, so `space.py board
+--restart` doesn't send its reload key into what you're typing.
 
 Usage: board.py [--once] [--json] [--report FILE] [--interval SECONDS]
   --once      print the board as plain text and exit (also used when there is no terminal)
@@ -48,6 +51,43 @@ COLORS_8 = {"asking": 1, "unread": 2, "working": 3, "warn": 3, "idle": -1, "dim"
 ORDER = {"asking": 0, "unread": 1, "working": 2, "idle": 3}
 COORDINATOR = "grooveherdr"
 TASK_ID = re.compile(r"^[A-Za-z]+-\d+(\.\d+)*$")
+
+
+def modal_path():
+    return os.path.join(groovespaces.state_dir(), "board-modal")
+
+
+class modal(object):
+    """While a prompt or a confirmation is open: <state dir>/board-modal holds this board's pid, so `space.py board
+    --restart` waits rather than send `R` into it. Removed on the way out, only if it's still this board's."""
+
+    def __enter__(self):
+        try:
+            os.makedirs(groovespaces.state_dir(), exist_ok=True)
+            with open(modal_path(), "w") as f:
+                f.write(str(os.getpid()))
+        except Exception:
+            pass
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            with open(modal_path()) as f:
+                mine = f.read().strip() == str(os.getpid())
+            if mine:
+                os.remove(modal_path())
+        except Exception:
+            pass
+        return False
+
+
+def draft_of(pane):
+    """Text typed into a session's input and not sent yet ("" when none, or herdr can't say)."""
+    try:
+        import relay
+        return relay.unsent(relay.screen_of(pane))
+    except Exception:
+        return ""
 
 
 # ---------------------------------------------------------------- what a session is doing
@@ -300,6 +340,10 @@ def session_plan(s, protected):
     if s["mark"] in ("working", "asking"):
         lines.append("It's {} right now.".format("working" if s["mark"] == "working" else "asking you something"))
         word = "close"
+    typed = draft_of(s["pane_id"])
+    if typed:
+        lines.append("Its input holds text not sent yet, which closing loses: {!r}".format(typed[:120]))
+        word = "close"
     return {"lines": lines, "word": word, "id": sid}
 
 
@@ -351,7 +395,7 @@ def space_plan(sp, model, protected):
             known.setdefault(s["pane_id"], s)
     tabs = herdr_json("tab", "list", "--workspace", wid).get("tabs", [])
     panes = herdr_json("pane", "list", "--workspace", wid).get("panes", [])
-    lines, sessions, word = ["Close the space {} and everything in it?".format(sp["space"])], [], None
+    lines, sessions, word, drafts = ["Close the space {} and everything in it?".format(sp["space"])], [], None, []
     for t in sorted(tabs, key=lambda t: t.get("number") or 0):
         here = [p for p in panes if p.get("tab_id") == t.get("tab_id")]
         label = t.get("label") or "?"
@@ -367,11 +411,17 @@ def space_plan(sp, model, protected):
                 parts.append("{} ({})".format(s["name"], ", ".join(notes)))
                 if s["mark"] in ("working", "asking"):
                     word = "close"
+                typed = draft_of(p["pane_id"])
+                if typed:
+                    drafts.append("{}: {!r}".format(s["name"], typed[:80]))
+                    word = "close"
             else:
                 parts.append("shell")
         lines.append("  tab {}: {}".format(label, "; ".join(parts) or "empty"))
+    if drafts:
+        lines.append("Text not sent yet, which closing loses: " + "; ".join(drafts))
     if word:
-        lines.append("Something in it is working or asking you something.")
+        lines.append("Something in it is working, asking you something, or has text not sent yet.")
     return {"lines": lines, "word": word, "sessions": sessions}
 
 
@@ -592,6 +642,11 @@ def draw(scr, curses, model, sel, colors, message):
 
 
 def show(scr, curses, title, text):
+    with modal():
+        _show(scr, curses, title, text)
+
+
+def _show(scr, curses, title, text):
     h, w = scr.getmaxyx()
     win = curses.newwin(h - 2, w - 4, 1, 2)
     win.box()
@@ -611,6 +666,11 @@ def show(scr, curses, title, text):
 
 def confirm(scr, curses, title, lines, word=None):
     """Show what will close and ask. Without `word`, `y` goes ahead; with it, the user has to type the word."""
+    with modal():
+        return _confirm(scr, curses, title, lines, word)
+
+
+def _confirm(scr, curses, title, lines, word=None):
     h, w = scr.getmaxyx()
     height = min(h - 2, len(lines) + 5)
     win = curses.newwin(height, w - 4, max(1, (h - height) // 2), 2)
@@ -639,6 +699,11 @@ def confirm(scr, curses, title, lines, word=None):
 
 
 def ask(scr, curses, prompt):
+    with modal():
+        return _ask(scr, curses, prompt)
+
+
+def _ask(scr, curses, prompt):
     h, w = scr.getmaxyx()
     scr.move(h - 1, 0)
     scr.clrtoeol()

@@ -44,6 +44,10 @@ def extension_problem(text):
     return ""
 
 
+HELD = ("{name} has stopped, but its input holds text not sent yet, so the board didn't resume it (it would type "
+        "over that). Send or clear it, and the board resumes it on its next check.")
+
+
 def heartbeat_age(path, now):
     """Seconds since the heartbeat file changed, or None when it doesn't exist."""
     try:
@@ -63,8 +67,10 @@ def find(target, agents, tabs):
     return None
 
 
-def decide(entry, agent, age, output, st, now):
-    """What to do for one keep-alive entry: (actions, state). Actions are ("prompt", text) or ("notify", text)."""
+def decide(entry, agent, age, output, st, now, typed=""):
+    """What to do for one keep-alive entry: (actions, state). Actions are ("prompt", text) or ("notify", text).
+    `typed`: text in the session's input not sent yet. The resume message would go in on top of it, so it waits,
+    and tells the user once."""
     st, name = dict(st or {}), entry["target"]
     stale = float(entry.get("stale") or STALE_MINUTES) * 60
     if agent is None:
@@ -88,6 +94,12 @@ def decide(entry, agent, age, output, st, now):
     last = st.get("prompted")  # unset or 0: never resumed since it was last alive
     if not ready or (last and now - float(last) < stale):
         return [], st
+    if typed:
+        if st.get("held") != typed[:80]:
+            st["held"] = typed[:80]
+            return [("notify", HELD.format(name=name))], st
+        return [], st
+    st["held"] = ""
     st["prompted"] = now
     minutes = "over {:.0f}".format(stale / 60) if age is None else "{:.0f}".format(age / 60)
     text = (entry.get("message") or RESUME).format(file=entry.get("heartbeat", ""), minutes=minutes)
@@ -112,6 +124,13 @@ def read_output(pane, lines=30):
         return ""
 
 
+def unsent(pane):
+    """Text in a session's input not sent yet (relay.py's reading of the input line)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import relay
+    return relay.unsent(relay.screen_of(pane))
+
+
 def run(entries, state, now=None, dry_run=False):
     """Check every keep-alive entry, act, and return (lines to log, new state {target: ...})."""
     now = now or time.time()
@@ -124,7 +143,9 @@ def run(entries, state, now=None, dry_run=False):
         agent = find(entry["target"], agents, tabs)
         age = heartbeat_age(entry.get("heartbeat", ""), now)
         output = read_output(agent["pane_id"]) if agent else ""
-        actions, new_state[entry["target"]] = decide(entry, agent, age, output, (state or {}).get(entry["target"]), now)
+        typed = unsent(agent["pane_id"]) if agent else ""
+        actions, new_state[entry["target"]] = decide(entry, agent, age, output, (state or {}).get(entry["target"]), now,
+                                                     typed)
         for kind, text in actions:
             if not dry_run and kind == "prompt":
                 herdr_json("agent", "prompt", agent["pane_id"], text)

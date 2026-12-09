@@ -395,7 +395,7 @@ def daily_lines(stored, now=None):
 
 
 def deliver(text):
-    """Prompt the grooveherdr session once, only if it's ready and idle. (sent, why)."""
+    """Prompt the grooveherdr session once, only if it's ready and idle and nobody's typing in its input. (sent, why)."""
     pane = coordinator_pane()
     if not pane:
         return False, "no grooveherdr session"
@@ -405,6 +405,9 @@ def deliver(text):
         return False, "no agent in the grooveherdr chat pane"
     if not agent.get("interactive_ready") or agent.get("agent_status") not in ("idle", "done"):
         return False, BUSY + (agent.get("agent_status") or "not ready")
+    import relay
+    if relay.unsent(relay.screen_of(pane)):
+        return False, "the grooveherdr chat's input holds text not sent yet; the wake waits rather than type over it"
     code, data = herdr("agent", "prompt", pane, text)
     return (code == 0 and "error" not in data), json.dumps(data)[:200]
 

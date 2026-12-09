@@ -43,7 +43,7 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
 8. **Offer the restart.** Live sessions in the groovespace still run the old groove. A herdr restart resumes them on the new one; herdr restores every space, tab and pane.
    - Ask with AskUserQuestion. Options:
      - **"I'll restart herdr myself":** they quit herdr, run `herdr server stop`, then `herdr`. herdr's restore doesn't re-run the grooveherdr board, so `verify` starts it again.
-     - **"Restart it for me now":** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/restart_herdr.py"`. This session stops with the server and comes back resumed, and the script starts the grooveherdr board again. Attached herdr windows close; the user runs `herdr` to attach again.
+     - **"Restart it for me now":** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/restart_herdr.py"`. This session stops with the server and comes back resumed, and the script starts the grooveherdr board again. Attached herdr windows close; the user runs `herdr` to attach again. If it refuses because sessions have text typed and not sent yet, tell the user which ones, in its words, and offer the restart again once they've sent or cleared it. Never pass `--force` unless the user says to drop that text.
      - **"Later".**
    - Before restarting, write today's daily-log entry for the upgrade (the version change, the commit) in the groovespace this session runs in, with "after the restart: `/grooveherdr:upgrade verify`" as its open item.
 9. **`verify`**, after the restart:
@@ -66,7 +66,7 @@ The watch's `upgrade due` lines ask for this, with auto-upgrade on: the default,
   - log the upgrade in today's daily log as step 8 says, with the open item "loaded at the next herdr restart (or /clear in each session)";
   - notify the user once, with what was upgraded, so they can restart herdr when it suits them.
 - **For grooveherdr itself:** steps 1, 3 and 4 below, without step 2's question.
-  - Then start the board again from the new plugin, without a herdr restart: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board --restart`.
+  - Then start the board again from the new plugin, without a herdr restart: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board --restart --wait 120`. If it says the board has a prompt open, the user is typing there: leave it, and say the board picks up the new code with its next reload (`R`) or restart.
   - This session's skills load at the next herdr restart; say so in the notification.
 
 ## Updating grooveherdr itself (`grooveherdr`)

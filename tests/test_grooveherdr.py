@@ -1993,6 +1993,150 @@ class Runner(unittest.TestCase):
         self.assertIn("NEEDS YOU", p.stdout)
 
 
+class Drafts(unittest.TestCase):
+    """Text typed into a session and not sent yet: nothing grooveherdr does may lose it or type over it."""
+
+    EMPTY = "───\n❯\xa0\n───"
+    TYPED = "───\n❯\xa0half typed\n───"
+    SUGGESTION = "───\n❯\xa0\x1b[2mTry \"fix the tests\"\x1b[0m\n───"
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        self.t = Path(tempfile.mkdtemp())
+        (self.t / "bin").mkdir()
+        (self.t / "bin" / "herdr").write_text(TIMED_HERDR.format(python=sys.executable))
+        (self.t / "bin" / "herdr").chmod(0o755)
+        for d in ("cfg", "state"):
+            (self.t / d).mkdir()
+        self.env = dict(os.environ, PATH="{}:{}".format(self.t / "bin", os.environ["PATH"]),
+                        HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"), HERDR_PLUGIN_STATE_DIR=str(self.t / "state"))
+
+    def world(self, screens):
+        idle = {"agent_status": "idle", "interactive_ready": True}
+        (self.t / "bin" / "world.json").write_text(json.dumps({
+            "agents": [dict(idle, pane_id="w1:p1", tab_id="w1:t1", name="a1"),
+                       dict(idle, pane_id="w2:p1", tab_id="w2:t1", name="a2"),
+                       dict(idle, pane_id="w3:p1", tab_id="w3:t1", name="a3")],
+            "tabs": [{"tab_id": "w1:t1", "label": "outreach"}, {"tab_id": "w2:t1", "label": "notes"},
+                     {"tab_id": "w3:t1", "label": "2"}],
+            "screens": screens}))
+
+    def script(self, name, *args):
+        return subprocess.run([sys.executable, str(SCRIPTS / name)] + list(args), capture_output=True, text=True,
+                              env=self.env)
+
+    def test_drafts_lists_unsent_text_and_not_suggestions(self):
+        self.world({"w1:p1": self.TYPED, "w2:p1": self.SUGGESTION, "w3:p1": self.TYPED})
+        r = self.script("relay.py", "drafts")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout.splitlines(), ["outreach: half typed", "a3: half typed"],
+                         "named by tab, or by the session's name when the tab only has a number")
+        self.world({"w1:p1": self.EMPTY, "w2:p1": self.SUGGESTION, "w3:p1": self.EMPTY})
+        r = self.script("relay.py", "drafts")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, ""))
+
+    def test_restart_refuses_while_anything_is_unsent(self):
+        self.world({"w1:p1": self.TYPED})
+        r = self.script("restart_herdr.py", "--delay", "0")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("not restarting", r.stdout)
+        self.assertIn("outreach ('half typed')", r.stdout)
+        calls = (self.t / "bin" / "calls.log").read_text() if (self.t / "bin" / "calls.log").exists() else ""
+        self.assertNotIn("server", calls, "nothing stopped")
+        self.world({"w1:p1": self.EMPTY})
+        r = self.script("restart_herdr.py", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("would stop", r.stdout)
+        self.world({"w1:p1": self.TYPED})
+        self.assertIn("would stop", self.script("restart_herdr.py", "--dry-run", "--force").stdout)
+
+    def test_the_wake_waits_rather_than_type_over_the_chat(self):
+        import relay
+        import watch
+        sent = []
+        saved = (watch.coordinator_pane, watch.herdr, relay.screen_of)
+        try:
+            watch.coordinator_pane = lambda: "w1:p1"
+            watch.herdr = lambda *a: (sent.append(a), (0, {"result": {"agent": {
+                "interactive_ready": True, "agent_status": "idle"}}}))[1]
+            relay.screen_of = lambda pane: self.TYPED
+            ok, why = watch.deliver("wake")
+            self.assertFalse(ok)
+            self.assertIn("not sent yet", why)
+            self.assertFalse([a for a in sent if a[:2] == ("agent", "prompt")])
+            relay.screen_of = lambda pane: self.EMPTY
+            self.assertTrue(watch.deliver("wake")[0])
+        finally:
+            watch.coordinator_pane, watch.herdr, relay.screen_of = saved
+
+    def test_keep_alive_waits_and_says_so_once(self):
+        import keepalive
+        entry = {"target": "outreach", "heartbeat": "/x", "stale": 20}
+        agent = {"pane_id": "w1:p1", "agent_status": "idle", "interactive_ready": True}
+        actions, st = keepalive.decide(entry, agent, 3600, "", {}, 10000.0, typed="half typed")
+        self.assertEqual([a[0] for a in actions], ["notify"])
+        self.assertIn("not sent yet", actions[0][1])
+        self.assertEqual(keepalive.decide(entry, agent, 3600, "", st, 10100.0, typed="half typed")[0], [], "once")
+        actions, st = keepalive.decide(entry, agent, 3600, "", st, 10200.0, typed="")
+        self.assertEqual([a[0] for a in actions], ["prompt"], "cleared: resumed on the next check")
+
+    def test_closing_a_session_with_unsent_text_needs_close_typed(self):
+        import board
+        saved = (board.draft_of, board.session_id, board.last_in_space)
+        try:
+            board.session_id = lambda pane: "abc"
+            board.last_in_space = lambda s: False
+            s = {"pane_id": "w1:p1", "name": "outreach", "space": "Focus", "mark": "idle", "workspace_id": "w1"}
+            board.draft_of = lambda pane: ""
+            self.assertIsNone(board.session_plan(s, set())["word"])
+            board.draft_of = lambda pane: "half typed"
+            plan = board.session_plan(s, set())
+            self.assertEqual(plan["word"], "close")
+            self.assertTrue(any("half typed" in l for l in plan["lines"]), "the confirmation shows the text")
+        finally:
+            board.draft_of, board.session_id, board.last_in_space = saved
+
+    def test_no_reload_key_into_an_open_board_prompt(self):
+        import argparse
+        import io
+        import contextlib
+        import board
+        import space
+        before = {k: os.environ.get(k) for k in ("HERDR_PLUGIN_STATE_DIR", "HERDR_PLUGIN_CONFIG_DIR")}
+        os.environ["HERDR_PLUGIN_STATE_DIR"] = str(self.t / "state")
+        os.environ["HERDR_PLUGIN_CONFIG_DIR"] = str(self.t / "cfg")
+        sent = []
+        saved = (space.find_space, space.panes_of, space.board_running, space.herdr)
+        try:
+            space.find_space = lambda label: {"workspace_id": "w1"}
+            space.panes_of = lambda wid: [{"pane_id": "w1:p2", "label": "board"}]
+            space.board_running = lambda pane: True
+            space.herdr = lambda *a, **k: (sent.append(a), (0, {}))[1]
+            restart = argparse.Namespace(wait=0.0, restart=True)
+            with board.modal():
+                self.assertEqual(space.board_modal(), os.getpid())
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    space.cmd_board(restart)
+                self.assertIn("prompt open", out.getvalue())
+                self.assertFalse([a for a in sent if "send-keys" in a])
+            self.assertIsNone(space.board_modal(), "gone once the prompt closes")
+            gone = subprocess.Popen([sys.executable, "-c", "pass"])
+            gone.wait()
+            (self.t / "state" / "board-modal").write_text(str(gone.pid))
+            self.assertIsNone(space.board_modal(), "a board that crashed with a prompt open doesn't hold reloads off")
+            with contextlib.redirect_stdout(io.StringIO()):
+                space.cmd_board(restart)
+            self.assertIn(("pane", "send-keys", "w1:p2", "R"), sent)
+        finally:
+            space.find_space, space.panes_of, space.board_running, space.herdr = saved
+            for k, v in before.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
 NEW_HERDR = """#!{python}
 # A stand-in for herdr for newspace.py: world.json has panes, workspaces and the new session's screen. Every call is
 # logged to calls.log, one JSON list per line.

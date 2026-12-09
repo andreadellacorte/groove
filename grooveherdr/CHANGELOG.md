@@ -4,6 +4,20 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-08
+
+### 🐞 Fixes
+
+- **Text you've typed and not sent yet is no longer lost or typed over.** A herdr restart, closing a pane, or a message arriving on top of it used to lose a half-written prompt.
+  - **`relay.py drafts`** lists every session with text in its input that hasn't been sent.
+  - **`restart_herdr.py` refuses** while there is any, and names the sessions: send or clear the text, then restart. `--force` restarts anyway. `/grooveherdr:upgrade`'s restart passes the refusal on, and never forces without your say-so.
+  - **The watch's wake prompt and keep-alive hold** rather than type over a draft. Keep-alive tells you once that a stopped session has unsent text, then resumes it once that's cleared. Timed prompts already held.
+  - **The board's close** shows a session's unsent text and needs `close` typed, for a session or for a space.
+  - **The board's reload key** (`space.py board --restart`, after an update) is no longer sent while the board has a prompt or a confirmation open, where it would land in what you're typing. It waits for the dialog to close, then says so. A board that crashed with one open doesn't hold reloads off.
+- `restart_herdr.py`'s description and the README said it sends `/grooveherdr:watch start` after a restart. It runs `watch.py ensure-loop` instead, and they now say so. `space.py board --restart`'s help no longer says it quits the board.
+
+Nothing to migrate.
+
 ## [0.12.0] - 2026-12-08
 
 ### ✨ New
