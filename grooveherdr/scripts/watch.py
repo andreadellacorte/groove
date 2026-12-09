@@ -23,6 +23,9 @@
   releases of groove and grooveherdr show up as `behind` without anyone refreshing by hand. With auto-upgrade on
   (the default; config --auto-upgrade off turns it off), whatever is behind is also printed as `upgrade due`, at most once an hour each,
   for the grooveherdr to run `/grooveherdr:upgrade <target> --auto`.
+  snooze TARGET [--until WHEN] [--note TEXT] / unsnooze TARGET: no `upgrade due` for a target until then (HH:MM,
+               YYYY-MM-DD HH:MM, or +90m / +2h), or, without --until, until unsnoozed: for a groovespace whose
+               session works all the time and agreed a window, so the watch doesn't ask every hour meanwhile.
   config       --follow DIR / --unfollow DIR: agents outside any groovespace to watch too, by folder (agents in
                groovespaces are always watched). --repo OWNER/NAME / --no-repo OWNER/NAME: repositories whose
                pull requests to watch (needs `gh`). --on / --off: the watch as a whole. --auto-upgrade on|off (on by default):
@@ -36,6 +39,7 @@ grooveherdr session itself (its own checks would count as finished turns). After
 numbers start again, so an agent whose number went down is re-baselined, not reported.
 
 Usage: watch.py check [--notify] [--json] [--report FILE] | tick [--report FILE] | status [--json]
+       | snooze TARGET [--until WHEN] [--note TEXT] | unsnooze TARGET
        | ensure-loop [--wait S] [--since UNIX] [--later]
        | config [--follow DIR] [--unfollow DIR] [--repo R] [--no-repo R] [--on | --off] [--auto-upgrade on|off]
                 [--daily on|off] [--day-start HH:MM] [--day-end HH:MM] [--keep-alive T --heartbeat F ...] [--no-keep-alive T]
@@ -288,15 +292,54 @@ def describe(e):
     return json.dumps(e)
 
 
-def upgrades_due(report, cfg, tried, now):
+def upgrades_due(report, cfg, tried, now, snoozed=None):
     """With auto-upgrade on: the targets for `/grooveherdr:upgrade <target> --auto`, each groovespace behind and
-    grooveherdr itself, unless one was tried in the last UPGRADE_EVERY seconds. `tried`: {target: unix time}."""
+    grooveherdr itself, unless one was tried in the last UPGRADE_EVERY seconds or is snoozed.
+    `tried`: {target: unix time}; `snoozed`: {target: {"until": unix time, or None until unsnoozed}}."""
     if not cfg.get("auto_upgrade"):
         return []
     targets = [g["name"] for g in report.get("groovespaces", []) if g.get("needs_upgrade")]
     if (report.get("grooveherdr") or {}).get("behind"):
         targets.append("grooveherdr")
-    return [t for t in targets if now - tried.get(t, 0) >= UPGRADE_EVERY]
+    return [t for t in targets if now - tried.get(t, 0) >= UPGRADE_EVERY and not is_snoozed(snoozed, t, now)]
+
+
+def is_snoozed(snoozed, target, now):
+    s = (snoozed or {}).get(target)
+    return bool(s) and (s.get("until") is None or now < float(s["until"]))
+
+
+def when(text, now=None):
+    """A time to snooze until, as unix seconds: HH:MM (the next one), YYYY-MM-DD HH:MM, or +90m / +2h."""
+    import datetime as dt
+    now = now or time.time()
+    t = (text or "").strip()
+    rel = re.match(r"^\+(\d+)\s*([mh])$", t)
+    if rel:
+        return now + int(rel.group(1)) * (60 if rel.group(2) == "m" else 3600)
+    base = dt.datetime.fromtimestamp(now)
+    try:
+        if re.match(r"^\d{1,2}:\d{2}$", t):
+            at = base.replace(hour=int(t.split(":")[0]), minute=int(t.split(":")[1]), second=0, microsecond=0)
+            return (at if at.timestamp() > now else at + dt.timedelta(days=1)).timestamp()
+        return dt.datetime.strptime(t, "%Y-%m-%d %H:%M").timestamp()
+    except ValueError:
+        raise SystemExit("watch: --until takes HH:MM, YYYY-MM-DD HH:MM, +90m or +2h, not {!r}".format(text))
+
+
+def cmd_snooze(a):
+    state = load(snapshot_path(), {})
+    snoozed = state.get("snoozed") or {}
+    if a.cmd == "unsnooze":
+        gone = snoozed.pop(a.target, None)
+        print("unsnoozed {}".format(a.target) if gone else "{} wasn't snoozed".format(a.target))
+    else:
+        until = when(a.until) if a.until else None
+        snoozed[a.target] = {"until": until, "note": a.note or "", "since": time.time()}
+        print("snoozed {}: no `upgrade due` {}".format(a.target, "until " + time.strftime("%Y-%m-%d %H:%M", time.localtime(until))
+                                                       if until else "until it's unsnoozed (watch.py unsnooze {})".format(a.target)))
+    state["snoozed"] = snoozed
+    save(snapshot_path(), state)
 
 
 def notify_user(e):
@@ -367,12 +410,14 @@ def run_check(report_file=None, notify=False):
                 notify_user(e)
                 notified.append(e["kind"])
     tried = (stored.get("upgrades") if isinstance(stored, dict) else None) or {}
-    due = upgrades_due(report, cfg, tried, now)
+    snoozed = {t: s for t, s in ((stored.get("snoozed") if isinstance(stored, dict) else None) or {}).items()
+               if s.get("until") is None or now < float(s["until"])}  # a snooze whose time came goes away
+    due = upgrades_due(report, cfg, tried, now, snoozed)
     tried.update({t: now for t in due})
     # keep every other key (daily_woken among them): saving only these four used to drop daily_woken on every
     # other check, and the morning brief was asked for again and again
     state = dict(stored) if isinstance(stored, dict) else {}
-    state.update({"at": now, "snapshot": new, "upgrades": tried,
+    state.update({"at": now, "snapshot": new, "upgrades": tried, "snoozed": snoozed,
                   "pending_wake": (state.get("pending_wake") or [])})
     save(snapshot_path(), state)
     return {"now": now, "report": report, "new": new, "old": old, "stored": stored, "events": events,
@@ -513,16 +558,22 @@ def coordinator_pane():
 def cmd_status(a):
     ticks = groovespaces.watch_ticks()
     pane = coordinator_pane()
+    now = time.time()
+    snoozed = {t: s for t, s in (load(snapshot_path(), {}).get("snoozed") or {}).items() if is_snoozed({t: s}, t, now)}
     out = {"loop": groovespaces.watch_state(), "last_check": ticks[-1] if ticks else None,
            "enabled": settings()["enabled"], "coordinator_pane": pane,
            "here": bool(pane) and os.environ.get("HERDR_PANE_ID") == pane,
-           "state": groovespaces.state_dir(), "settings": settings_path()}
+           "state": groovespaces.state_dir(), "settings": settings_path(), "snoozed": snoozed}
     if a.json:
         print(json.dumps(out, indent=2))
     else:
-        age = "{:.0f}s ago".format(time.time() - ticks[-1]) if ticks else "never"
+        age = "{:.0f}s ago".format(now - ticks[-1]) if ticks else "never"
         print("watch loop: {} (last check {}){}; this pane is {}the grooveherdr session's".format(
             out["loop"], age, "" if out["enabled"] else ", turned off", "" if out["here"] else "not "))
+        for t, s in sorted(snoozed.items()):
+            print("snoozed: {} {}{}".format(t, "until " + time.strftime("%Y-%m-%d %H:%M", time.localtime(s["until"]))
+                                           if s.get("until") else "until unsnoozed",
+                                           " ({})".format(s["note"]) if s.get("note") else ""))
 
 
 BUSY = "the grooveherdr session is "
@@ -614,6 +665,12 @@ def main():
     e.add_argument("--poll", type=float, default=POLL, help=argparse.SUPPRESS)
     e.add_argument("--later", action="store_true",
                    help="if the session is busy, keep waiting in the background (--wait, default 30 minutes)")
+    for name in ("snooze", "unsnooze"):
+        z = sub.add_parser(name)
+        z.add_argument("target", help="a groovespace's name, or grooveherdr")
+        if name == "snooze":
+            z.add_argument("--until", help="HH:MM, YYYY-MM-DD HH:MM, +90m or +2h (none: until unsnoozed)")
+            z.add_argument("--note", help="why, such as the window agreed with that space's session")
     g = sub.add_parser("config")
     g.add_argument("--follow", action="append", default=[])
     g.add_argument("--unfollow", action="append", default=[])
@@ -637,6 +694,8 @@ def main():
         cmd_tick(a)
     elif a.cmd == "status":
         cmd_status(a)
+    elif a.cmd in ("snooze", "unsnooze"):
+        cmd_snooze(a)
     elif a.cmd == "ensure-loop":
         # with --later, try once now and leave any waiting to a background process
         result = ensure_loop(0 if a.later else a.wait, a.since, poll=a.poll)
