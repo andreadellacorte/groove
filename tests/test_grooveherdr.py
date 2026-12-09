@@ -2323,6 +2323,72 @@ class Snooze(unittest.TestCase):
         self.assertEqual(json.loads((state / "watch.json").read_text())["snoozed"], {})
 
 
+class RestartAndHeartbeats(unittest.TestCase):
+    """A restart waits for working sessions; keep-alive reads a heartbeat's own timings, and resumes after a restart."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import keepalive
+        self.k = keepalive
+        self.entry = {"target": "loop", "heartbeat": "/x/heartbeat.json", "stale": 75}
+        self.idle = {"pane_id": "w1:p1", "agent_status": "idle", "interactive_ready": True}
+
+    def test_a_heartbeat_says_when_it_is_stale(self):
+        iso = lambda ts: datetime.fromtimestamp(ts, timezone.utc).isoformat()  # noqa: E731
+        now = 1_800_000_000.0
+        fresh = lambda data, age=10: self.k.fresh(self.entry, data, age, now)  # noqa: E731
+        self.assertTrue(fresh({"stale_after": iso(now + 60)}, age=99999), "its stale_after wins over the file's age")
+        self.assertFalse(fresh({"stale_after": iso(now - 60)}, age=10))
+        self.assertTrue(fresh({"next_wake_at": iso(now - 600)}, age=99999), "a wake a few minutes late is still fine")
+        self.assertFalse(fresh({"next_wake_at": iso(now - 3600)}, age=10))
+        self.assertTrue(fresh({}, age=60 * 74), "no timings: the file's age against --stale")
+        self.assertFalse(fresh({}, age=60 * 76))
+        self.assertIsNone(fresh({}, age=None), "no heartbeat at all")
+        self.assertEqual(self.k.unix("2026-12-09T10:00:00Z"), self.k.unix("2026-12-09T10:00:00+00:00"))
+        self.assertEqual(self.k.unix("2026-12-09T10:00:00+00:00"), 1796810400.0)
+        self.assertIsNone(self.k.unix("soon"))
+
+    def test_resumed_straight_after_a_restart(self):
+        now = 1_800_000_000.0
+        restarted = now - 300
+        old_beat = 600  # seconds: from before the restart
+        actions, st = self.k.decide(self.entry, self.idle, old_beat, "", {}, now, alive=True, restarted=restarted,
+                                    restart_text="Pick up the run where it stopped.")
+        self.assertEqual(actions, [("prompt", "Pick up the run where it stopped.")],
+                         "its heartbeat is still fresh, but the restart dropped its schedule")
+        self.assertEqual(self.k.decide(self.entry, self.idle, old_beat, "", st, now + 120, alive=True,
+                                       restarted=restarted)[0], [], "once per restart")
+        actions, st = self.k.decide(self.entry, self.idle, 60, "", {}, now, alive=True, restarted=restarted)
+        self.assertEqual(actions, [], "it has beaten since the restart: its loop is going")
+        busy = dict(self.idle, agent_status="working")
+        self.assertEqual(self.k.decide(self.entry, busy, old_beat, "", {}, now, alive=True, restarted=restarted)[0], [],
+                         "a working session is left alone")
+        self.assertEqual(self.k.decide(self.entry, self.idle, old_beat, "", {}, now, alive=True,
+                                       restarted=now - 7200)[0], [], "an old restart doesn't count")
+        actions, _ = self.k.decide(self.entry, self.idle, old_beat, "", {}, now, alive=True, restarted=restarted)
+        self.assertIn("Carry on", actions[0][1], "without a restart_prompt, the usual resume message")
+
+    def test_restart_waits_for_working_sessions(self):
+        t = Path(tempfile.mkdtemp())
+        (t / "bin").mkdir()
+        (t / "bin" / "herdr").write_text(TIMED_HERDR.format(python=sys.executable))
+        (t / "bin" / "herdr").chmod(0o755)
+        (t / "bin" / "world.json").write_text(json.dumps({
+            "agents": [dict(self.idle, tab_id="w1:t1", agent_status="working", workspace_id="w1"),
+                       {"pane_id": "w9:p1", "agent_status": "working", "tab_id": "w9:t1"}],
+            "tabs": [{"tab_id": "w1:t1", "label": "loop"}, {"tab_id": "w9:t1", "label": "grooveherdr"}],
+            "workspaces": [{"workspace_id": "w1", "label": "Area one"}], "screens": {}}))
+        env = dict(os.environ, PATH="{}:{}".format(t / "bin", os.environ["PATH"]), HERDR_PANE_ID="w9:p1",
+                   HERDR_PLUGIN_STATE_DIR=str(t))
+        run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "restart_herdr.py"), "--dry-run"] + list(a),  # noqa: E731
+                                        capture_output=True, text=True, env=env)
+        r = run()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("1 session is working: loop in Area one", r.stdout, "not the one running the restart")
+        self.assertIn("/loop, scheduled wake-ups", r.stdout)
+        self.assertIn("would stop", run("--force").stdout)
+
+
 NEW_HERDR = """#!{python}
 # A stand-in for herdr for newspace.py: world.json has panes, workspaces and the new session's screen. Every call is
 # logged to calls.log, one JSON list per line.

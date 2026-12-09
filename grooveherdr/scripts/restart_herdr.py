@@ -7,9 +7,12 @@ waits a few seconds so the caller can finish its turn, stops the server, waits u
 starts it again as a headless server. Attached herdr windows close when the server stops: run `herdr`
 again to attach to the restored session.
 
-Text typed into a session's input and not sent yet doesn't survive a restart. So first it looks for any
-(`relay.py drafts`) and, when it finds some, refuses (exit 1) and names the sessions: send or clear the text, then
-run it again. --force restarts anyway, and that text is lost.
+Before anything changes it looks at the sessions, and refuses (exit 1), naming them:
+  - when one is working: a restart stops it mid-turn and drops what lives only in the session (/loop, scheduled
+    wake-ups, background waits). --wait-idle SECONDS waits up to that long for them to finish first;
+  - when one has text typed into its input and not sent yet (`relay.py drafts`): send or clear it, then run this again.
+--force restarts anyway: the turns are cut short and that text is lost. The session that runs this isn't counted.
+After the restart, keep-alive resumes the sessions it keeps going on its next check (keepalive.py).
 
 herdr's restore re-runs agents but no other pane commands, so the grooveherdr board would come back as a bare
 shell. Once the server runs again, this starts the board again (`space.py board`, which leaves the chat alone),
@@ -19,7 +22,7 @@ idle). --no-watch skips that.
 
 It records the restart time in <state dir>/last-restart.json, for check_resume.py.
 
-Usage: restart_herdr.py [--delay SECONDS] [--no-board] [--no-watch] [--force] [--dry-run]
+Usage: restart_herdr.py [--delay SECONDS] [--no-board] [--no-watch] [--wait-idle SECONDS] [--force] [--dry-run]
 Python 3.9, standard library only.
 """
 import argparse
@@ -116,6 +119,31 @@ def unsent_drafts():
     return relay.drafts()
 
 
+def working(wait=0.0, poll=10.0):
+    """The sessions in this herdr taking a turn now, other than the one running this; with `wait`, what's still
+    working after waiting up to that many seconds for them to finish."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import relay
+    me = os.environ.get("HERDR_PANE_ID")
+    end = time.time() + max(0.0, wait)
+    while True:
+        busy = [x for x in relay.herdr_json("agent", "list").get("agents", [])
+                if x.get("agent_status") == "working" and x.get("pane_id") != me]
+        if not busy or time.time() >= end:
+            return busy
+        time.sleep(min(poll, max(0.5, end - time.time())))
+
+
+def relay_names(agents):
+    """Each agent as `<tab> in <space>` (its name when the tab only has a number)."""
+    import relay
+    tabs = {t.get("tab_id"): t.get("label") or "" for t in relay.herdr_json("tab", "list").get("tabs", [])}
+    spaces = relay.space_labels()
+    return ", ".join(relay.place({"tab": "" if tabs.get(x.get("tab_id"), "").isdigit() else tabs.get(x.get("tab_id"), ""),
+                                  "name": x.get("name") or "", "pane_id": x.get("pane_id"),
+                                  "space": spaces.get(x.get("workspace_id"), "")}) for x in agents)
+
+
 def relay_describe(found):
     import relay
     return relay.describe(found)
@@ -126,9 +154,18 @@ def main():
     ap.add_argument("--delay", type=float, default=5.0)
     ap.add_argument("--no-board", action="store_true", help="don't start the grooveherdr board again afterwards")
     ap.add_argument("--no-watch", action="store_true", help="don't check on the watch afterwards")
-    ap.add_argument("--force", action="store_true", help="restart even when a session has text not sent yet (it's lost)")
+    ap.add_argument("--wait-idle", type=float, default=0.0, metavar="SECONDS",
+                    help="wait up to this long for working sessions to finish their turn")
+    ap.add_argument("--force", action="store_true",
+                    help="restart even when sessions are working or have text not sent yet (both are lost)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
+    busy = [] if a.force else working(a.wait_idle)
+    if busy:
+        print("not restarting: {} working: {}. A restart stops them mid-turn and drops what lives only in a session "
+              "(/loop, scheduled wake-ups, background waits). Wait for them (--wait-idle 900), or --force".format(
+                  "1 session is" if len(busy) == 1 else "{} sessions are".format(len(busy)), relay_names(busy)))
+        sys.exit(1)
     found = [] if a.force else unsent_drafts()
     if found:
         print("not restarting: text not sent yet in {}. A restart loses it: send or clear it, then run this again "

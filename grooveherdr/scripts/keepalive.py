@@ -12,6 +12,12 @@ is its tab label, its herdr agent name or its Claude session id; the session tou
   - it has no session: the user is notified once, until it's back.
 A working session, or one asking something, is left alone.
 
+When is a heartbeat stale? A heartbeat that is JSON can say so itself: `stale_after` (an ISO time) wins, else
+`next_wake_at` plus GRACE_AFTER_WAKE; otherwise it's the file's age against --stale. After a herdr restart (the time
+restart_herdr.py records), a session whose heartbeat hasn't changed since is resumed on the next check rather than
+when the heartbeat goes stale: a restart drops what lives only in a session (/loop, scheduled wake-ups, background
+waits). Then the heartbeat's `restart_prompt`, when it has one, is the message.
+
 Usage: keepalive.py check [--dry-run] [--json]     (the tick imports run() instead)
 Settings: `keep_alive` in watch.json in grooveherdr's config folder. State: `keep_alive` in watch.json in its state
 folder. Python 3.9, standard library only.
@@ -48,12 +54,50 @@ HELD = ("{name} has stopped, but its input holds text not sent yet, so the board
         "over that). Send or clear it, and the board resumes it on its next check.")
 
 
+RESTART_WINDOW = 30 * 60  # a restart this recent still gets its sessions resumed straight away
+GRACE_AFTER_WAKE = 15 * 60  # a loop that said when it wakes next is late this long after it
+
+
 def heartbeat_age(path, now):
     """Seconds since the heartbeat file changed, or None when it doesn't exist."""
     try:
         return now - os.path.getmtime(os.path.expanduser(path))
     except OSError:
         return None
+
+
+def heartbeat_data(path):
+    """A heartbeat file's JSON object, or {} (a plain file, or one that isn't JSON)."""
+    try:
+        with open(os.path.expanduser(path)) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def unix(stamp):
+    """An ISO time (2026-12-09T10:48:20+00:00, or with Z) as unix seconds, or None."""
+    import datetime as dt
+    try:
+        t = dt.datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+        return t.timestamp() if t.tzinfo else time.mktime(t.timetuple())
+    except Exception:
+        return None
+
+
+def fresh(entry, data, age, now):
+    """Whether the heartbeat says the loop is alive: its own stale_after, else next_wake_at plus a grace, else the
+    file's age against the entry's --stale minutes. None when there's no heartbeat at all."""
+    stale_after = unix(data.get("stale_after")) if data.get("stale_after") else None
+    if stale_after:
+        return now < stale_after
+    wake = unix(data.get("next_wake_at")) if data.get("next_wake_at") else None
+    if wake:
+        return now < wake + GRACE_AFTER_WAKE
+    if age is None:
+        return None
+    return age < float(entry.get("stale") or STALE_MINUTES) * 60
 
 
 def find(target, agents, tabs, spaces=None):
@@ -73,12 +117,15 @@ def ambiguous_once(name, why, st):
     return [("notify", "{}: not sent: {}".format(name, why))], st
 
 
-def decide(entry, agent, age, output, st, now, typed=""):
+def decide(entry, agent, age, output, st, now, typed="", alive=None, restarted=None, restart_text=""):
     """What to do for one keep-alive entry: (actions, state). Actions are ("prompt", text) or ("notify", text).
     `typed`: text in the session's input not sent yet. The resume message would go in on top of it, so it waits,
-    and tells the user once."""
+    and tells the user once. `alive`: what the heartbeat says (fresh()); by default its age against --stale.
+    `restarted`: when herdr last restarted (unix); `restart_text`: what to send after one."""
     st, name = dict(st or {}), entry["target"]
     stale = float(entry.get("stale") or STALE_MINUTES) * 60
+    if alive is None and age is not None:
+        alive = age < stale
     if agent is None:
         if not st.get("missing"):
             st["missing"] = True
@@ -93,10 +140,21 @@ def decide(entry, agent, age, output, st, now, typed=""):
             st["extension"] = occurrence
             return [("notify", RECONNECT.format(name=name))], st
         return [], st
-    if age is not None and age < stale:
+    ready = agent.get("interactive_ready") and agent.get("agent_status") in ("idle", "done")
+    beat = now - age if age is not None else None  # when the heartbeat last changed
+    if restarted and now - float(restarted) < RESTART_WINDOW and float(restarted) > float(st.get("restart_seen") or 0):
+        # a herdr restart drops what lives only in the session: resume it now, not when the heartbeat goes stale
+        if beat is not None and beat > float(restarted):
+            st["restart_seen"] = restarted  # it has beaten since: its loop is going
+        elif ready and not typed:
+            st["restart_seen"], st["prompted"] = restarted, now
+            return [("prompt", restart_text or (entry.get("message") or RESUME).format(
+                file=entry.get("heartbeat", ""), minutes="{:.0f}".format(age / 60) if age is not None else "?"))], st
+        else:
+            return [], st
+    if alive:
         st["prompted"] = 0  # alive: the next stop gets a resume message straight away
         return [], st
-    ready = agent.get("interactive_ready") and agent.get("agent_status") in ("idle", "done")
     last = st.get("prompted")  # unset or 0: never resumed since it was last alive
     if not ready or (last and now - float(last) < stale):
         return [], st
@@ -130,6 +188,16 @@ def read_output(pane, lines=30):
         return ""
 
 
+def last_restart():
+    """When restart_herdr.py last restarted herdr (unix), or None."""
+    try:
+        import groovespaces
+        with open(os.path.join(groovespaces.state_dir(), "last-restart.json")) as f:
+            return float(json.load(f).get("restarted_unix") or 0) or None
+    except Exception:
+        return None
+
+
 def unsent(pane):
     """Text in a session's input not sent yet (relay.py's reading of the input line)."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -142,6 +210,7 @@ def run(entries, state, now=None, dry_run=False):
     now = now or time.time()
     if not entries:
         return [], {}
+    restarted = last_restart()
     agents = herdr_json("agent", "list").get("agents", [])
     tabs = herdr_json("tab", "list").get("tabs", [])
     spaces = {w.get("workspace_id"): w.get("label") or "" for w in herdr_json("workspace", "list").get("workspaces", [])}
@@ -160,8 +229,10 @@ def run(entries, state, now=None, dry_run=False):
         age = heartbeat_age(entry.get("heartbeat", ""), now)
         output = read_output(agent["pane_id"]) if agent else ""
         typed = unsent(agent["pane_id"]) if agent else ""
+        data = heartbeat_data(entry.get("heartbeat", ""))
+        text = data.get("restart_prompt") if isinstance(data.get("restart_prompt"), str) else ""
         actions, new_state[entry["target"]] = decide(entry, agent, age, output, (state or {}).get(entry["target"]), now,
-                                                     typed)
+                                                     typed, fresh(entry, data, age, now), restarted, text.strip())
         for kind, text in actions:
             if not dry_run and kind == "prompt":
                 herdr_json("agent", "prompt", agent["pane_id"], text)
