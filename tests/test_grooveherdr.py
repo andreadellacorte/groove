@@ -1853,6 +1853,7 @@ class DailyAcross(unittest.TestCase):
         self.task(self.repo, "AP-0003", "Waits", "To Do", "critical", deps="AP-0004")
         self.task(self.repo, "AP-0004", "Doing", "In Progress", "normal")
         self.task(self.repo, "AP-0005", "Groove Memory", "To Do", "normal", extra="type: milestone\n")
+        self.task(self.repo, "AP-0006", ">-\n  A long title Backlog.md\n  folded", "To Do", "low")
         (self.repo / "x.txt").write_text("x")
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-qm", "Add x")
@@ -1894,7 +1895,8 @@ class DailyAcross(unittest.TestCase):
         self.assertTrue(hub["home"])
         self.assertEqual((hub["last_day"], hub["last_day_log"]), ("2026-12-06", ["Set up"]))
         self.assertEqual(api["in_progress"], ["AP-0004 Doing"])
-        self.assertEqual(api["ready"], ["AP-0002 Next thing"], "the Groove Memory tree isn't work")
+        self.assertEqual(api["ready"], ["AP-0002 Next thing", "AP-0006 A long title Backlog.md folded"],
+                         "the Groove Memory tree isn't work; a folded title reads whole")
         self.assertEqual(api["blocked"], ["AP-0003 Waits (waits on AP-0004)"])
         self.assertEqual((api["asking"], api["behind"]), (["ap-0004"], ["plugin 2.3.1 → 2.4.0"]))
         self.assertIn("## api", self.d.text(r))

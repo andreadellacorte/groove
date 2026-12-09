@@ -32,6 +32,36 @@ class Frontmatter(unittest.TestCase):
     def test_no_frontmatter(self):
         self.assertEqual(groove.frontmatter("# just a heading\n"), {})
 
+    def test_values_over_several_lines(self):
+        """Backlog.md writes a long title as a folded block scalar (`title: >-`): it used to read as `>-`."""
+        fm = lambda body: groove.frontmatter("---\n" + body + "\n---\n")  # noqa: E731
+        self.assertEqual(fm("title: >-\n  A long title Backlog.md\n  folded over two lines\nstatus: To Do"),
+                         {"title": "A long title Backlog.md folded over two lines", "status": "To Do"})
+        for indicator, value in ((">", "a b\n"), (">-", "a b"), (">+", "a b\n\n"), ("|", "a\nb\n"), ("|-", "a\nb"),
+                                 ("|+", "a\nb\n\n"), (">2-", "a b"), (">- # a comment", "a b")):
+            with self.subTest(indicator=indicator):
+                self.assertEqual(fm("k: {}\n  a\n  b\n\nnext: x".format(indicator)), {"k": value, "next": "x"})
+        self.assertEqual(fm("k: >-\n  one\n\n  two\nx: y")["k"], "one\ntwo", "an empty line is a line break")
+        self.assertEqual(fm("title: a plain title that\n  goes on: past a colon\nid: X"),
+                         {"title": "a plain title that goes on: past a colon", "id": "X"},
+                         "a continuation that looks like `key:` stays part of the value")
+        self.assertEqual(fm('title: "a \\"quoted\\" title that\n  goes on"\nid: X'),
+                         {"title": 'a "quoted" title that goes on', "id": "X"})
+        self.assertEqual(fm("sec:\n  key: >-\n    folded in\n    a section\n  other: v\ntop: t"),
+                         {"sec": {"key": "folded in a section", "other": "v"}, "top": "t"})
+        self.assertEqual(fm("worklog:\n  gate: on\ngraph:\n  path: g/\nherdr:\n  enabled: on\n  max_active: 3"),
+                         {"worklog": {"gate": "on"}, "graph": {"path": "g/"}, "herdr": {"enabled": "on", "max_active": "3"}},
+                         "nested config keys are read as before")
+        self.assertEqual(fm("labels:\n- a\n- b\nid: X"), {"labels": ["a", "b"], "id": "X"})
+        self.assertEqual(fm("worktree: ''\nsession: abc\ntitle: 'it''s'\nnote: \"\"\nid: X"),
+                         {"worktree": "", "session": "abc", "title": "it's", "note": "", "id": "X"},
+                         "an empty quoted value is closed: the next line is a key of its own")
+
+    def test_a_folded_task_title_is_one_line(self):
+        repo = make_repo()
+        write_task(repo, "GRV-0001", "title: >\n  A long title\n  over two lines\nstatus: To Do\n")
+        self.assertEqual(groove.tasks(str(repo))[0]["title"], "A long title over two lines")
+
 
 class Config(unittest.TestCase):
     def test_get_and_defaults(self):

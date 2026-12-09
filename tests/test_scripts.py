@@ -370,6 +370,22 @@ class TaskPy(unittest.TestCase):
         self.repo = make_repo(index_md=None)
         run(INSTALL, self.repo, "--prefix", "TP", "--no-doctor")
 
+    def test_a_folded_title_reads_whole_and_survives_updates(self):
+        """Backlog.md folds a long title over lines (`title: >-`); groove read it as `>-`."""
+        folder = self.repo / ".groove" / "tasks" / "tasks"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "tp-0009 - A long title.md").write_text(
+            "---\nid: TP-0009\ntitle: >-\n  A long title that Backlog.md\n  folded over two lines\nstatus: To Do\n"
+            "kind: >-\n  scout\nlabels: []\ndependencies: []\n---\n\n## Description\n")
+        self.assertEqual(self.rows()["TP-0009"]["title"], "A long title that Backlog.md folded over two lines")
+        self.assertIn("A long title that Backlog.md folded over two lines", self.task("list").stdout)
+        self.task("update", "TP-0009", "--status", "In Progress", "--set", "kind=ship")
+        text = (folder / "tp-0009 - A long title.md").read_text()
+        self.assertNotIn("  scout", text, "replacing a key takes its continuation lines with it")
+        row = self.rows()["TP-0009"]
+        self.assertEqual((row["title"], row["status"], row["kind"]),
+                         ("A long title that Backlog.md folded over two lines", "In Progress", "ship"))
+
     def test_decisions_field_is_a_list(self):
         tid = self.task("create", "Carry it out").stdout.strip().split()[0]
         self.task("update", tid, "--set", "decisions=d-0003, D-0007")
@@ -478,6 +494,11 @@ class SessionList(unittest.TestCase):
         self.assertNotIn("GRV-0062", out, "a plain In Progress task never had a session")
         self.assertNotIn("scratch", out)
         self.assertIn("over herdr.max_active (1)", out)
+
+    def test_a_folded_title_shows_whole(self):
+        write_task(self.repo, "GRV-0063", "title: >-\n  Folded by\n  Backlog.md\nstatus: In Progress\nkind: ship\n")
+        out = self.listing({"tabs": [{"tab_id": "w1:t4", "workspace_id": "w1", "label": "GRV-0063"}]}).stdout
+        self.assertRegex(out, r"GRV-0063\s+ship\s+no agent\s+Folded by Backlog\.md\s")
 
     def test_agent_states_in_the_agreed_words(self):
         """herdr's blocked is asking and its done is unread: `done` is for tasks."""
