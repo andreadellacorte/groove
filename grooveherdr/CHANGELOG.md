@@ -4,6 +4,19 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-09
+
+### 🔧 Changes
+
+- **A herdr restart looks at working sessions first.** `restart_herdr.py` used to restart with sessions mid-turn, and a restart drops what lives only in a session: a `/loop`, scheduled wake-ups, background waits.
+  - It now refuses while any other session is working, and names them.
+  - `--wait-idle SECONDS` waits for them to finish first. `--force` restarts anyway.
+  - `/grooveherdr:upgrade`'s restart offer passes this on.
+- **Keep-alive resumes its sessions straight after a restart,** on the board's next check, rather than once their heartbeat goes stale. A session whose heartbeat changed after the restart is left alone. When the heartbeat has a `restart_prompt`, that's the message sent.
+- **Keep-alive reads a heartbeat's own timings.** A JSON heartbeat with `stale_after` is stale from that time; with only `next_wake_at`, from 15 minutes after it. Otherwise it's the file's age against `--stale`, as before. So a loop that slows down in the evening no longer needs `--stale` widened by hand.
+
+Nothing to migrate.
+
 ## [0.13.0] - 2026-12-09
 
 ### ✨ New
