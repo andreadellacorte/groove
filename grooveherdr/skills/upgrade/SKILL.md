@@ -1,6 +1,6 @@
 ---
 name: upgrade
-description: "Bring a groovespace (a repo with .groove/) to the newest installed groove: preflight, wait until its herdr agents are idle, ask the user, update the plugin for that repo, run /groove:admin-update in a fresh herdr pane, commit, then offer the herdr restart that moves its live sessions to the new version. Use $ARGUMENTS as the groovespace name or path; `verify` after a restart; `grooveherdr` to update grooveherdr itself, on both its Claude Code and herdr sides. `--auto` (from the watch, with auto-upgrade on) asks nothing and never restarts herdr."
+description: "Bring a groovespace (a repo with .groove/) to the newest installed groove: preflight, wait until its herdr agents are idle, ask the user, update the plugin for that repo, run /groove:admin-update in a fresh herdr pane, commit, then offer the herdr restart that moves its live sessions to the new version. Takes the groovespace's name or path; `verify` after a restart; `grooveherdr` to update grooveherdr itself, on both its Claude Code and herdr sides. `--auto` (from the watch, with auto-upgrade on) asks nothing and never restarts herdr."
 license: MIT
 allowed-tools: Read Glob Grep Bash(python3:*) Bash(herdr:*) Bash(git:*) Bash(claude plugin:*) AskUserQuestion
 metadata:
@@ -9,7 +9,9 @@ metadata:
 
 # upgrade
 
-Use $ARGUMENTS as the groovespace's name or path. `verify` (alone or with a name) checks the result after the herdr restart. `grooveherdr` updates grooveherdr itself (see the end); so does a plain request like "update grooveherdr". `--auto` runs it on the grooveherdr's own (see "Auto mode").
+Arguments given: $ARGUMENTS
+
+They name the groovespace (its name or path). `verify` (alone or with a name) checks the result after the herdr restart. `grooveherdr` updates grooveherdr itself (see the end); so does a plain request like "update grooveherdr". `--auto` runs it on the grooveherdr's own (see "Auto mode").
 
 ## Outcome
 

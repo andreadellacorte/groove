@@ -9,12 +9,13 @@ from its own, so the receiving session can tell what the user said from what the
 
     Recorded: where the decision is written down (a link, a log entry), or "nowhere yet"
 
-  send --to <tab label | agent name | pane id | session id> --said <words> [--said-at <when>] [--from <who>]
+  send --to <tab label | space/tab label | agent name | pane id | session id> --said <words> [--said-at <when>] [--from <who>]
        [--adds <text>] --record <link or path | none> [--dry-run]
   send --to <target> --decision D-x [--in <groovespace>] [--adds <text>] [--dry-run]
        the user's words come from a recorded decision (groove's .groove/memory/decisions.md, in --in or the current
        repo), word for word, with its date and who said it, and it's the record: nobody re-types the words.
-       Refuses (exit 2): without the user's words; without --record; when the target isn't found; when it's asking
+       Refuses (exit 2): without the user's words; without --record; when the target isn't found, or names more than
+       one session (two spaces can each have a tab with that label: say which, as <space>/<tab label>); when it's asking
        something (that needs the user); when its input line holds text not sent yet (someone is typing there).
   input <target>
        Prints the target's unsent input text and exits 1 if there is some, 0 when the input line is empty. Use it
@@ -39,6 +40,10 @@ ADDS = "the grooveherdr adds: "
 
 
 class Refused(Exception):
+    pass
+
+
+class Ambiguous(Refused):
     pass
 
 
@@ -84,16 +89,54 @@ def herdr_json(*args):
     return herdr_call(*args)[1]
 
 
-def find(target):
-    """The herdr agent a target names: its tab label, agent name, pane id or Claude session id."""
-    t = (target or "").strip().lower()
-    tabs = herdr_json("tab", "list").get("tabs", [])
-    tab_ids = {x.get("tab_id") for x in tabs if (x.get("label") or "").strip().lower() == t}
-    for a in herdr_json("agent", "list").get("agents", []):
+def matches(target, agents, tabs, spaces=None):
+    """Every herdr agent a target names. A pane id, an agent name or a Claude session id names one. A tab label can
+    name several: two spaces can each have a tab with that label, so `<space>/<tab label>` picks one.
+    spaces: {workspace_id: label}."""
+    raw = (target or "").strip()
+    t = raw.lower()
+    for a in agents:
         session = ((a.get("agent_session") or {}).get("value") or "").lower()
-        if a.get("tab_id") in tab_ids or (a.get("name") or "").lower() == t or session == t or a.get("pane_id") == target:
-            return a
-    return None
+        if a.get("pane_id") == raw or (a.get("name") or "").lower() == t or (session and session == t):
+            return [a]
+
+    def by_label(label, in_spaces=None):
+        ids = {x.get("tab_id") for x in tabs if (x.get("label") or "").strip().lower() == label
+               and (in_spaces is None or x.get("workspace_id") in in_spaces)}
+        return [a for a in agents if a.get("tab_id") in ids]
+
+    space, slash, label = t.rpartition("/")
+    if slash and spaces:
+        named = {k for k, v in spaces.items() if (v or "").strip().lower() == space.strip()}
+        if named:
+            return by_label(label.strip(), named)
+    return by_label(t)
+
+
+def ambiguity(target, found, tabs, spaces=None):
+    """What to say when a target names several sessions: each as <space>/<tab label>."""
+    labels = {x.get("tab_id"): x.get("label") or "" for x in tabs}
+    names = ["{}/{}".format((spaces or {}).get(a.get("workspace_id"), a.get("workspace_id") or "?"),
+                            labels.get(a.get("tab_id"), a.get("name") or a.get("pane_id"))) for a in found]
+    return "{} names {} sessions ({}); say which, as <space>/<tab label>".format(target, len(found), ", ".join(names))
+
+
+def lookup(target, agents, tabs, spaces=None):
+    """The one agent a target names, or None; Ambiguous when it names several."""
+    found = matches(target, agents, tabs, spaces)
+    if len(found) > 1:
+        raise Ambiguous(ambiguity(target, found, tabs, spaces))
+    return found[0] if found else None
+
+
+def space_labels():
+    return {w.get("workspace_id"): w.get("label") or "" for w in herdr_json("workspace", "list").get("workspaces", [])}
+
+
+def find(target):
+    """The herdr agent a target names (see matches), or None. Refuses a target that names several."""
+    return lookup(target, herdr_json("agent", "list").get("agents", []), herdr_json("tab", "list").get("tabs", []),
+                  space_labels())
 
 
 def screen_of(pane):

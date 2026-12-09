@@ -9,7 +9,9 @@ metadata:
 
 # watch
 
-Use $ARGUMENTS: `act <lines>` (sent by the board's tick); empty for one check by hand; `start` to make sure the watch runs; `config <flags>` to change what it follows; `status` for its state.
+Arguments given: $ARGUMENTS
+
+What they can be: `act <lines>` (sent by the board's tick); none, for one check by hand; `start` to make sure the watch runs; `config <flags>` to change what it follows; `status` for its state.
 
 ## Outcome
 
@@ -27,7 +29,7 @@ The watch costs no Claude turns while nothing needs acting on: the board checks 
    - `in-home …`: another session works in your home. Notify the user and offer to move it to its own repo. Never close it.
    - `pr-failing …`: read the failing checks (`gh pr checks <number> -R <repo>`), and notify the user with the failing check and the likely cause in one line. Merging and fixing are the user's call, unless they asked you to fix it.
 1. **`start`** (from the user, from `/grooveherdr:status`, or after a herdr restart): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" ensure-loop`, which makes sure the board (and so the watch) runs. Then list your scheduled tasks with CronList, and delete with CronDelete any that runs `/grooveherdr:watch`: a `/loop` from before 0.5.2 would take a turn every two minutes, and each turn makes herdr notify. Say so in one line, then stop.
-2. **Check** (empty `$ARGUMENTS`, by hand). Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" check --notify`. It compares herdr's agents, the groovespaces and any followed pull requests with the last check, saves the new snapshot, and posts a herdr notification for an agent newly blocked, a groovespace newly behind, a pull request newly ready or failing, or the board down. It never reports this session's own turns.
+2. **Check** (no arguments, by hand). Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" check --notify`. It compares herdr's agents, the groovespaces and any followed pull requests with the last check, saves the new snapshot, and posts a herdr notification for an agent newly blocked, a groovespace newly behind, a pull request newly ready or failing, or the board down. It never reports this session's own turns.
 3. **Nothing new** (`no change`, or a `baseline` on the first run): reply with that one line and stop. No other commands.
 4. **For each change, one line**, most urgent first:
    - `asking`: a session is blocked on a question or a permission. Say where it is, and `herdr agent focus <pane>` to answer it. Never answer for the user. The script has notified them.
@@ -45,7 +47,7 @@ The watch costs no Claude turns while nothing needs acting on: the board checks 
 ## Timed prompts
 
 When the user wants something sent to a session at a time ("at 9:43 tomorrow tell the outreach tab to …", "every weekday at 9 remind the notes session to …"), set it up so the board sends it, not a scheduled job of yours: those die with this session.
-- `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/timed.py" add --at HH:MM [--daily | --weekdays | --on YYYY-MM-DD] --to <tab label> --said "<the user's words, verbatim>" [--from "<their name>"] [--adds "<what you add>"] --record <where it's recorded, or none>`. With no `--daily`, `--weekdays` or `--on`, it goes out once, at the next HH:MM.
+- `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/timed.py" add --at HH:MM [--daily | --weekdays | --on YYYY-MM-DD] --to <tab label, or space/tab label when two spaces have that label> --said "<the user's words, verbatim>" [--from "<their name>"] [--adds "<what you add>"] --record <where it's recorded, or none>`. With no `--daily`, `--weekdays` or `--on`, it goes out once, at the next HH:MM.
 - If it carries a decision of the user's, record it first (`/groove:decision`), then use `--decision D-x --in <groovespace>` in place of `--said` and `--record`.
 - `timed.py list` shows them, `remove <id>` drops one, `off` / `on` pause and resume them all. Say back what you set up in one line: when, to whom, what.
 

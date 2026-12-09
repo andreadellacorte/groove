@@ -1278,6 +1278,8 @@ if args[:2] == ["agent", "list"]:
     out({{"agents": w["agents"]}})
 elif args[:2] == ["tab", "list"]:
     out({{"tabs": w["tabs"]}})
+elif args[:2] == ["workspace", "list"]:
+    out({{"workspaces": w.get("workspaces", [])}})
 elif args[:2] == ["agent", "read"]:
     print(w["output"].get(args[2], ""))
 else:
@@ -1401,6 +1403,8 @@ if args[:2] == ["agent", "list"]:
     out({{"agents": w["agents"]}})
 elif args[:2] == ["tab", "list"]:
     out({{"tabs": w["tabs"]}})
+elif args[:2] == ["workspace", "list"]:
+    out({{"workspaces": w.get("workspaces", [])}})
 elif args[:2] == ["agent", "read"]:
     print(w["screens"].get(args[2], ""))
 elif args[:2] == ["agent", "prompt"]:
@@ -1516,6 +1520,8 @@ if args[:2] == ["agent", "list"]:
     out({{"agents": w["agents"]}})
 elif args[:2] == ["tab", "list"]:
     out({{"tabs": w["tabs"]}})
+elif args[:2] == ["workspace", "list"]:
+    out({{"workspaces": w.get("workspaces", [])}})
 elif args[:2] == ["agent", "read"]:
     print(w["screens"].get(args[2], ""))
 else:
@@ -2137,6 +2143,84 @@ class Drafts(unittest.TestCase):
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+
+class Targets(unittest.TestCase):
+    """A target names one session, or is refused: two spaces can each have a tab with the same label."""
+
+    AGENTS = [{"pane_id": "w1:p1", "tab_id": "w1:t1", "workspace_id": "w1", "name": "one",
+               "agent_session": {"value": "abc-123"}},
+              {"pane_id": "w2:p1", "tab_id": "w2:t1", "workspace_id": "w2", "name": "two"},
+              {"pane_id": "w2:p2", "tab_id": "w2:t2", "workspace_id": "w2", "name": "three"}]
+    TABS = [{"tab_id": "w1:t1", "workspace_id": "w1", "label": "coordinator"},
+            {"tab_id": "w2:t1", "workspace_id": "w2", "label": "Coordinator"},
+            {"tab_id": "w2:t2", "workspace_id": "w2", "label": "notes"}]
+    SPACES = {"w1": "Area one", "w2": "Area two"}
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import relay
+        self.r = relay
+
+    def test_a_shared_label_is_refused_and_space_slash_label_picks_one(self):
+        lookup = lambda t: self.r.lookup(t, self.AGENTS, self.TABS, self.SPACES)  # noqa: E731
+        with self.assertRaises(self.r.Ambiguous) as e:
+            lookup("coordinator")
+        self.assertIn("names 2 sessions (Area one/coordinator, Area two/Coordinator)", str(e.exception))
+        self.assertEqual(lookup("Area two/coordinator")["pane_id"], "w2:p1")
+        self.assertEqual(lookup("area one/Coordinator")["pane_id"], "w1:p1", "case doesn't matter")
+        self.assertEqual(lookup("notes")["pane_id"], "w2:p2", "a label only one tab has still works")
+        self.assertEqual(lookup("two")["pane_id"], "w2:p1", "an agent name names one")
+        self.assertEqual(lookup("abc-123")["pane_id"], "w1:p1", "so does a Claude session id")
+        self.assertEqual(lookup("w2:p2")["pane_id"], "w2:p2", "and a pane id")
+        self.assertIsNone(lookup("nowhere"))
+        self.assertIsNone(lookup("Area three/coordinator"), "an unknown space isn't a label with a slash in it")
+
+    def test_relay_refuses_a_shared_label_and_timed_says_so_once(self):
+        t = Path(tempfile.mkdtemp())
+        (t / "bin").mkdir()
+        (t / "bin" / "herdr").write_text(TIMED_HERDR.format(python=sys.executable))
+        (t / "bin" / "herdr").chmod(0o755)
+        idle = {"agent_status": "idle", "interactive_ready": True}
+        (t / "bin" / "world.json").write_text(json.dumps({
+            "agents": [dict(a, **idle) for a in self.AGENTS], "tabs": self.TABS,
+            "workspaces": [{"workspace_id": k, "label": v} for k, v in self.SPACES.items()],
+            "screens": {"w1:p1": "❯\xa0", "w2:p1": "❯\xa0"}}))
+        env = dict(os.environ, PATH="{}:{}".format(t / "bin", os.environ["PATH"]))
+        send = [sys.executable, str(SCRIPTS / "relay.py"), "send", "--said", "hi", "--record", "none", "--to"]
+        r = subprocess.run(send + ["coordinator"], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("say which, as <space>/<tab label>", r.stderr)
+        r = subprocess.run(send + ["Area two/coordinator"], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("sent to Area two/coordinator (w2:p1)", r.stdout)
+        import timed
+        saved = os.environ["PATH"]
+        os.environ["PATH"] = env["PATH"]
+        try:
+            entry = {"id": "t1", "at": "00:00", "when": "daily", "to": "coordinator", "said": "x", "said_at": "",
+                     "by": "the user", "record": "none", "adds": ""}
+            lines, st, gone = timed.run([entry], {}, now=datetime.now())
+            self.assertTrue(any("names 2 sessions" in l for l in lines), lines)
+            lines, st, gone = timed.run([entry], st, now=datetime.now())
+            self.assertEqual(lines, [], "said once")
+        finally:
+            os.environ["PATH"] = saved
+        prompts = [c for c in (t / "bin" / "calls.log").read_text().splitlines() if '"agent", "prompt"' in c]
+        self.assertEqual(len(prompts), 1, "only relay's explicit send went out")
+
+    def test_skills_show_their_arguments_once(self):
+        """Claude Code puts the arguments wherever $ARGUMENTS is: in a sentence it reads as nonsense."""
+        for skill in sorted((HERDR / "skills").glob("*/SKILL.md")):
+            with self.subTest(skill=skill.parent.name):
+                lines = [l for l in skill.read_text().splitlines() if "$ARGUMENTS" in l]
+                self.assertEqual(lines, ["Arguments given: $ARGUMENTS"])
+
+    def test_the_brief_caps_a_long_day(self):
+        import daily
+        self.assertEqual(daily.threads([]), "no Work log entries")
+        self.assertEqual(daily.threads(["a", "b"]), "a; b")
+        self.assertEqual(daily.threads(list("abcdefg")), "7 threads, latest: d; e; f; g")
 
 
 NEW_HERDR = """#!{python}

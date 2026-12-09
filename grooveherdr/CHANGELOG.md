@@ -4,6 +4,19 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-09
+
+### 🐞 Fixes
+
+- **A message never goes to the wrong one of two tabs with the same label.** Two spaces can each have a tab labelled, say, `coordinator`, and `relay.py --to coordinator` reached one of them.
+  - A label that names more than one session is now refused, with the matches listed as `<space>/<tab label>`. That form picks one: `--to "Area two/coordinator"`.
+  - Agent names, pane ids and Claude session ids work as before.
+  - Keep-alive and timed prompts follow the same rule: a target that has become ambiguous isn't sent anything, and you're told once.
+- **The skills read right when given arguments.** Claude Code puts the arguments wherever `$ARGUMENTS` appears, so the watch's "(empty `$ARGUMENTS`, by hand)" read as "empty `act upgrade-due …`, by hand". Each skill now shows them once, on a line of their own, and says the rest in words.
+- **The daily brief's "last logged" line stays short.** A day with more than four threads shows how many there were and the latest four.
+
+Nothing to migrate.
+
 ## [0.12.2] - 2026-12-08
 
 ### 🐞 Fixes
