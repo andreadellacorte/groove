@@ -38,8 +38,15 @@ What it watches: every agent in a groovespace, and agents whose folder is under 
 grooveherdr session itself (its own checks would count as finished turns). After a herdr restart the sequence
 numbers start again, so an agent whose number went down is re-baselined, not reported.
 
+  pending add WHAT [--with TARGET] [--until WHEN] / pending list [--json] / pending done ID [--note TEXT]:
+               coordination in flight, kept where compaction and restarts can't lose it: a window agreed with a
+               session, a signal being waited for. When one's time comes the tick wakes the grooveherdr with
+               `pending due`, once. grooveherdr's SessionStart hook puts the open ones in front of the grooveherdr
+               after a compaction, a resume or a restart.
+
 Usage: watch.py check [--notify] [--json] [--report FILE] | tick [--report FILE] | status [--json]
        | snooze TARGET [--until WHEN] [--note TEXT] | unsnooze TARGET
+       | pending add WHAT [--with T] [--until WHEN] | pending list [--json] | pending done ID [--note TEXT]
        | ensure-loop [--wait S] [--since UNIX] [--later]
        | config [--follow DIR] [--unfollow DIR] [--repo R] [--no-repo R] [--on | --off] [--auto-upgrade on|off]
                 [--daily on|off] [--day-start HH:MM] [--day-end HH:MM] [--keep-alive T --heartbeat F ...] [--no-keep-alive T]
@@ -327,6 +334,55 @@ def when(text, now=None):
         raise SystemExit("watch: --until takes HH:MM, YYYY-MM-DD HH:MM, +90m or +2h, not {!r}".format(text))
 
 
+def pending_due(now=None):
+    """Wake lines for pending coordination whose time has come, each once."""
+    now = now or time.time()
+    state = load(snapshot_path(), {})
+    items, lines = state.get("pending") or [], []
+    for p in items:
+        if p.get("until") and now >= float(p["until"]) and not p.get("reminded"):
+            p["reminded"] = now
+            lines.append("pending due: {} {}{}".format(p["id"], p["what"], " (with {})".format(p["with"])
+                                                      if p.get("with") else ""))
+    if lines:
+        state["pending"] = items
+        save(snapshot_path(), state)
+    return lines
+
+
+def describe_pending(p):
+    return "{}  {}{}{}".format(p["id"], p["what"], " · with " + p["with"] if p.get("with") else "",
+                               " · by " + time.strftime("%Y-%m-%d %H:%M", time.localtime(p["until"]))
+                               if p.get("until") else "")
+
+
+def cmd_pending(a):
+    state = load(snapshot_path(), {})
+    items = state.get("pending") or []
+    if a.action == "add":
+        if not (a.what or "").strip():
+            sys.exit("watch: say what's pending")
+        pid = "p{}".format(max([int(p["id"][1:]) for p in items if re.match(r"^p\d+$", p.get("id", ""))], default=0) + 1)
+        item = {"id": pid, "what": a.what.strip(), "with": a.target or "", "since": time.time(),
+                "until": when(a.until) if a.until else None}
+        items.append(item)
+        print("pending " + describe_pending(item))
+    elif a.action == "done":
+        match = [p for p in items if p["id"] == a.what]
+        if not match:
+            sys.exit("watch: nothing pending called {}".format(a.what))
+        items = [p for p in items if p["id"] != a.what]
+        print("done: {}{}".format(describe_pending(match[0]), " ({})".format(a.note) if a.note else ""))
+    elif a.json:
+        print(json.dumps(items, indent=2))
+        return
+    else:
+        print("\n".join(describe_pending(p) for p in items) or "nothing pending")
+        return
+    state["pending"] = items
+    save(snapshot_path(), state)
+
+
 def cmd_snooze(a):
     state = load(snapshot_path(), {})
     snoozed = state.get("snoozed") or {}
@@ -484,6 +540,7 @@ def cmd_tick(a):
         return
     lines = [l for l in (r["stored"] or {}).get("pending_wake", []) if l] + wake_lines(r["events"], r["due"])
     lines += daily_lines(r["stored"] or {})
+    lines += pending_due()
     import daily
     lines = still_wanted(lines, daily.due(None, settings()))
     if not lines:
@@ -665,6 +722,13 @@ def main():
     e.add_argument("--poll", type=float, default=POLL, help=argparse.SUPPRESS)
     e.add_argument("--later", action="store_true",
                    help="if the session is busy, keep waiting in the background (--wait, default 30 minutes)")
+    pe = sub.add_parser("pending")
+    pe.add_argument("action", choices=("add", "list", "done"))
+    pe.add_argument("what", nargs="?", default="", help="add: what's pending, in a line; done: its ID")
+    pe.add_argument("--with", dest="target", help="add: the session it's with")
+    pe.add_argument("--until", help="add: when it's due (HH:MM, YYYY-MM-DD HH:MM, +90m, +2h)")
+    pe.add_argument("--note", help="done: how it ended")
+    pe.add_argument("--json", action="store_true")
     for name in ("snooze", "unsnooze"):
         z = sub.add_parser(name)
         z.add_argument("target", help="a groovespace's name, or grooveherdr")
@@ -696,6 +760,8 @@ def main():
         cmd_status(a)
     elif a.cmd in ("snooze", "unsnooze"):
         cmd_snooze(a)
+    elif a.cmd == "pending":
+        cmd_pending(a)
     elif a.cmd == "ensure-loop":
         # with --later, try once now and leave any waiting to a background process
         result = ensure_loop(0 if a.later else a.wait, a.since, poll=a.poll)

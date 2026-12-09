@@ -20,6 +20,11 @@ from its own, so the receiving session can tell what the user said from what the
   input <target>
        Prints the target's unsent input text and exits 1 if there is some, 0 when the input line is empty. Use it
        before sending a session anything else, so nobody's half-written message gets mixed in.
+  reply <text> [--dry-run]
+       From any session: an answer to the grooveherdr, such as "ready for the upgrade now". It reaches the
+       grooveherdr's chat headed "From the session in <tab> (<space>), <when>, not from the user", so it isn't taken
+       for the user's words. Refuses (exit 2) when the grooveherdr is asking the user something, or someone is typing
+       in its input. Every message `send` delivers ends with the command for this, so a session knows how to answer.
   drafts [--json]
        Every Claude session whose input line holds text not sent yet, one per line ("<where>: <text>"), and exits 1
        if there is any. A herdr restart, or closing the pane, loses that text: restart_herdr.py and the board check
@@ -61,6 +66,60 @@ def compose(said, said_at=None, who="the user", adds="", record=""):
         lines += ["", ADDS + adds.strip()]
     lines += ["", "Recorded: " + ("nowhere yet" if record.strip().lower() == "none" else record.strip())]
     return "\n".join(lines)
+
+
+COORDINATOR = "grooveherdr"
+
+
+def reply_command():
+    """The command a session runs to answer the grooveherdr: grooveherdr's runner, which finds the plugin wherever
+    herdr installed it, so it works from any groovespace."""
+    try:
+        import os
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import runner
+        path = runner.runner_path()
+        return '"{}" relay.py reply "<your answer>"'.format(path) if os.path.isfile(path) else ""
+    except Exception:
+        return ""
+
+
+def caller():
+    """Where this session is, in words: its tab and space, from $HERDR_PANE_ID."""
+    import os
+    pane = os.environ.get("HERDR_PANE_ID", "")
+    me = next((a for a in herdr_json("agent", "list").get("agents", []) if a.get("pane_id") == pane), None)
+    if not me:
+        return "a session" + (" ({})".format(pane) if pane else "")
+    tabs = {t.get("tab_id"): t.get("label") or "" for t in herdr_json("tab", "list").get("tabs", [])}
+    tab = tabs.get(me.get("tab_id"), "")
+    return "the session in {}{}".format(tab if tab and not tab.isdigit() else me.get("name") or pane,
+                                        " ({})".format(space_labels().get(me.get("workspace_id"), "")) if
+                                        me.get("workspace_id") else "")
+
+
+def reply(text, dry_run=False):
+    """A session's answer to the grooveherdr, marked as not the user's words."""
+    import os
+    if not (text or "").strip():
+        raise Refused("nothing to say")
+    target = find(COORDINATOR)
+    if not target:
+        raise Refused("no grooveherdr session in this herdr")
+    if target.get("pane_id") == os.environ.get("HERDR_PANE_ID"):
+        raise Refused("this is the grooveherdr itself")
+    if target.get("agent_status") == "blocked":
+        raise Refused("the grooveherdr is asking the user something; try again once that's answered")
+    if unsent(screen_of(target["pane_id"])):
+        raise Refused("someone is typing in the grooveherdr's input; try again in a minute")
+    message = "From {}, {}, not from the user:\n".format(caller(), datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    message += "\n".join("> " + l if l.strip() else ">" for l in text.strip("\n").splitlines())
+    if dry_run:
+        print("would send to the grooveherdr ({}):\n{}".format(target["pane_id"], message))
+        return
+    if not herdr_call("agent", "prompt", target["pane_id"], message)[0]:
+        raise Refused("herdr didn't take the message")
+    print("sent to the grooveherdr ({})".format(target["pane_id"]))
 
 
 def unsent(screen):
@@ -203,8 +262,14 @@ def main():
     i.add_argument("target")
     d = sub.add_parser("drafts")
     d.add_argument("--json", action="store_true")
+    r = sub.add_parser("reply")
+    r.add_argument("text")
+    r.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     try:
+        if a.cmd == "reply":
+            reply(a.text, a.dry_run)
+            return
         if a.cmd == "drafts":
             found = drafts()
             print(json.dumps(found, indent=2) if a.json else "\n".join("{}: {}".format(place(x), x["text"]) for x in found))
@@ -231,6 +296,9 @@ def main():
             a.said, a.said_at, a.who = d["said"], d["date"], d["by"] or a.who
             a.record = a.record or "{} in {}".format(d["id"], records.path_of(root))
         text = compose(a.said, a.said_at, a.who, a.adds, a.record)
+        hint = reply_command()
+        if hint:
+            text += "\n\nTo answer the grooveherdr, run: " + hint
         agent = ready(a.to)
         if a.dry_run:
             print("would send to {} ({}):\n{}".format(a.to, agent["pane_id"], text))

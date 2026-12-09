@@ -2389,6 +2389,129 @@ class RestartAndHeartbeats(unittest.TestCase):
         self.assertIn("would stop", run("--force").stdout)
 
 
+class Coordination(unittest.TestCase):
+    """Sessions answer the grooveherdr; prompts wait for a session to be idle; coordination in flight is kept."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        self.t = Path(tempfile.mkdtemp())
+        for d in ("bin", "cfg", "state"):
+            (self.t / d).mkdir()
+        (self.t / "bin" / "herdr").write_text(TIMED_HERDR.format(python=sys.executable))
+        (self.t / "bin" / "herdr").chmod(0o755)
+        self.env = dict(os.environ, PATH="{}:{}".format(self.t / "bin", os.environ["PATH"]),
+                        HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"), HERDR_PLUGIN_STATE_DIR=str(self.t / "state"),
+                        HERDR_PANE_ID="w2:p1")
+
+    def world(self, coordinator="idle", screen="\u276f\xa0"):
+        (self.t / "bin" / "world.json").write_text(json.dumps({
+            "agents": [{"pane_id": "w9:p1", "name": "grooveherdr", "tab_id": "w9:t1", "workspace_id": "w9",
+                        "agent_status": coordinator, "interactive_ready": True},
+                       {"pane_id": "w2:p1", "name": "two", "tab_id": "w2:t1", "workspace_id": "w2",
+                        "agent_status": "working", "interactive_ready": True}],
+            "tabs": [{"tab_id": "w9:t1", "label": "chat", "workspace_id": "w9"},
+                     {"tab_id": "w2:t1", "label": "coordinator", "workspace_id": "w2"}],
+            "workspaces": [{"workspace_id": "w2", "label": "Area two"}, {"workspace_id": "w9", "label": "grooveherdr"}],
+            "screens": {"w9:p1": screen}}))
+
+    def script(self, name, *args):
+        return subprocess.run([sys.executable, str(SCRIPTS / name)] + list(args), capture_output=True, text=True,
+                              env=self.env)
+
+    def prompts(self):
+        log = self.t / "bin" / "calls.log"
+        return [json.loads(l)[2:] for l in log.read_text().splitlines() if json.loads(l)[:2] == ["agent", "prompt"]] \
+            if log.exists() else []
+
+    def test_a_session_answers_the_grooveherdr(self):
+        self.world()
+        r = self.script("relay.py", "reply", "Ready for the upgrade now.\nThe run has finished.")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        (pane, text), = self.prompts()
+        self.assertEqual(pane, "w9:p1")
+        self.assertRegex(text, r"^From the session in coordinator \(Area two\), \d{4}-\d\d-\d\d \d\d:\d\d, not from the user:\n"
+                               r"> Ready for the upgrade now\.\n> The run has finished\.$")
+        self.world(coordinator="blocked")
+        self.assertIn("asking the user something", self.script("relay.py", "reply", "x").stderr)
+        self.world(screen="\u276f\xa0half typed")
+        self.assertIn("typing in the grooveherdr's input", self.script("relay.py", "reply", "x").stderr)
+        self.assertEqual(len(self.prompts()), 1)
+
+    def test_a_relayed_message_says_how_to_answer(self):
+        self.world()
+        (self.t / "cfg" / "run").write_text("#!/bin/sh\n")
+        r = self.script("relay.py", "send", "--to", "Area two/coordinator", "--said", "Stop at ten.", "--record", "none")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = self.prompts()[0][1]
+        self.assertTrue(text.endswith('To answer the grooveherdr, run: "{}" relay.py reply "<your answer>"'.format(
+            self.t / "cfg" / "run")), text)
+
+    def test_a_prompt_for_when_a_session_is_idle(self):
+        import timed
+        entry = {"id": "t1", "at": "22:00", "when": "idle", "to": "coordinator", "said": "Upgrade window: go.",
+                 "said_at": "2026-12-09 18:00", "by": "the user", "record": "none", "adds": "",
+                 "not_before": datetime(2026, 12, 9, 22, 0).timestamp(),
+                 "expires": datetime(2026, 12, 10, 18, 0).timestamp()}
+        idle = {"pane_id": "w2:p1", "agent_status": "idle", "interactive_ready": True}
+        working = dict(idle, agent_status="working")
+        decide = lambda agent, now, st=None, e=None: timed.decide(e or entry, agent, "", st, now)  # noqa: E731
+        self.assertEqual(decide(idle, datetime(2026, 12, 9, 21, 30))[0][0], None, "not before 22:00")
+        self.assertEqual(decide(working, datetime(2026, 12, 9, 22, 30))[0][0], "hold", "waits for it to be idle")
+        (action, text), st = decide(idle, datetime(2026, 12, 10, 0, 40))
+        self.assertEqual(action, "send", "past midnight still counts: it isn't a daily time")
+        self.assertTrue(text.startswith("Sent once coordinator was idle, after 22:00.\nFrom the user, 2026-12-09 18:00:\n"
+                                        "> Upgrade window: go."), text)
+        self.assertEqual(decide(idle, datetime(2026, 12, 10, 1, 0), st)[0][0], None, "once")
+        self.assertEqual(decide(working, datetime(2026, 12, 10, 19, 0))[0][0], "notify", "given up once it expires")
+        anytime = dict(entry, at="", not_before=None)
+        self.assertEqual(decide(idle, datetime(2026, 12, 9, 9, 0), e=anytime)[0][0], "send", "no --at: as soon as idle")
+        r = self.script("timed.py", "add", "--when-idle", "--at", "22:00", "--to", "coordinator", "--said", "Go.",
+                        "--record", "none")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("once, when coordinator is idle, after 22:00", r.stdout)
+        added = json.loads((self.t / "cfg" / "watch.json").read_text())["timed"][0]
+        self.assertEqual((added["when"], added["at"]), ("idle", "22:00"))
+        first = datetime.fromtimestamp(added["not_before"])
+        self.assertEqual((first.hour, first.minute), (22, 0))
+        self.assertTrue(0 < added["not_before"] - time.time() <= 86400, "the next 22:00")
+        self.assertIn("when idle", self.script("timed.py", "list").stdout)
+
+    def test_pending_coordination_survives_and_comes_due_once(self):
+        r = self.script("watch.py", "pending", "add", "upgrade window agreed for after its run", "--with",
+                        "Area two/coordinator", "--until", "+90m")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("p1  upgrade window agreed for after its run · with Area two/coordinator · by ", r.stdout)
+        self.script("watch.py", "pending", "add", "waiting for the export to finish")
+        self.assertEqual(len(json.loads(self.script("watch.py", "pending", "list", "--json").stdout)), 2)
+        import watch
+        saved = os.environ.get("HERDR_PLUGIN_STATE_DIR")
+        os.environ["HERDR_PLUGIN_STATE_DIR"] = str(self.t / "state")
+        try:
+            self.assertEqual(watch.pending_due(time.time()), [], "not yet")
+            later = time.time() + 2 * 3600
+            self.assertEqual(watch.pending_due(later),
+                             ["pending due: p1 upgrade window agreed for after its run (with Area two/coordinator)"])
+            self.assertEqual(watch.pending_due(later + 120), [], "once")
+        finally:
+            os.environ["HERDR_PLUGIN_STATE_DIR"] = saved
+        hook = subprocess.run([sys.executable, str(HERDR / "hooks" / "coordination.py")], capture_output=True,
+                              text=True, env=dict(self.env, CLAUDE_PLUGIN_ROOT=str(HERDR)))
+        context = json.loads(hook.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("- pending p1: upgrade window agreed for after its run (with Area two/coordinator), by ", context)
+        self.assertIn("- pending p2: waiting for the export to finish", context)
+        self.assertIn("done: p1", self.script("watch.py", "pending", "done", "p1", "--note", "upgraded").stdout)
+        self.script("watch.py", "pending", "done", "p2")
+        hook = subprocess.run([sys.executable, str(HERDR / "hooks" / "coordination.py")], capture_output=True,
+                              text=True, env=dict(self.env, CLAUDE_PLUGIN_ROOT=str(HERDR)))
+        self.assertEqual(hook.stdout, "", "nothing in flight: nothing said")
+
+    def test_the_hook_is_registered(self):
+        hooks = json.loads((HERDR / "hooks" / "hooks.json").read_text())["hooks"]["SessionStart"][0]
+        self.assertIn("compact", hooks["matcher"])
+        script = re.search(r"\$\{CLAUDE_PLUGIN_ROOT\}/(hooks/[\w.-]+)", hooks["hooks"][0]["command"]).group(1)
+        self.assertTrue((HERDR / script).is_file())
+
+
 NEW_HERDR = """#!{python}
 # A stand-in for herdr for newspace.py: world.json has panes, workspaces and the new session's screen. Every call is
 # logged to calls.log, one JSON list per line.
