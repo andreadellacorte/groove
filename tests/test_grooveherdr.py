@@ -2223,6 +2223,106 @@ class Targets(unittest.TestCase):
         self.assertEqual(daily.threads(list("abcdefg")), "7 threads, latest: d; e; f; g")
 
 
+class Upgrade(unittest.TestCase):
+    """upgrade.py: the no-migration upgrade in one step, while sessions work; a migration stays with the skill."""
+
+    MIGRATIONS = "| From | To | File | Description |\n|---|---|---|---|\n| 0.1.0 | 1.0.0 | a.md | x |\n{extra}"
+
+    def setUp(self):
+        self.t = Path(tempfile.mkdtemp())
+        self.repo = self.t / "space"
+        make_repo(self.repo, "---\ngroove-version: 2.5.0\nworklog:\n  gate: on\n---\n")
+        plugins = self.t / "claude" / "plugins"
+        self.cache = plugins / "cache" / "groove" / "groove" / "2.6.0"
+        (self.cache / "migrations").mkdir(parents=True)
+        self.migrations("")
+        self.installed = plugins / "installed_plugins.json"
+        self.installed.write_text(json.dumps({"version": 2, "plugins": {"groove@groove": [
+            {"scope": "project", "projectPath": str(self.repo.resolve()), "version": "2.5.0"}]}}))
+        (self.t / "bin").mkdir()
+        claude = self.t / "bin" / "claude"
+        # `claude plugin update` records the new version, as Claude Code does
+        claude.write_text("#!{}\nimport json, sys\np = {!r}\nd = json.load(open(p))\nif sys.argv[1:3] == ['plugin', 'update']:\n"
+                          "    d['plugins']['groove@groove'][0]['version'] = '2.6.0'\n    json.dump(d, open(p, 'w'))\n"
+                          "open({!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n".format(
+                              sys.executable, str(self.installed), str(self.t / "claude.log")))
+        claude.chmod(0o755)
+        self.env = dict(os.environ, PATH="{}:{}".format(self.t / "bin", os.environ["PATH"]),
+                        CLAUDE_CONFIG_DIR=str(self.t / "claude"))
+
+    def migrations(self, extra):
+        (self.cache / "migrations" / "index.md").write_text(self.MIGRATIONS.format(extra=extra))
+
+    def up(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPTS / "upgrade.py")] + list(args) + [str(self.repo)],
+                              capture_output=True, text=True, env=self.env)
+
+    def test_no_migration_upgrades_in_one_step(self):
+        c = json.loads(self.up("check", "--json").stdout)
+        self.assertEqual((c["groove_version"], c["target"], c["migrations"], c["clean"], c["scope"]),
+                         ("2.5.0", "2.6.0", [], True, "project"))
+        r = self.up("apply")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("plugin update groove@groove --scope project", (self.t / "claude.log").read_text())
+        self.assertIn("groove-version: 2.6.0\n", (self.repo / ".groove" / "index.md").read_text())
+        log = subprocess.run(["git", "-C", str(self.repo), "show", "--name-only", "--format=%s", "HEAD"],
+                             capture_output=True, text=True).stdout
+        self.assertEqual(log.split(), ["chore:", "groove", "2.5.0", "→", "2.6.0", "(no", "migration)", ".groove/index.md"])
+        self.assertIn("up to date", self.up("apply").stdout, "a second run has nothing to do")
+
+    def test_a_migration_or_a_dirty_tree_is_refused(self):
+        self.migrations("| 2.5.0 | 2.6.0 | 2.5.0-to-2.6.0.md | y |\n")
+        r = self.up("apply")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("migration pending: 2.6.0 (2.5.0-to-2.6.0.md)", r.stdout)
+        self.migrations("")
+        (self.repo / "notes.md").write_text("someone's work\n")
+        r = self.up("apply")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("tree not clean", r.stdout)
+        self.assertFalse((self.t / "claude.log").exists(), "nothing was updated")
+        self.assertIn("groove-version: 2.5.0", (self.repo / ".groove" / "index.md").read_text())
+
+
+class Snooze(unittest.TestCase):
+    """An upgrade a session agreed a window for: no `upgrade due` every hour meanwhile."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        self.w = watch
+
+    def test_a_snoozed_target_isnt_due(self):
+        report = {"groovespaces": [{"name": "busy", "needs_upgrade": ["x"]}, {"name": "calm", "needs_upgrade": ["x"]}]}
+        cfg, now = {"auto_upgrade": True}, 100000.0
+        self.assertEqual(self.w.upgrades_due(report, cfg, {}, now), ["busy", "calm"])
+        self.assertEqual(self.w.upgrades_due(report, cfg, {}, now, {"busy": {"until": None}}), ["calm"],
+                         "until it's unsnoozed")
+        self.assertEqual(self.w.upgrades_due(report, cfg, {}, now, {"busy": {"until": now + 60}}), ["calm"])
+        self.assertEqual(self.w.upgrades_due(report, cfg, {}, now, {"busy": {"until": now - 60}}), ["busy", "calm"],
+                         "and due again once its time has come")
+
+    def test_when(self):
+        import datetime as dt
+        now = dt.datetime(2026, 12, 9, 21, 0).timestamp()
+        self.assertEqual(self.w.when("+90m", now), now + 5400)
+        self.assertEqual(self.w.when("22:00", now), dt.datetime(2026, 12, 9, 22, 0).timestamp())
+        self.assertEqual(self.w.when("08:00", now), dt.datetime(2026, 12, 10, 8, 0).timestamp(), "the next 08:00")
+        self.assertEqual(self.w.when("2026-12-12 09:30", now), dt.datetime(2026, 12, 12, 9, 30).timestamp())
+        with self.assertRaises(SystemExit):
+            self.w.when("tonight", now)
+
+    def test_snooze_and_unsnooze(self):
+        state = Path(tempfile.mkdtemp())
+        env = dict(os.environ, HERDR_PLUGIN_STATE_DIR=str(state), HERDR_PLUGIN_CONFIG_DIR=str(state))
+        run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "watch.py")] + list(a), capture_output=True,  # noqa: E731
+                                        text=True, env=env).stdout
+        self.assertIn("until it's unsnoozed", run("snooze", "busy", "--note", "after its run"))
+        self.assertEqual(json.loads((state / "watch.json").read_text())["snoozed"]["busy"]["note"], "after its run")
+        self.assertIn("unsnoozed busy", run("unsnooze", "busy"))
+        self.assertEqual(json.loads((state / "watch.json").read_text())["snoozed"], {})
+
+
 NEW_HERDR = """#!{python}
 # A stand-in for herdr for newspace.py: world.json has panes, workspaces and the new session's screen. Every call is
 # logged to calls.log, one JSON list per line.

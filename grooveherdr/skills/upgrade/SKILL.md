@@ -15,16 +15,20 @@ They name the groovespace (its name or path). `verify` (alone or with a name) ch
 
 ## Outcome
 
-The groovespace runs the newest groove installed on this machine: its plugin is updated for that repo, its repo state is migrated by `/groove:admin-update` and committed, and, once the user agrees, herdr has been restarted so its live sessions resume on the new version with groove's new context. Nothing happens to it while one of its agents is working, and nothing changes until the user says yes.
+The groovespace runs the newest groove installed on this machine: its plugin is updated for that repo, its repo state is migrated by `/groove:admin-update` when a migration is due, the change is committed, and, once the user agrees, herdr has been restarted so its live sessions resume on the new version with groove's new context.
+- **No migration due:** only the plugin and the `groove-version:` line change, and running sessions keep their groove until they restart or resume. So it doesn't wait for idle agents. `upgrade.py apply` does it in one step.
+- **A migration due:** it changes repo state, so nothing happens while one of the groovespace's agents is working, and nothing changes until the user says yes.
 
 ## Steps
 
 1. **Find it.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --json` and pick the groovespace by name or path. Note `groove_version`, `plugin_installed`, `plugin_available`, `plugin_available_path`, `task_store`, `agents` and `agents_detail`. If `needs_upgrade` is empty, say it's up to date and stop. Warn if `HERDR_ENV` isn't set: without herdr, this skill can update the repo but can't watch its agents or run step 6 in a pane.
 2. **Preflight.**
-   - `git -C <path> status --porcelain` must be empty. Otherwise list the files and stop: an upgrade lands as one commit on a clean tree.
+   - Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" check <path> --json`: `clean`, `migrations` (the rows `/groove:admin-update` would run) and `target`.
+   - The tree must be clean (`clean`). Otherwise list the files (`dirty`) and stop: an upgrade lands as one commit on a clean tree.
+   - **No migration** (`migrations` is empty): skip the idle gate. Ask as in step 4, then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" apply <path>` in place of steps 5–7. It updates the plugin for the repo, moves `groove-version:` and commits that one file. Then go on to step 8. Its exit codes: 0 done, 1 a step failed (show its line), 2 the tree isn't clean, 3 a migration is due after all (follow the steps below).
    - If `task_store` is `beans`, dry-run the task move with the new version's script: `python3 -I "<plugin_available_path>/migrations/scripts/to-2.0.0.py" --repo <path>`. Keep its `would:` lines for step 4.
    - Check that the new version adds groove's context on resume: `<plugin_available_path>/hooks/hooks.json`'s SessionStart matcher contains `resume`. If it doesn't, sessions resumed by a herdr restart keep the old rules; say so in step 4, and plan `/clear` in those sessions instead of a restart.
-3. **Idle gate.** Every agent in `agents_detail` must be `idle` or `done`. For any that is `working`, `blocked` or `unknown`, list it (space, title) and wait for it with `herdr agent wait <pane> --until idle --until done --timeout 600000`. A `blocked` agent needs the user: show where it is and stop. Never interrupt or answer an agent.
+3. **Idle gate** (only when a migration is due). Every agent in `agents_detail` must be `idle` or `done`. For any that is `working`, `blocked` or `unknown`, list it (space, title) and wait for it with `herdr agent wait <pane> --until idle --until done --timeout 600000`. A `blocked` agent needs the user: show where it is and stop. Never interrupt or answer an agent.
 4. **Ask the user** with AskUserQuestion, so a lead running in herdr shows as blocked until they decide. Show:
    - the groovespace, the version change (repo state and plugin), the preflight `would:` lines;
    - how many sessions run there: they keep the old groove until they restart or resume.
@@ -58,12 +62,11 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
 
 The watch's `upgrade due` lines ask for this, with auto-upgrade on: the default, unless the user turned it off (`watch.py config --auto-upgrade off`, or "stop upgrading on your own"). It's the same steps with no questions, and stricter about when to stop:
 
+- **No migration due, a clean tree:** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" apply <groovespace>` straight away, even while its agents work: a session that runs all the time would otherwise never pass. Log it in today's daily log, and notify once that it's done and the sessions there move to it at their next restart or resume.
 - **Stop and notify instead of upgrading a groovespace** (`herdr notification show "grooveherdr" --body "<what needs deciding> · <groovespace>" --sound request`):
   - when its tree isn't clean;
-  - when its agents aren't all idle after the idle gate. A busy groovespace is tried again an hour later, so don't wait long;
-  - when `/groove:admin-update` would run a migration between the two versions (rows in `<plugin_available_path>/migrations/index.md` whose `To` is above the repo's `groove-version`). A migration changes repo state, which the user decides.
-
-  An upgrade that only moves the plugin and `groove-version` goes ahead: steps 1–3 and 5–7 run without step 4's question.
+  - when `upgrade.py check` lists a migration. A migration changes repo state, which the user decides, so it waits for them and for idle agents.
+- **A window agreed with a session** (a groovespace whose session works all the time, and says it can stop at, say, 22:00): snooze the target so the watch stops asking every hour: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" snooze <groovespace> --until 22:00 --note "<what was agreed>"`. Without `--until`, it stays snoozed until that session says it's ready; then run `watch.py unsnooze <groovespace>` and upgrade. `watch.py status` lists what's snoozed.
 - **Never restart herdr** (step 8). Instead:
   - log the upgrade in today's daily log as step 8 says, with the open item "loaded at the next herdr restart (or /clear in each session)";
   - notify the user once, with what was upgraded, so they can restart herdr when it suits them.

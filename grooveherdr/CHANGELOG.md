@@ -4,6 +4,18 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-09
+
+### ✨ New
+
+- **An upgrade with no migration no longer waits for idle sessions.** A groovespace with a session that works all the time was "working" at nearly every hourly check, so `/grooveherdr:upgrade --auto` never passed.
+  - Such an upgrade only changes the plugin and the `groove-version:` line, and running sessions keep their groove until they restart or resume. So it now goes ahead while agents work, as long as the tree is clean.
+  - The idle gate stays for migrations, which change repo state.
+- **`upgrade.py check | apply <groovespace>`:** the no-migration upgrade as one script. It updates the plugin for the repo, moves `groove-version:` and commits that one file, which used to be done by hand. It refuses a pending migration (exit 3) and a tree that isn't clean (exit 2).
+- **Snoozing an upgrade:** `watch.py snooze <groovespace> [--until 22:00 | +2h | "YYYY-MM-DD HH:MM"] [--note …]` and `unsnooze`. No `upgrade due` until then, or until unsnoozed, so a window agreed with a session no longer wakes the grooveherdr every hour meanwhile. `watch.py status` lists what's snoozed.
+
+Nothing to migrate.
+
 ## [0.12.3] - 2026-12-09
 
 ### 🐞 Fixes

@@ -58,7 +58,7 @@ When the user wants something sent to a session at a time ("at 9:43 tomorrow tel
 
 ## Constraints
 
-- What you may do on your own: notifications, `space.py board`, one follow-up to a task's own worker, `/grooveherdr:upgrade --auto`, and setting up, listing or removing timed prompts the user asked for (the board sends them, not you). Never answer a question for the user, mark a task Done, merge, restart herdr, or close anything.
+- What you may do on your own: notifications, `space.py board`, one follow-up to a task's own worker, `/grooveherdr:upgrade --auto`, snoozing or unsnoozing an upgrade for a window a session agreed (`watch.py snooze` / `unsnooze`), and setting up, listing or removing timed prompts the user asked for (the board sends them, not you). Never answer a question for the user, mark a task Done, merge, restart herdr, or close anything.
 - Notify only on what the script reports as new, so a lasting state notifies once.
 - Keep quiet checks quiet: one line, no extra commands.
 - Don't run bare `herdr`: it opens the TUI.
