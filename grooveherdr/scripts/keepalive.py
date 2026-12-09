@@ -56,15 +56,21 @@ def heartbeat_age(path, now):
         return None
 
 
-def find(target, agents, tabs):
-    """The herdr agent a keep-alive target names: by tab label, agent name, Claude session id or pane id."""
-    t = (target or "").strip().lower()
-    tab_ids = {x.get("tab_id") for x in tabs if (x.get("label") or "").strip().lower() == t}
-    for a in agents:
-        session = ((a.get("agent_session") or {}).get("value") or "").lower()
-        if a.get("tab_id") in tab_ids or (a.get("name") or "").lower() == t or session == t or a.get("pane_id") == target:
-            return a
-    return None
+def find(target, agents, tabs, spaces=None):
+    """The herdr agent a target names: a tab label, `<space>/<tab label>`, an agent name, a Claude session id or a
+    pane id (relay.py's rule). None when nothing matches; relay.Ambiguous when it names several sessions."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import relay
+    return relay.lookup(target, agents, tabs, spaces)
+
+
+def ambiguous_once(name, why, st):
+    """Tell the user once that a target now names several sessions, and send nothing until it names one."""
+    st = dict(st or {})
+    if st.get("ambiguous") == why:
+        return [], st
+    st["ambiguous"] = why
+    return [("notify", "{}: not sent: {}".format(name, why))], st
 
 
 def decide(entry, agent, age, output, st, now, typed=""):
@@ -138,9 +144,19 @@ def run(entries, state, now=None, dry_run=False):
         return [], {}
     agents = herdr_json("agent", "list").get("agents", [])
     tabs = herdr_json("tab", "list").get("tabs", [])
+    spaces = {w.get("workspace_id"): w.get("label") or "" for w in herdr_json("workspace", "list").get("workspaces", [])}
     out, new_state = [], {}
     for entry in entries:
-        agent = find(entry["target"], agents, tabs)
+        try:
+            agent = find(entry["target"], agents, tabs, spaces)
+        except Exception as e:  # relay.Ambiguous: never resume the wrong one
+            actions, new_state[entry["target"]] = ambiguous_once(entry["target"], str(e),
+                                                                 (state or {}).get(entry["target"]))
+            for _, text in actions:
+                if not dry_run:
+                    herdr_json("notification", "show", "grooveherdr", "--body", text, "--sound", "request")
+                out.append("keep-alive {}: notified {}".format(entry["target"], text[:100]))
+            continue
         age = heartbeat_age(entry.get("heartbeat", ""), now)
         output = read_output(agent["pane_id"]) if agent else ""
         typed = unsent(agent["pane_id"]) if agent else ""

@@ -2,7 +2,7 @@
 # development `herdr plugin link /path/to/groove/grooveherdr`. Commands are argv arrays run from this directory.
 id = "grooveherdr"
 name = "grooveherdr"
-version = "0.12.2"
+version = "0.12.3"
 # The oldest herdr app grooveherdr runs on, not grooveherdr's own version: herdr refuses to install or update the
 # plugin below it. 0.9.4 added `herdr plugin update`, which /grooveherdr:upgrade uses. Raise it only when grooveherdr
 # starts using a newer herdr command, never along with `version`.

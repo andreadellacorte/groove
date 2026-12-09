@@ -9,7 +9,9 @@ metadata:
 
 # daily
 
-Use $ARGUMENTS: `start` or `end` (empty: `start` before noon, `end` after).
+Arguments given: $ARGUMENTS
+
+They're `start` or `end` (none: `start` before noon, `end` after).
 
 ## Outcome
 

@@ -149,6 +149,15 @@ def work_log(root, day):
     return [l[4:].strip() for l in (m.group(1) if m else "").splitlines() if l.startswith("### ")]
 
 
+def threads(titles, keep=4):
+    """A day's Work log threads in one short line: all of them when there are a few, else how many and the latest."""
+    if not titles:
+        return "no Work log entries"
+    if len(titles) <= keep:
+        return "; ".join(titles)
+    return "{} threads, latest: {}".format(len(titles), "; ".join(titles[-keep:]))
+
+
 def last_logged(root, before):
     days = sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(root, ".groove", "memory", "daily", "*.md"))
                   if re.match(r"\d{4}-\d{2}-\d{2}\.md$", os.path.basename(p)) and os.path.basename(p)[:-3] < before)
@@ -212,7 +221,7 @@ def text(report):
                                            " · groove " + g["groove"] if g.get("groove") else ""))
         if report["kind"] == "start":
             if g["last_day"]:
-                lines.append("last logged {}: {}".format(g["last_day"], "; ".join(g["last_day_log"]) or "no Work log entries"))
+                lines.append("last logged {}: {}".format(g["last_day"], threads(g["last_day_log"])))
             for label, items in (("in progress", g["in_progress"]), ("ready next", g["ready"]), ("blocked", g["blocked"])):
                 if items:
                     lines.append("{}: {}".format(label, "; ".join(items)))

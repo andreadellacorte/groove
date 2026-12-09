@@ -9,7 +9,9 @@ metadata:
 
 # status
 
-Use $ARGUMENTS: empty for the status, `tell <agent> <message>` to route a message, `forget <groovespace>` / `unforget <groovespace>` to drop one from the list or bring it back.
+Arguments given: $ARGUMENTS
+
+What they can be: none, for the status; `tell <agent> <message>` to route a message, `forget <groovespace>` / `unforget <groovespace>` to drop one from the list or bring it back.
 
 ## Outcome
 

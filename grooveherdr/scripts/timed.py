@@ -112,10 +112,20 @@ def run(entries, state, now=None, dry_run=False):
         return [], {}, []
     agents = herdr_call("agent", "list")[1].get("agents", [])
     tabs = herdr_call("tab", "list")[1].get("tabs", [])
+    spaces = {w.get("workspace_id"): w.get("label") or ""
+              for w in herdr_call("workspace", "list")[1].get("workspaces", [])}
     lines, new_state, gone = [], {}, []
     for entry in entries:
         eid = entry["id"]
-        agent = keepalive.find(entry["to"], agents, tabs)
+        try:
+            agent = keepalive.find(entry["to"], agents, tabs, spaces)
+        except relay.Ambiguous as e:  # never send it to the wrong one: say so once, and keep it
+            actions, new_state[eid] = keepalive.ambiguous_once("timed " + eid, str(e), (state or {}).get(eid))
+            for _, text in actions:
+                if not dry_run:
+                    herdr_call("notification", "show", "grooveherdr", "--body", text, "--sound", "request")
+                lines.append("timed {}: told the user: {}".format(eid, text[:120]))
+            continue
         typed = relay.unsent(relay.screen_of(agent["pane_id"])) if agent else ""
         (action, detail), new_state[eid] = decide(entry, agent, typed, (state or {}).get(eid), now)
         if action == "send":

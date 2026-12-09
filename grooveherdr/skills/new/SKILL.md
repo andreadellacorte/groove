@@ -9,7 +9,9 @@ metadata:
 
 # new
 
-Use $ARGUMENTS: the folder for the new groovespace, and optionally a label for its herdr space.
+Arguments given: $ARGUMENTS
+
+They're the folder for the new groovespace, and optionally a label for its herdr space.
 
 ## Outcome
 
@@ -23,7 +25,7 @@ Anything the user has to answer themselves, such as Claude's question whether to
 
 ## Steps
 
-1. **The folder.** Take it from $ARGUMENTS. If it's only a name, put it next to the grooveherdr's home (`<parent of the home>/<name>`) and say where. If nothing is given, ask.
+1. **The folder.** Take it from the arguments. If it's only a name, put it next to the grooveherdr's home (`<parent of the home>/<name>`) and say where. If nothing is given, ask.
 2. **Run** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/newspace.py" <folder>` (add `--label <name>` when the user gave one). Every step checks before it acts, so running it again finishes what an earlier run couldn't.
    - Exit 2: it refused, for example the home folder, the grooveherdr's home, a folder inside another groovespace, or a temp folder. Say why, in its words, and ask for another folder.
    - Exit 3: the folder has no git identity. Go to step 3.
