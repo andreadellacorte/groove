@@ -10,9 +10,13 @@ Every prompt goes out in the relay format (relay.py): the user's words, verbatim
 grooveherdr adds, then where it's recorded, under a "Scheduled for 09:43" line. A recorded decision can be the
 words (--decision D-x).
 
-  add --at HH:MM [--daily | --weekdays | --on YYYY-MM-DD] --to <tab label | agent name | pane | session id>
+  add --at HH:MM [--daily | --weekdays | --on YYYY-MM-DD] --to <tab label | space/tab label | agent name | pane | session id>
       (--said "<the user's words>" --record <link | none> | --decision D-x [--in <groovespace>]) [--adds TEXT]
       [--from WHO]                              without --daily/--weekdays/--on: once, at the next HH:MM
+  add --when-idle [--at HH:MM] [--expires HOURS] --to <target> (...the same words and record...)
+                                                once, as soon as the target is idle (and not before --at, when
+                                                given): "when it has finished its run, after 22:00, send it this".
+                                                Given up, and the user told, after --expires hours (default 24)
   list [--json]
   remove ID
   off | on                                      pause or resume every timed prompt
@@ -48,7 +52,7 @@ def hhmm(value):
 def matches(entry, day):
     """Whether an entry is meant for a day (a date)."""
     when = entry.get("when", "daily")
-    if when == "daily":
+    if when in ("daily", "idle"):
         return True
     if when == "weekdays":
         return day.weekday() < 5
@@ -59,13 +63,17 @@ def scheduled(entry, now):
     """Today's scheduled datetime for an entry, or None when it isn't meant for today."""
     if not matches(entry, now.date()):
         return None
+    if not entry.get("at"):
+        return now.replace(hour=0, minute=0, second=0, microsecond=0)
     h, m = map(int, entry["at"].split(":"))
     return now.replace(hour=h, minute=m, second=0, microsecond=0)
 
 
 def text_of(entry):
     import relay
-    return "Scheduled for {}.\n".format(entry["at"]) + relay.compose(
+    head = ("Sent once {} was idle{}.\n".format(entry["to"], ", after " + entry["at"] if entry.get("at") else "")
+            if entry.get("when") == "idle" else "Scheduled for {}.\n".format(entry["at"]))
+    return head + relay.compose(
         entry.get("said", ""), entry.get("said_at"), entry.get("by") or "the user", entry.get("adds", ""),
         entry.get("record", ""))
 
@@ -76,6 +84,8 @@ def decide(entry, agent, typed, st, now):
     st = dict(st or {})
     at = scheduled(entry, now)
     today = now.date().isoformat()
+    if entry.get("when") == "idle":
+        return decide_idle(entry, agent, typed, st, now, at)
     if at is None or now < at or st.get("done") == today:
         return (None, ""), st
     name = entry["to"]
@@ -172,11 +182,44 @@ def next_once(at, now):
     return day.isoformat()
 
 
+def decide_idle(entry, agent, typed, st, now, at):
+    """A prompt for when its target is idle: once, as soon as it is (not before `not_before`: the first --at after it
+    was set up), until it expires."""
+    today, name = now.date().isoformat(), entry["to"]
+    if st.get("done") or (entry.get("not_before") and now.timestamp() < float(entry["not_before"])):
+        return (None, ""), st
+    if entry.get("expires") and now.timestamp() > float(entry["expires"]):
+        st["done"] = today
+        return ("notify", "The prompt for when {} is idle didn't find it idle before it expired; it's dropped.".format(
+            name)), st
+    if agent is None:
+        if st.get("missing") != today:
+            st["missing"] = today
+            return ("notify", "The prompt for when {} is idle has no session called {} to go to; it keeps "
+                              "waiting.".format(name, name)), st
+        return ("hold", "no session called " + name), st
+    if not agent.get("interactive_ready") or agent.get("agent_status") not in ("idle", "done"):
+        return ("hold", "waiting for {} to be idle ({})".format(name, agent.get("agent_status") or "not ready")), st
+    if typed:
+        return ("hold", "{} has unsent text in its input".format(name)), st
+    st["done"] = today
+    return ("send", text_of(entry)), st
+
+
 def cmd_add(a):
     import watch
-    at = hhmm(a.at)
+    if not a.at and not a.when_idle:
+        sys.exit("timed: say when: --at HH:MM, or --when-idle")
+    at = hhmm(a.at) if a.at else ""
     entry = {"at": at, "to": a.to, "adds": a.adds or ""}
-    if a.daily:
+    if a.when_idle:
+        entry["when"] = "idle"
+        now = datetime.datetime.now()
+        if at:  # the next HH:MM: "after 22:00" set up at 23:00 means tomorrow's
+            first = now.replace(hour=int(at[:2]), minute=int(at[3:]), second=0, microsecond=0)
+            entry["not_before"] = (first if first > now else first + datetime.timedelta(days=1)).timestamp()
+        entry["expires"] = max(now.timestamp(), entry.get("not_before", 0)) + float(a.expires) * 3600
+    elif a.daily:
         entry["when"] = "daily"
     elif a.weekdays:
         entry["when"] = "weekdays"
@@ -214,8 +257,11 @@ def cmd_add(a):
                                    default=0) + 1)
     cfg["timed"] = entries + [entry]
     watch.save(watch.settings_path(), cfg)
-    print("{}: {} at {}, to {}".format(entry["id"], {"daily": "every day", "weekdays": "on weekdays"}.get(
-        entry["when"], "once on " + entry["when"]), at, a.to))
+    if entry["when"] == "idle":
+        print("{}: once, when {} is idle{}".format(entry["id"], a.to, ", after " + at if at else ""))
+    else:
+        print("{}: {} at {}, to {}".format(entry["id"], {"daily": "every day", "weekdays": "on weekdays"}.get(
+            entry["when"], "once on " + entry["when"]), at, a.to))
 
 
 def cmd_list(a):
@@ -228,7 +274,8 @@ def cmd_list(a):
     if cfg.get("timed_off"):
         print("(paused: timed.py on resumes them)")
     for e in entries:
-        print("{}  {}  {:<10}  to {}  — {}".format(e["id"], e["at"], e["when"], e["to"], e["said"].splitlines()[0][:60]))
+        print("{}  {:<5}  {:<10}  to {}  — {}".format(e["id"], e.get("at") or "-", "when idle" if e["when"] == "idle"
+                                                       else e["when"], e["to"], e["said"].splitlines()[0][:60]))
     if not entries:
         print("no timed prompts")
 
@@ -256,8 +303,9 @@ def main():
     ap = argparse.ArgumentParser(description="Timed prompts, kept by the board.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("add")
-    p.add_argument("--at", required=True)
+    p.add_argument("--at")
     g = p.add_mutually_exclusive_group()
+    g.add_argument("--when-idle", action="store_true", help="once, as soon as the target is idle (after --at)")
     g.add_argument("--daily", action="store_true")
     g.add_argument("--weekdays", action="store_true")
     g.add_argument("--on")
@@ -268,6 +316,7 @@ def main():
     p.add_argument("--adds", default="")
     p.add_argument("--decision")
     p.add_argument("--in", dest="where", default=".")
+    p.add_argument("--expires", type=float, default=24.0, help="with --when-idle: give up after this many hours")
     p = sub.add_parser("list")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("remove")

@@ -4,6 +4,17 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-09
+
+### ✨ New
+
+- **Sessions can answer the grooveherdr.** `relay.py reply "<answer>"` sends a session's answer to the grooveherdr's chat, marked "From the session in <tab> (<space>), not from the user", so it's never taken for your words. Every message `relay.py send` delivers ends with the exact command, through grooveherdr's runner, so it works from any groovespace. It refuses while the grooveherdr is asking you something, or while someone is typing in its input.
+- **Prompts for when a session is idle.** `timed.py add --when-idle [--at 22:00] --to <target> …` goes out once, as soon as the target is idle, and not before the next `--at` when given. It's dropped, with a notification, after `--expires` hours (24). A window agreed "for after 22:00" no longer needs a reminder.
+- **Coordination in flight survives compaction and restarts.** `watch.py pending add "<what>" [--with <target>] [--until <when>] | list | done <id>` keeps windows agreed with sessions and signals being waited for where the watch can see them. When an item comes due, the tick wakes the grooveherdr once with `pending due`.
+- **A SessionStart hook for the grooveherdr.** After a compaction, a resume, a `/clear` or a restart, it shows the open pending items, snoozed upgrades and prompts waiting for a session to be idle. It prints nothing when there are none.
+
+Nothing to migrate. The hook and the skill text load at the grooveherdr's next session start.
+
 ## [0.14.0] - 2026-12-09
 
 ### 🔧 Changes
