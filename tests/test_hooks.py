@@ -119,7 +119,7 @@ class Launcher(unittest.TestCase):
 
     def shims(self, **scripts):
         """A folder of executable sh scripts named after the keys, for PATH."""
-        d = Path(tempfile.mkdtemp(prefix="groove-shims-"))
+        d = Path(tempfile.mkdtemp(prefix="groove-shims-"))  # Git Bash runs them on Windows too
         for name, body in scripts.items():
             (d / name).write_text("#!/bin/sh\n" + body + "\n")
             (d / name).chmod(0o755)
@@ -144,9 +144,8 @@ class Launcher(unittest.TestCase):
         r = self.launch("-c", "import sys; print(sys.flags.utf8_mode)", env={"PYTHONUTF8": "0"})
         self.assertEqual(r.stdout.strip(), "0")
 
-    @unittest.skipIf(WINDOWS, "sh shims stand in for the Windows commands")
     def test_skips_the_store_placeholder_and_falls_back(self):
-        real = sys.executable
+        real = sys.executable.replace("\\", "/")
         placeholder = 'echo "Python was not found; run without arguments to install from the Microsoft Store" >&2; exit 9009'
         d = self.shims(python3=placeholder, python='exec "{}" "$@"'.format(real))
         r = self.launch("-c", "print('real')", path=d)
@@ -156,16 +155,14 @@ class Launcher(unittest.TestCase):
         r = self.launch("-c", "print('py -3')", path=d)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "py -3"), r.stderr)
 
-    @unittest.skipIf(WINDOWS, "sh shims stand in for the Windows commands")
     def test_skips_a_python_older_than_3_9(self):
         old = 'case "$*" in *version_info*) exit 1;; esac; echo old'
-        d = self.shims(python3=old, python='exec "{}" "$@"'.format(sys.executable))
+        d = self.shims(python3=old, python='exec "{}" "$@"'.format(sys.executable.replace("\\", "/")))
         self.assertEqual(self.launch("-c", "print('new')", path=d).stdout.strip(), "new")
 
-    @unittest.skipIf(WINDOWS, "sh shims stand in for the Windows commands")
     def test_groove_python_comes_first(self):
-        d = self.shims(python3='exec "{}" "$@"'.format(sys.executable),
-                       mypy='[ "$1" = --flag ] || exit 2; shift; exec "{}" "$@"'.format(sys.executable))
+        d = self.shims(python3='exec "{}" "$@"'.format(sys.executable.replace("\\", "/")),
+                       mypy='[ "$1" = --flag ] || exit 2; shift; exec "{}" "$@"'.format(sys.executable.replace("\\", "/")))
         r = self.launch("-c", "print('chosen')", path=d, env={"GROOVE_PYTHON": "mypy --flag"})
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "chosen"), r.stderr)
 
