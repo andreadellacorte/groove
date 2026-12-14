@@ -2,8 +2,10 @@
 import json
 import os
 import py_compile
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -12,7 +14,22 @@ from pathlib import Path
 
 from helpers import GIT_ENV, HOOKS, INDEX, NO_IDENTITY, ROOT, SESSION_START, git, make_repo, run_hook, with_section
 
-HOOK_FILES = sorted(p for p in HOOKS.iterdir() if p.suffix in {".sh", ".py"})
+HOOK_FILES = sorted(p for p in HOOKS.iterdir() if p.suffix == ".py")
+LAUNCHER = HOOKS / "py"
+HOOKS_JSON = [HOOKS / "hooks.json", ROOT / "grooveherdr" / "hooks" / "hooks.json"]
+WINDOWS = os.name == "nt"
+# Python code with no quotes in it: Git Bash's sh, started from Windows, re-parses its command line and drops them.
+ECHO = "import sys; print(sys.argv[1])"
+
+
+def hook_commands():
+    """(plugin root, command) for every hook command in groove's and grooveherdr's hooks.json."""
+    for path in HOOKS_JSON:
+        for entries in json.loads(path.read_text())["hooks"].values():
+            for e in entries:
+                for h in e["hooks"]:
+                    yield path.parent.parent, h["command"]
+
 
 
 class HooksJson(unittest.TestCase):
@@ -24,8 +41,8 @@ class HooksJson(unittest.TestCase):
             for e in entries:
                 for h in e["hooks"]:
                     with self.subTest(event=event, command=h["command"]):
-                        rel = h["command"].split("${CLAUDE_PLUGIN_ROOT}/", 1)[1].split('"', 1)[0]
-                        self.assertTrue((ROOT / rel).is_file(), rel)
+                        for rel in re.findall(r'\$\{CLAUDE_PLUGIN_ROOT\}/([^"]+)"', h["command"]):
+                            self.assertTrue((ROOT / rel).is_file(), rel)
 
     def test_session_start_runs_on_start_resume_clear_compact_and_fork(self):
         # resume and fork matter: a resumed session (herdr restores panes with claude --resume) would
@@ -54,8 +71,141 @@ class SessionCapture(unittest.TestCase):
     def test_drafts_when_there_is_activity(self):
         repo = make_repo()
         (repo / "new.md").write_text("x")
-        run_hook(HOOKS / "session-capture.sh", {}, repo)
-        self.assertIn("new.md", (repo / ".groove" / ".cache" / "pending-capture.md").read_text())
+        run_hook(HOOKS / "session-capture.py", {}, repo)
+        text = (repo / ".groove" / ".cache" / "pending-capture.md").read_text(encoding="utf-8")
+        self.assertRegex(text, r"^# Pending capture — \d{4}-\d\d-\d\d \d\d:\d\d\n\n## Commits since midnight\n")
+        self.assertIn("## Working changes\n?? new.md\n", text, "status --short, so new files show")
+        self.assertIn(" init", text, "the fixture's commit is today's")
+
+    def test_no_activity_clears_a_stale_draft(self):
+        repo = make_repo(commit=False)
+        (repo / ".groove" / ".gitignore").write_text(".cache/\n")  # as admin-install writes it
+        git(repo, "add", "-A")
+        env = dict(GIT_ENV, GIT_AUTHOR_DATE="2001-01-01T10:00:00", GIT_COMMITTER_DATE="2001-01-01T10:00:00")
+        subprocess.run(["git", "-C", str(repo), "commit", "-qm", "old"], check=True, env=dict(os.environ, **env))
+        (repo / ".groove" / ".cache").mkdir()
+        (repo / ".groove" / ".cache" / "pending-capture.md").write_text("stale")
+        r = run_hook(HOOKS / "session-capture.py", {}, repo)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertFalse((repo / ".groove" / ".cache" / "pending-capture.md").exists())
+
+    def test_outside_git_does_nothing(self):
+        d = Path(tempfile.mkdtemp())
+        (d / ".groove").mkdir()
+        (d / ".groove" / "index.md").write_text(INDEX)
+        (d / "x.md").write_text("x")
+        self.assertEqual(run_hook(HOOKS / "session-capture.py", {}, d, extra_env={"GIT_CEILING_DIRECTORIES": str(d.parent)}).returncode, 0)
+        self.assertFalse((d / ".groove" / ".cache").exists())
+
+
+class DailyEndReminder(unittest.TestCase):
+    def test_reminds_only_in_work_hours(self):
+        repo = make_repo()
+        out = run_hook(HOOKS / "daily-end-reminder.py", {}, repo).stdout
+        expected = "groove: end of work hours — consider running /groove:daily-end\n" \
+            if 16 <= datetime.now().hour <= 21 else ""
+        self.assertEqual(out, expected)
+
+
+class Launcher(unittest.TestCase):
+    """hooks/py, which every hook command goes through: it finds a real Python 3.9 or later (#66)."""
+
+    def launch(self, *args, path=None, env=None):
+        e = dict(os.environ, **(env or {}))
+        if path is not None:
+            e["PATH"] = path
+        if "GROOVE_PYTHON" not in (env or {}):
+            e.pop("GROOVE_PYTHON", None)
+        return subprocess.run([shutil.which("sh") or "sh", str(LAUNCHER), *args], capture_output=True, text=True,
+                              env=e)
+
+    def shims(self, **scripts):
+        """A folder of executable sh scripts named after the keys, for PATH."""
+        d = Path(tempfile.mkdtemp(prefix="groove-shims-"))  # Git Bash runs them on Windows too
+        for name, body in scripts.items():
+            (d / name).write_text("#!/bin/sh\n" + body + "\n")
+            (d / name).chmod(0o755)
+        return str(d)
+
+    def test_grooveherdr_ships_the_same_launcher(self):
+        self.assertEqual((ROOT / "grooveherdr" / "hooks" / "py").read_bytes(), LAUNCHER.read_bytes())
+
+    def test_every_hook_command_goes_through_it(self):
+        for root, command in hook_commands():
+            with self.subTest(command=command):
+                self.assertRegex(command, r'^sh "\$\{CLAUDE_PLUGIN_ROOT\}/hooks/py" "\$\{CLAUDE_PLUGIN_ROOT\}/hooks/[\w-]+\.py"$')
+                self.assertTrue((root / "hooks" / "py").is_file())
+
+    def test_runs_a_script_with_its_arguments_in_utf8_mode(self):
+        r = self.launch("-c", "import sys; print(sys.argv[1:], sys.flags.utf8_mode)", "a b", "c",
+                        env={"PYTHONUTF8": ""})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "['a b', 'c'] 1")
+
+    def test_keeps_a_pythonutf8_already_set(self):
+        r = self.launch("-c", "import sys; print(sys.flags.utf8_mode)", env={"PYTHONUTF8": "0"})
+        self.assertEqual(r.stdout.strip(), "0")
+
+    def test_skips_the_store_placeholder_and_falls_back(self):
+        real = sys.executable.replace("\\", "/")
+        placeholder = 'echo "Python was not found; run without arguments to install from the Microsoft Store" >&2; exit 9009'
+        d = self.shims(python3=placeholder, python='exec "{}" "$@"'.format(real))
+        r = self.launch("-c", ECHO, "real", path=d)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "real"), r.stderr)
+        d = self.shims(python3=placeholder, python=placeholder,
+                       py='[ "$1" = -3 ] || exit 2; shift; exec "{}" "$@"'.format(real))
+        r = self.launch("-c", ECHO, "py -3", path=d)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "py -3"), r.stderr)
+
+    def test_skips_a_python_older_than_3_9(self):
+        old = 'case "$*" in *version_info*) exit 1;; esac; echo old'
+        d = self.shims(python3=old, python='exec "{}" "$@"'.format(sys.executable.replace("\\", "/")))
+        self.assertEqual(self.launch("-c", ECHO, "new", path=d).stdout.strip(), "new")
+
+    def test_groove_python_comes_first(self):
+        d = self.shims(python3='exec "{}" "$@"'.format(sys.executable.replace("\\", "/")),
+                       mypy='[ "$1" = --flag ] || exit 2; shift; exec "{}" "$@"'.format(sys.executable.replace("\\", "/")))
+        r = self.launch("-c", ECHO, "chosen", path=d, env={"GROOVE_PYTHON": "mypy --flag"})
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "chosen"), r.stderr)
+
+    def test_no_python_says_so_and_exits_1(self):
+        r = self.launch("-c", "print(1)", path=self.shims())
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no Python 3.9 or later found", r.stderr)
+
+
+class HookCommands(unittest.TestCase):
+    """Each command in hooks.json, run the way Claude Code runs it: through `sh -c` on Linux and macOS and Git Bash on
+    Windows, with ${CLAUDE_PLUGIN_ROOT} replaced by the plugin's path (forward slashes on Windows)."""
+
+    def run_command(self, root, command, repo, payload):
+        plugin = str(root).replace("\\", "/")
+        shell = [shutil.which("bash") or "bash", "-c"] if WINDOWS else ["sh", "-c"]
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(repo), CLAUDE_PLUGIN_ROOT=plugin)
+        return subprocess.run(shell + [command.replace("${CLAUDE_PLUGIN_ROOT}", plugin)], input=json.dumps(payload),
+                              capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(repo), timeout=60)
+
+    def test_silent_outside_groove_repos(self):
+        repo = make_repo(index_md=None)
+        for root, command in hook_commands():
+            with self.subTest(command=command):
+                r = self.run_command(root, command, repo, {"transcript_path": transcript()})
+                self.assertEqual((r.returncode, r.stdout.strip(), r.stderr.strip()), (0, "", ""))
+
+    def test_run_in_a_groove_repo(self):
+        repo = make_repo()
+        (repo / "new.md").write_text("x")
+        (repo / ".groove" / "IDENTITY.md").write_text("Café ✓ — ok\n", encoding="utf-8")
+        for root, command in hook_commands():
+            with self.subTest(command=command):
+                r = self.run_command(root, command, repo, {"transcript_path": transcript(tool_calls=1)})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+                if command.endswith('session-start.py"'):
+                    text = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+                    self.assertIn("/groove:daily-start", text)
+                    self.assertIn("Café ✓ — ok", text, "UTF-8 survives the console")
+        self.assertTrue((repo / ".groove" / ".cache" / "pending-capture.md").exists(), "session-capture ran")
 
 
 def transcript(started_ago_s=3600, tool_calls=6, writes=(), commands=(), reads=()):
@@ -250,13 +400,19 @@ class Syntax(unittest.TestCase):
     def test_hook_files_parse(self):
         for f in HOOK_FILES + sorted((ROOT / "migrations" / "scripts").glob("*.py")):
             with self.subTest(file=f.name):
-                if f.suffix == ".py":
-                    py_compile.compile(str(f), cfile=os.path.join(tempfile.mkdtemp(), "x.pyc"), doraise=True)
-                else:
-                    self.assertEqual(subprocess.run(["bash", "-n", str(f)]).returncode, 0)
-                    if shutil.which("shellcheck"):
-                        r = subprocess.run(["shellcheck", "-S", "error", str(f)], capture_output=True, text=True)
-                        self.assertEqual(r.returncode, 0, r.stdout)
+                py_compile.compile(str(f), cfile=os.path.join(tempfile.mkdtemp(), "x.pyc"), doraise=True)
+
+    def test_launcher_is_posix_sh(self):
+        self.assertEqual(subprocess.run(["sh", "-n", str(LAUNCHER)]).returncode, 0)
+        if shutil.which("shellcheck"):
+            r = subprocess.run(["shellcheck", "-s", "sh", "-S", "warning", str(LAUNCHER)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout)
+        if shutil.which("dash") and not WINDOWS:  # MSYS dash re-parses a Windows command line's quotes
+            r = subprocess.run(["dash", str(LAUNCHER), "-c", "print('dash')"], capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), "dash", r.stderr)
+
+    def test_no_bash_hooks(self):
+        self.assertEqual(sorted(p.name for p in HOOKS.iterdir() if p.suffix == ".sh"), [], "hooks need Python only")
 
 
 
@@ -282,9 +438,9 @@ class WorkerWorktree(unittest.TestCase):
 
     def test_no_gate_and_no_capture_in_the_worker(self):
         self.assertEqual(run_hook(HOOKS / "worklog-gate.py", {"transcript_path": self.tx}, self.wt).stdout.strip(), "")
-        run_hook(HOOKS / "session-capture.sh", {}, self.wt)
+        run_hook(HOOKS / "session-capture.py", {}, self.wt)
         (self.wt / "x.txt").write_text("x")
-        run_hook(HOOKS / "session-capture.sh", {}, self.wt)
+        run_hook(HOOKS / "session-capture.py", {}, self.wt)
         self.assertFalse((self.wt / ".groove" / ".cache" / "pending-capture.md").exists())
 
     def test_the_hub_and_other_worktrees_keep_groove(self):

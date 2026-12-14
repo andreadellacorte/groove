@@ -16,6 +16,9 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dirs  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 RUNNER = """#!/bin/sh
@@ -43,8 +46,7 @@ def config_dir(create=False):
                                timeout=10).stdout.strip()
         except Exception:
             d = ""
-    d = d or os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
-                          "herdr", "plugins", "config", "grooveherdr")
+    d = d or dirs.plugin_config_dir()
     if create:
         os.makedirs(d, exist_ok=True)
     return d

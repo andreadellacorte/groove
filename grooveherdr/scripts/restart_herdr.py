@@ -32,10 +32,12 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dirs  # noqa: E402
+
 
 def state_dir():
-    d = os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(
-        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "grooveherdr")
+    d = dirs.state_dir()
     os.makedirs(d, exist_ok=True)
     return d
 

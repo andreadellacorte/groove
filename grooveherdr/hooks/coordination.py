@@ -26,10 +26,10 @@ def main():
     scripts = os.path.join(os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))), "scripts")
     sys.path.insert(0, scripts)
+    import dirs
     import groovespaces
     state = load(os.path.join(groovespaces.state_dir(), "watch.json"))
-    config_dir = os.environ.get("HERDR_PLUGIN_CONFIG_DIR") or os.path.join(
-        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "herdr", "plugins", "config", "grooveherdr")
+    config_dir = dirs.plugin_config_dir()
     settings = load(os.path.join(config_dir, "watch.json"))
     now, at = time.time(), lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(float(t)))
     lines = []

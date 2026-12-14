@@ -26,7 +26,7 @@ Usage:
 (`claude plugin marketplace update groove`), so a new groove or grooveherdr release shows as `behind`.
 
 --line prints one short status line for herdr's tab bar (live panes and the registry only, so it's quick).
-Groovespaces under the system temp dirs or the cache folder ($XDG_CACHE_HOME, default ~/.cache: test repos and
+Groovespaces under the system temp dirs or the cache folder (dirs.cache_home(), ~/.cache by default: test repos and
 scratch work) are skipped unless --include-temp. --forget drops a groovespace for good: the registry remembers it,
 so live panes and history can't bring it back; --unforget lists it again. --add lists a new groovespace before any
 pane or transcript has run in it (newspace.py does it as it sets one up).
@@ -44,6 +44,9 @@ import subprocess
 import sys
 from datetime import date
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dirs  # noqa: E402
+
 STATES = ("working", "blocked", "done", "idle", "unknown")  # herdr's own states, as the JSON report keeps them
 # The words grooveherdr and groove show for a session's state (`done` is for tasks only): herdr's blocked is asking,
 # its done (a turn finished that you haven't focused since) is unread, and unknown counts as idle.
@@ -52,6 +55,8 @@ WORDS = {"working": "working", "blocked": "asking", "done": "unread", "idle": "i
 
 def word(state):
     return WORDS.get(state or "unknown", "idle")
+# macOS keeps per-user temp folders under /var/folders even when $TMPDIR points elsewhere; dirs.temp_dir() adds
+# the one Python uses ($TMPDIR, %TEMP% on Windows...).
 TEMP_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
 
 
@@ -215,8 +220,7 @@ def session_file():
     for s in (data or {}).get("sessions", []):
         if s.get("default") and s.get("session_dir"):
             return os.path.join(s["session_dir"], "session.json")
-    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    return os.path.join(base, "herdr", "session.json")
+    return dirs.herdr("session.json")
 
 
 def saved_session_cwds(path):
@@ -255,15 +259,15 @@ def history_cwds(claude_dir):
 
 
 def cache_dir():
-    return os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return dirs.cache_home()
 
 
 def is_temp(path):
     """Folders under the system temp dirs or the cache folder: test repos and scratch work, such as the
     groove × herdr check's fixture in ~/.cache, not groovespaces."""
-    p = os.path.realpath(path) + "/"
-    scratch = [os.path.realpath(os.environ.get("TMPDIR") or "/tmp"), os.path.realpath(cache_dir())]
-    return p.startswith(TEMP_ROOTS) or any(p.startswith(d.rstrip("/") + "/") for d in scratch)
+    under = lambda d: os.path.normcase(os.path.join(os.path.realpath(d), ""))  # noqa: E731  (trailing separator)
+    p = under(path)
+    return p.startswith(TEMP_ROOTS) or any(p.startswith(under(d)) for d in (dirs.temp_dir(), cache_dir()))
 
 
 def load_registry(path):
@@ -530,9 +534,8 @@ def text(report):
 
 
 def state_dir():
-    """grooveherdr's state folder: $HERDR_PLUGIN_STATE_DIR when herdr runs us, else <XDG state>/grooveherdr."""
-    return os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(
-        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "grooveherdr")
+    """grooveherdr's state folder: $HERDR_PLUGIN_STATE_DIR when herdr runs us, else <state home>/grooveherdr."""
+    return dirs.state_dir()
 
 
 def default_registry():

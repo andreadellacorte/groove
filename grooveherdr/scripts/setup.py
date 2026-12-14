@@ -32,6 +32,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import dirs  # noqa: E402
 import runner  # noqa: E402
 import space  # noqa: E402
 BEGIN = "# >>> grooveherdr (added by grooveherdr's setup.py; `setup.py remove` takes it out)"
@@ -39,8 +40,7 @@ END = "# <<< grooveherdr"
 
 
 def default_config():
-    return os.environ.get("HERDR_CONFIG_PATH") or os.path.join(
-        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "herdr", "config.toml")
+    return os.environ.get("HERDR_CONFIG_PATH") or dirs.herdr("config.toml")
 
 
 def block(with_ui_table=True, run=None):

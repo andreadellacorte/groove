@@ -2,10 +2,12 @@
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
-from helpers import GIT_ENV, HOOKS, INDEX, NO_IDENTITY, ROOT, SKILLS, git, make_repo, run_hook, with_section
+from helpers import GIT_ENV, HOOKS, INDEX, NO_IDENTITY, ROOT, SKILLS, SYSTEM_PATH, git, make_repo, run_hook, with_section
 
 INSTALL = SKILLS / "admin-install" / "scripts" / "install.py"
 DOCTOR = SKILLS / "admin-doctor" / "scripts" / "doctor.py"
@@ -14,7 +16,7 @@ GRAPH = SKILLS / "graph-render" / "scripts" / "graph_render.py"
 TASK = ROOT / "scripts" / "task.py"
 DECISIONS = ROOT / "scripts" / "decisions.py"
 # keep a developer's backlog, herdr and Claude Code plugin installs out of the results
-NO_CLI = {"PATH": "/usr/bin:/bin", "CLAUDE_CONFIG_DIR": tempfile.mkdtemp(prefix="groove-claude-")}
+NO_CLI = {"PATH": SYSTEM_PATH, "CLAUDE_CONFIG_DIR": tempfile.mkdtemp(prefix="groove-claude-")}
 
 
 def run(script, repo, *args, env=None):
@@ -65,12 +67,13 @@ class Install(unittest.TestCase):
         self.assertEqual(settings["enabledPlugins"], {"x@y": True, "groove@groove": True})
         self.assertIn("groove", settings["extraKnownMarketplaces"])
 
+    @unittest.skipIf(os.name == "nt", "sh stubs on PATH can't stand in for Windows commands")
     def test_decides_rather_than_asks(self):
         repo = make_repo(index_md=None)
         git(repo, "config", "user.name", "Ada Lovelace")
         no_herdr = tempfile.mkdtemp(prefix="groove-bin-")
-        for tool in ("git", "python3"):
-            os.symlink(shutil.which(tool), os.path.join(no_herdr, tool))
+        for tool, target in (("git", shutil.which("git")), ("python3", sys.executable), ("sh", shutil.which("sh"))):
+            os.symlink(target, os.path.join(no_herdr, tool))  # sh: groove's hooks run through it
         r = run(INSTALL, repo, env={"PATH": no_herdr})
         self.assertEqual(r.returncode, 0, r.stderr)
         index = (repo / ".groove" / "index.md").read_text()
@@ -91,9 +94,10 @@ class Install(unittest.TestCase):
         run(INSTALL, repo, env={"PATH": no_herdr})
         self.assertEqual((repo / ".groove" / "IDENTITY.md").read_text(), "mine\n", "never overwritten")
 
+    @unittest.skipIf(os.name == "nt", "sh stubs on PATH can't stand in for Windows commands")
     def test_herdr_on_path_turns_herdr_sessions_on(self):
         repo = make_repo(index_md=None)
-        path = stub_bin(herdr="exit 0") + ":/usr/bin:/bin"
+        path = stub_bin(herdr="exit 0") + os.pathsep + SYSTEM_PATH
         self.assertEqual(run(INSTALL, repo, "--no-doctor", env={"PATH": path}).returncode, 0)
         self.assertIn("herdr:\n  enabled: on", (repo / ".groove" / "index.md").read_text())
 
@@ -104,6 +108,7 @@ class Install(unittest.TestCase):
         self.assertIn("initialised this folder as a repository", r.stdout)
         self.assertTrue(os.path.isdir(os.path.join(folder, ".git")))
 
+    @unittest.skipIf(os.name == "nt", "sh stubs on PATH can't stand in for Windows commands")
     def test_installs_the_backlog_cli_with_npm(self):
         repo = make_repo(index_md=None)
         bindir = tempfile.mkdtemp(prefix="groove-bin-")
@@ -112,11 +117,12 @@ class Install(unittest.TestCase):
             f.write('#!/bin/sh\necho "$@" > "{0}/npm-args"\nprintf \'#!/bin/sh\\necho 9.9.9\\n\' > "{0}/backlog"\n'
                     'chmod +x "{0}/backlog"\n'.format(bindir))
         os.chmod(npm, 0o755)
-        r = run_hook(INSTALL, {}, repo, extra_env=dict(NO_CLI, PATH=bindir + ":/usr/bin:/bin"), args=("--no-doctor",))
+        r = run_hook(INSTALL, {}, repo, extra_env=dict(NO_CLI, PATH=bindir + os.pathsep + SYSTEM_PATH), args=("--no-doctor",))
         self.assertIn("✓ backlog 9.9.9 installed", r.stdout)
         with open(os.path.join(bindir, "npm-args")) as f:
             self.assertEqual(f.read().strip(), "install -g backlog.md")
 
+    @unittest.skipIf(os.name == "nt", "sh stubs on PATH can't stand in for Windows commands")
     def test_grooveherdr_in_one_step(self):
         repo = make_repo(index_md=None)
         plugin = tempfile.mkdtemp(prefix="grooveherdr-")
@@ -133,7 +139,7 @@ class Install(unittest.TestCase):
                   '  "plugin list --json") [ -f {flag} ] && echo \'{listing}\' || echo \'{{"result": {{"plugins": []}}}}\' ;;\n'
                   '  "plugin install"*) touch {flag} ;;\n'
                   'esac'.format(log=log, flag=flag, listing=listing))
-        env = {"PATH": bindir + ":/usr/bin:/bin"}
+        env = {"PATH": bindir + os.pathsep + SYSTEM_PATH}
         r = run(INSTALL, repo, "--no-doctor", env=env)
         self.assertIn("ℹ herdr found: grooveherdr", r.stdout, "offered, not done, without the flag")
         r = run(INSTALL, repo, "--no-doctor", "--grooveherdr", env=env)
@@ -183,7 +189,7 @@ class Install(unittest.TestCase):
         git(os.path.join(parent, "notes"), "config", "user.name", "Sam Example")
         git(os.path.join(parent, "notes"), "config", "user.email", "sam@example.com")
         r = run(INSTALL, repo, "--no-doctor", env=env)
-        self.assertIn("../notes: Sam Example <sam@example.com>", r.stdout, "the identity next door, for the user to pick")
+        self.assertIn(os.path.join("..", "notes") + ": Sam Example <sam@example.com>", r.stdout, "the identity next door, for the user to pick")
         self.assertIn("--identity-from", r.stdout)
         self.assertEqual(run(INSTALL, repo, "--no-doctor", "--identity-from", "../elsewhere", env=env).returncode, 2)
         r = run(INSTALL, repo, "--no-doctor", "--identity-from", "../notes", env=env)
@@ -260,6 +266,23 @@ class Doctor(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("All checks passed.", r.stdout)
         self.assertIn("ℹ backlog isn't on PATH", r.stdout)
+        self.assertRegex(r.stdout, r"python\n  ✓ hooks run Python 3\.\d+\.\d+ \(.+\)\n  ✓ hook output is UTF-8\n")
+
+    def test_hook_output_not_utf8(self):
+        r = run(DOCTOR, make_repo(), env={"PYTHONIOENCODING": "latin-1"})
+        self.assertRegex(r.stdout, r"✗ hook output is \S+, not UTF-8")
+
+    @unittest.skipIf(os.name == "nt", "a PATH with sh and no Python")
+    def test_no_python_for_the_hooks(self):
+        repo = make_repo()
+        bindir = tempfile.mkdtemp(prefix="groove-bin-")
+        for tool in ("sh", "git"):
+            os.symlink(shutil.which(tool), os.path.join(bindir, tool))
+        env = dict(os.environ, PATH=bindir, CLAUDE_PROJECT_DIR=str(repo), CLAUDE_PLUGIN_ROOT=str(ROOT))
+        env.pop("GROOVE_PYTHON", None)
+        r = subprocess.run([sys.executable, str(DOCTOR)], capture_output=True, text=True, env=env, cwd=str(repo))
+        self.assertIn("✗ the hooks' launcher found no Python 3.9 or later", r.stdout)
+        self.assertIn("set GROOVE_PYTHON", r.stdout)
 
     def test_problems_come_with_fixes(self):
         repo = make_repo(with_section(INDEX.replace("2.0.0", "1.0.0"), "git:\n  memory: commit-all\ngraph:\n  path: graph"))

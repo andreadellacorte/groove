@@ -202,6 +202,37 @@ def check_loading(rep, root):
         rep.ok(".groove/IDENTITY.md loads through {}".format("CLAUDE.md" if through else "groove's session context"))
 
 
+PROBE = ("import json, sys; print(json.dumps({'version': '.'.join(map(str, sys.version_info[:3])), "
+         "'executable': sys.executable, 'encoding': sys.stdout.encoding}))")
+
+
+def check_python(rep, root):
+    """The Python groove's hooks get: they run `sh hooks/py <script>`, which picks python3, python or py -3 (#66)."""
+    rep.group("python")
+    launcher = os.path.join(PLUGIN_ROOT, "hooks", "py")
+    if not shutil.which("sh"):
+        rep.bad("no sh on PATH, so groove's hooks can't start",
+                "on Windows, install Git for Windows (Claude Code runs hooks in its Git Bash)")
+        return
+    code, out = run(["sh", launcher, "-c", PROBE], root)
+    try:
+        found = json.loads(out.strip().splitlines()[-1])
+    except Exception:
+        found = None
+    if code != 0 or not isinstance(found, dict):
+        rep.bad("the hooks' launcher found no Python 3.9 or later ({})".format(out.strip() or "exit {}".format(code)),
+                "install Python 3.9 or later (on Windows from python.org), or set GROOVE_PYTHON to the command for it")
+        return
+    rep.ok("hooks run Python {} ({})".format(found.get("version"), found.get("executable")))
+    encoding = str(found.get("encoding") or "").lower().replace("-", "").replace("_", "")
+    if encoding == "utf8":
+        rep.ok("hook output is UTF-8")
+    else:
+        rep.bad("hook output is {}, not UTF-8: groove's ✓ and — can't print".format(found.get("encoding")),
+                "unset PYTHONIOENCODING and PYTHONUTF8, or set them to utf-8 and 1 "
+                "(the launcher turns UTF-8 mode on unless PYTHONUTF8 is set)")
+
+
 def main():
     root = project_root()
     rep = Report()
@@ -217,7 +248,7 @@ def main():
     cfg = config(root)
     for check in (lambda: check_versions(rep, cfg), lambda: check_setup(rep, root, cfg),
                   lambda: check_stores(rep, root, cfg), lambda: check_project(rep, root, cfg),
-                  lambda: check_loading(rep, root)):
+                  lambda: check_loading(rep, root), lambda: check_python(rep, root)):
         try:
             check()
         except Exception as e:  # one broken check must not hide the others

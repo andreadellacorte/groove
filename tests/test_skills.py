@@ -69,21 +69,21 @@ class CommandReferences(unittest.TestCase):
         for p in docs():
             if "migrations" in p.parts:
                 continue  # migrations name the 0.x commands they replace
-            with self.subTest(file=str(p.relative_to(ROOT))):
+            with self.subTest(file=p.relative_to(ROOT).as_posix()):
                 self.assertIsNone(re.search(r"/groove-[a-z]", p.read_text()), "use /groove:<name>")
 
     def test_no_router_style_commands(self):
         for p in docs():
             if "migrations" in p.parts:
                 continue
-            with self.subTest(file=str(p.relative_to(ROOT))):
+            with self.subTest(file=p.relative_to(ROOT).as_posix()):
                 self.assertIsNone(re.search(r"/groove [a-z]", p.read_text()), "the /groove router is gone; use /groove:<name>")
 
     def test_no_stale_agents_md_stubs(self):
         for p in docs():
             if "migrations" in p.parts:
                 continue
-            with self.subTest(file=str(p.relative_to(ROOT))):
+            with self.subTest(file=p.relative_to(ROOT).as_posix()):
                 self.assertIsNone(re.search(r"groove:(task|prime):start", p.read_text()), "groove stopped writing these AGENTS.md sections in 0.17")
 
     def test_every_command_resolves_to_a_skill(self):
@@ -92,7 +92,7 @@ class CommandReferences(unittest.TestCase):
             for name, wildcard in COMMAND.findall(p.read_text()):
                 if wildcard:
                     continue  # a family like /groove:task-*
-                with self.subTest(file=str(p.relative_to(ROOT)), command=name):
+                with self.subTest(file=p.relative_to(ROOT).as_posix(), command=name):
                     self.assertIn(name, names)
 
     def test_readme_lists_every_skill(self):
@@ -104,7 +104,7 @@ class CommandReferences(unittest.TestCase):
         for p in docs():
             if "migrations" in p.parts:
                 continue
-            with self.subTest(file=str(p.relative_to(ROOT))):
+            with self.subTest(file=p.relative_to(ROOT).as_posix()):
                 self.assertNotIn("cursor", p.read_text().lower())
 
 
@@ -121,7 +121,7 @@ class TaskStore(unittest.TestCase):
             if p.suffix == ".pyc":
                 continue
             text = p.read_text()
-            with self.subTest(file=str(p.relative_to(ROOT))):
+            with self.subTest(file=p.relative_to(ROOT).as_posix()):
                 self.assertIsNone(re.search(r"\bbeans\b", text, re.I), "beans was replaced by Backlog.md")
                 self.assertIsNone(re.search(r"\blinear\b", text, re.I), "the linear task store is gone")
                 self.assertIsNone(re.search(r"(^|[\s`(])gh\s", text, re.M), "only the groovebook skills use gh")
@@ -131,7 +131,7 @@ class TaskStore(unittest.TestCase):
         for p in self.shipped():
             if p.suffix == ".pyc" or p.name in ("admin-doctor", "SKILL.md") and p.parent.name in ("admin-doctor", "admin-config"):
                 continue  # these two name the 1.x keys to flag or skip them
-            with self.subTest(file=str(p.relative_to(ROOT))):
+            with self.subTest(file=p.relative_to(ROOT).as_posix()):
                 self.assertIsNone(re.search(dropped, p.read_text()), "groove 2.0 dropped this setting")
 
     def test_allowed_tools(self):
@@ -156,7 +156,7 @@ class TaskProxy(unittest.TestCase):
         paths = [p for p in SKILLS.rglob("*") if p.is_file() and p.suffix != ".pyc"]
         paths += [p for p in (ROOT / "hooks").glob("*") if p.is_file()] + list((ROOT / "instructions").glob("*.md"))
         for p in paths:
-            rel = str(p.relative_to(ROOT))
+            rel = p.relative_to(ROOT).as_posix()
             if rel in self.ALLOWED:
                 continue
             # backlog.config.yml is the tool's config file: naming the file is fine, using the tool isn't

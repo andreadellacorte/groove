@@ -33,7 +33,8 @@ To try a change in Claude Code without installing it, start a session in any tes
 
 ## Hooks and session context
 
-- Hooks are registered in `hooks/hooks.json` and run with `${CLAUDE_PLUGIN_ROOT}/hooks/…`. They're written in bash and Python 3.9 (stock macOS python3), standard library only.
+- Hooks are registered in `hooks/hooks.json` and written in Python 3.9 (stock macOS python3), standard library only: no bash, so they run on Windows too. Every command goes through the launcher, `sh "${CLAUDE_PLUGIN_ROOT}/hooks/py" "${CLAUDE_PLUGIN_ROOT}/hooks/<hook>.py"`, which finds a real Python (`python3`, `python` or `py -3`) and turns on UTF-8 mode. Claude Code runs hook commands with `sh -c` on Linux and macOS and in Git Bash on Windows. grooveherdr ships its own copy of the launcher (`grooveherdr/hooks/py`); a test keeps the two the same.
+- grooveherdr's scripts get their config, state, cache and temp folders from `grooveherdr/scripts/dirs.py` (XDG variables, else `~/.config` and friends on Linux and macOS, `%APPDATA%` and `%LOCALAPPDATA%` on Windows), never from a hard-coded path.
 - Every hook must exit silently in a repo without `.groove/index.md`, and must never block a session by failing: catch errors and exit 0.
 - Use `CLAUDE_PROJECT_DIR`, not the working directory, to find the repo.
 - A plugin's hooks can't be switched off one by one, so anything optional reads its own setting from `.groove/index.md` (like `worklog.gate`).
@@ -46,7 +47,7 @@ To try a change in Claude Code without installing it, start a session in any tes
 
 ## Tests
 
-Run `tests/run.sh` before opening a PR. It needs bash, git and python3 (standard library). CI (`.github/workflows/ci.yml`) runs it on Ubuntu and macOS, again on Python 3.9, and runs `claude plugin validate .`.
+Run `tests/run.sh` before opening a PR. It needs bash, sh, git and Python 3.9+ (standard library; `PYTHON=python tests/run.sh` picks another interpreter). CI (`.github/workflows/ci.yml`) runs it on Ubuntu and macOS, again on Python 3.9, runs groove's suites on Windows, and runs `claude plugin validate .`.
 
 - **Static** (`tests/test_skills.py`): manifests, skill frontmatter and forked-skill fields, no old `/groove-` commands, every `/groove:<name>` resolves to a skill, the README tables list exactly the skills that exist, bundled files referenced through the plugin variables, the migrations index, the changelog.
 - **Hooks** (`tests/test_hooks.py`): each hook file runs against fixture repos the way Claude Code calls it; every hook is silent outside groove repos; the worklog gate in its modes.

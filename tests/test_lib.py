@@ -156,7 +156,7 @@ class Syntax(unittest.TestCase):
     def test_python_scripts_run_on_3_9_syntax(self):
         import ast
         for f in [ROOT / "lib" / "groove.py"] + sorted(SKILLS.glob("*/scripts/*.py")) + sorted((ROOT / "scripts").glob("*.py")):
-            with self.subTest(file=str(f.relative_to(ROOT))):
+            with self.subTest(file=f.relative_to(ROOT).as_posix()):
                 ast.parse(f.read_text(), feature_version=(3, 9))
 
 

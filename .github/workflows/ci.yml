@@ -1,8 +1,8 @@
 name: CI
 
 # Runs groove's tests on every pull request and on pushes to main.
-# The suite needs only bash, git and python3. macOS is in the matrix because the hooks
-# must work with BSD tools and stock macOS python3; a separate job pins Python 3.9,
+# The suite needs only bash, sh, git and python3. macOS is in the matrix because the hooks
+# must work with BSD tools and stock macOS python3; Windows runs groove's suites under Git Bash; a separate job pins Python 3.9,
 # the oldest python3 the hooks support. The last job validates the plugin manifests.
 
 on:
@@ -25,6 +25,27 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run tests
         run: tests/run.sh
+
+  windows:
+    # groove's hooks and scripts on Windows (#66): the hook commands run through hooks/py in Git Bash, as Claude Code
+    # runs them there. grooveherdr's suite isn't here yet: its space needs AF_UNIX, curses and a POSIX runner.
+    name: tests (windows-latest)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: The launcher finds Python
+        run: sh hooks/py -c "import sys; print(sys.executable, sys.version.split()[0], sys.stdout.encoding)"
+      - name: Run groove's tests
+        working-directory: tests
+        env:
+          PYTHONUTF8: '1'   # the tests read files and scripts' output as UTF-8, as the hooks' launcher runs them
+        run: python -m unittest -v test_hooks test_prime test_lib test_scripts test_skills test_migration
 
   python39:
     name: tests (python 3.9)

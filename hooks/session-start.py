@@ -18,6 +18,11 @@ from datetime import date
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
+# On Windows, `python3` is often the Microsoft Store placeholder (#66). Skills show their scripts as `python3 ...`;
+# rather than change each one, Windows sessions get this rule. hooks/py is the launcher the hooks run through.
+WINDOWS = os.name == "nt"
+WINDOWS_RULE = ('On Windows, run the `python3 ...` commands skills give as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/py" ...`: '
+                '`python3` may be the Microsoft Store placeholder.')
 from groove import config, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
 
 
@@ -38,6 +43,8 @@ def rules(cfg):
                           if graph else "")
             text = text.replace("{mode}", mode).replace("{graph}", graph_line)
         out.append(text)
+    if WINDOWS:
+        out.append(WINDOWS_RULE.replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN_ROOT.replace("\\", "/")))
     return "\n\n".join(out)
 
 

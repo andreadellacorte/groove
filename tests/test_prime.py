@@ -4,7 +4,7 @@ import os
 import re
 import unittest
 
-from helpers import INDEX, SESSION_START, make_repo, run_hook, with_section
+from helpers import INDEX, SESSION_START, SYSTEM_PATH, make_repo, run_hook, with_section
 
 BUDGET = 3000
 DECISIONS_FILE = ("# Decisions\n\n## D-0001 — Always on\n- date: 2026-12-01 12:00 · by: the user · status: superseded by D-0002\n\n"
@@ -81,7 +81,7 @@ class SessionStart(unittest.TestCase):
         tasks.mkdir(parents=True)
         for i, status in enumerate(["In Progress", "To Do", "To Do", "Done"]):
             (tasks / "grv-000{} - t.md".format(i)).write_text("---\nid: GRV-000{}\nstatus: {}\n---\n".format(i, status))
-        self.assertIn("Tasks: 1 In Progress, 2 To Do", context(repo, {"PATH": "/usr/bin:/bin"}))
+        self.assertIn("Tasks: 1 In Progress, 2 To Do", context(repo, {"PATH": SYSTEM_PATH}))
 
     def test_work_log_counts_thread_headings_until_the_next_section(self):
         from datetime import date
@@ -125,6 +125,35 @@ class SessionStart(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertIsNone(re.search(r"\b" + word + r"\b", source))
 
+
+
+class WindowsRule(unittest.TestCase):
+    """#66: on Windows the session is told to run skills' `python3 ...` commands through hooks/py."""
+
+    def load(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("session_start_under_test", str(SESSION_START))
+        mod = importlib.util.module_from_spec(spec)
+        import sys
+        saved, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no __pycache__ in hooks/
+        try:
+            spec.loader.exec_module(mod)
+        finally:
+            sys.dont_write_bytecode = saved
+        return mod
+
+    def test_only_on_windows(self):
+        mod = self.load()
+        mod.WINDOWS = False
+        self.assertNotIn("hooks/py", mod.rules({}))
+        mod.WINDOWS = True
+        rules = mod.rules({})
+        self.assertIn('`sh "{}/hooks/py" ...`'.format(mod.PLUGIN_ROOT.replace("\\", "/")), rules)
+        self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", rules)
+
+    def test_fits_the_budget_on_windows(self):
+        mod = self.load()
+        self.assertLess(len(mod.WINDOWS_RULE), 160)
 
 if __name__ == "__main__":
     unittest.main()

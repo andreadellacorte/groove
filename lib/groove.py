@@ -384,7 +384,7 @@ def worker(root=None):
 
 
 if __name__ == "__main__":
-    # `groove.py worker [ROOT]`: exit 0 and print the task id when ROOT is a worker's worktree (for the bash hooks)
+    # `groove.py worker [ROOT]`: exit 0 and print the task id when ROOT is a worker's worktree (for a shell)
     if len(sys.argv) > 1 and sys.argv[1] == "worker":
         w = worker(sys.argv[2] if len(sys.argv) > 2 else None)
         if w:

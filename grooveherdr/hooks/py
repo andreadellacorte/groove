@@ -1,0 +1,32 @@
+#!/bin/sh
+# groove: run a Python script with the first real Python 3.9 or later on PATH: python3, then python, then py -3.
+#   sh hooks/py SCRIPT [ARGS...]
+# On Windows, python3 is often only the Microsoft Store placeholder, which prints "Python was not found" and exits
+# non-zero, and the python.org installer provides python and py but no python3 (#66): every candidate must run and
+# report a version, so a placeholder is skipped. $GROOVE_PYTHON, when set, is tried first (a command, may have args).
+# Python runs in UTF-8 mode unless PYTHONUTF8 is already set, so a Windows code page can't break reading or printing.
+# grooveherdr/hooks/py is a copy of this file (grooveherdr installs as its own plugin); a test keeps them the same.
+# With no usable Python it says so on stderr and exits 1, which Claude Code shows without blocking the session.
+
+PYTHONUTF8=${PYTHONUTF8:-1}
+export PYTHONUTF8
+
+ok() {
+  "$@" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1
+}
+
+# GROOVE_PYTHON is split on spaces on purpose, so "py -3" works.
+# shellcheck disable=SC2086
+if [ -n "${GROOVE_PYTHON:-}" ] && ok $GROOVE_PYTHON; then
+  exec $GROOVE_PYTHON "$@"
+fi
+for cmd in python3 python; do
+  if ok "$cmd"; then
+    exec "$cmd" "$@"
+  fi
+done
+if ok py -3; then
+  exec py -3 "$@"
+fi
+echo "groove: no Python 3.9 or later found (tried python3, python and py -3); install it from python.org or set GROOVE_PYTHON" >&2
+exit 1
