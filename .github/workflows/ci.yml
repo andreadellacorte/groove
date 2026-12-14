@@ -43,6 +43,8 @@ jobs:
         run: sh hooks/py -c "import sys; print(sys.executable, sys.version.split()[0], sys.stdout.encoding)"
       - name: Run groove's tests
         working-directory: tests
+        env:
+          PYTHONUTF8: '1'   # the tests read files and scripts' output as UTF-8, as the hooks' launcher runs them
         run: python -m unittest -v test_hooks test_prime test_lib test_scripts test_skills test_migration
 
   python39:

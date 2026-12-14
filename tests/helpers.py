@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,11 @@ SKILLS = ROOT / "skills"
 HOOKS = ROOT / "hooks"
 MIGRATIONS = ROOT / "migrations"
 SESSION_START = HOOKS / "session-start.py"
+
+# A PATH with the system's tools and none of the user's CLIs (backlog, herdr, npm): on Windows, the folders git, sh and
+# this Python live in.
+SYSTEM_PATH = "/usr/bin:/bin" if os.name != "nt" else os.pathsep.join(
+    dict.fromkeys(os.path.dirname(p) for p in (shutil.which("git"), shutil.which("sh"), sys.executable) if p))
 
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "groove-tests", "GIT_AUTHOR_EMAIL": "tests@example.com",

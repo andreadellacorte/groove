@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import unittest
 
 from helpers import INDEX, MIGRATIONS, index_1x, make_repo
@@ -45,7 +46,7 @@ def legacy_repo():
 
 
 def migrate(repo):
-    return subprocess.run(["python3", str(SCRIPT), "--repo", str(repo)], capture_output=True, text=True, check=True).stdout
+    return subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo)], capture_output=True, text=True, check=True).stdout
 
 
 class Migration(unittest.TestCase):
@@ -180,7 +181,7 @@ def beans_repo(prefix="GRV-", index=INDEX_1):
 
 
 def migrate_2(repo, apply=True):
-    args = ["python3", str(SCRIPT_2), "--repo", str(repo)] + (["--apply"] if apply else [])
+    args = [sys.executable, str(SCRIPT_2), "--repo", str(repo)] + (["--apply"] if apply else [])
     return subprocess.run(args, capture_output=True, text=True, check=True).stdout
 
 

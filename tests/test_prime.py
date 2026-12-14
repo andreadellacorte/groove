@@ -4,7 +4,7 @@ import os
 import re
 import unittest
 
-from helpers import INDEX, SESSION_START, make_repo, run_hook, with_section
+from helpers import INDEX, SESSION_START, SYSTEM_PATH, make_repo, run_hook, with_section
 
 BUDGET = 3000
 DECISIONS_FILE = ("# Decisions\n\n## D-0001 — Always on\n- date: 2026-12-01 12:00 · by: the user · status: superseded by D-0002\n\n"
@@ -81,7 +81,7 @@ class SessionStart(unittest.TestCase):
         tasks.mkdir(parents=True)
         for i, status in enumerate(["In Progress", "To Do", "To Do", "Done"]):
             (tasks / "grv-000{} - t.md".format(i)).write_text("---\nid: GRV-000{}\nstatus: {}\n---\n".format(i, status))
-        self.assertIn("Tasks: 1 In Progress, 2 To Do", context(repo, {"PATH": "/usr/bin:/bin"}))
+        self.assertIn("Tasks: 1 In Progress, 2 To Do", context(repo, {"PATH": SYSTEM_PATH}))
 
     def test_work_log_counts_thread_headings_until_the_next_section(self):
         from datetime import date

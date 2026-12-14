@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import GIT_ENV, HOOKS, INDEX, NO_IDENTITY, ROOT, SKILLS, git, make_repo, run_hook, with_section
+from helpers import GIT_ENV, HOOKS, INDEX, NO_IDENTITY, ROOT, SKILLS, SYSTEM_PATH, git, make_repo, run_hook, with_section
 
 INSTALL = SKILLS / "admin-install" / "scripts" / "install.py"
 DOCTOR = SKILLS / "admin-doctor" / "scripts" / "doctor.py"
@@ -16,7 +16,7 @@ GRAPH = SKILLS / "graph-render" / "scripts" / "graph_render.py"
 TASK = ROOT / "scripts" / "task.py"
 DECISIONS = ROOT / "scripts" / "decisions.py"
 # keep a developer's backlog, herdr and Claude Code plugin installs out of the results
-NO_CLI = {"PATH": "/usr/bin:/bin", "CLAUDE_CONFIG_DIR": tempfile.mkdtemp(prefix="groove-claude-")}
+NO_CLI = {"PATH": SYSTEM_PATH, "CLAUDE_CONFIG_DIR": tempfile.mkdtemp(prefix="groove-claude-")}
 
 
 def run(script, repo, *args, env=None):
@@ -95,7 +95,7 @@ class Install(unittest.TestCase):
 
     def test_herdr_on_path_turns_herdr_sessions_on(self):
         repo = make_repo(index_md=None)
-        path = stub_bin(herdr="exit 0") + ":/usr/bin:/bin"
+        path = stub_bin(herdr="exit 0") + os.pathsep + SYSTEM_PATH
         self.assertEqual(run(INSTALL, repo, "--no-doctor", env={"PATH": path}).returncode, 0)
         self.assertIn("herdr:\n  enabled: on", (repo / ".groove" / "index.md").read_text())
 
@@ -114,7 +114,7 @@ class Install(unittest.TestCase):
             f.write('#!/bin/sh\necho "$@" > "{0}/npm-args"\nprintf \'#!/bin/sh\\necho 9.9.9\\n\' > "{0}/backlog"\n'
                     'chmod +x "{0}/backlog"\n'.format(bindir))
         os.chmod(npm, 0o755)
-        r = run_hook(INSTALL, {}, repo, extra_env=dict(NO_CLI, PATH=bindir + ":/usr/bin:/bin"), args=("--no-doctor",))
+        r = run_hook(INSTALL, {}, repo, extra_env=dict(NO_CLI, PATH=bindir + os.pathsep + SYSTEM_PATH), args=("--no-doctor",))
         self.assertIn("✓ backlog 9.9.9 installed", r.stdout)
         with open(os.path.join(bindir, "npm-args")) as f:
             self.assertEqual(f.read().strip(), "install -g backlog.md")
@@ -135,7 +135,7 @@ class Install(unittest.TestCase):
                   '  "plugin list --json") [ -f {flag} ] && echo \'{listing}\' || echo \'{{"result": {{"plugins": []}}}}\' ;;\n'
                   '  "plugin install"*) touch {flag} ;;\n'
                   'esac'.format(log=log, flag=flag, listing=listing))
-        env = {"PATH": bindir + ":/usr/bin:/bin"}
+        env = {"PATH": bindir + os.pathsep + SYSTEM_PATH}
         r = run(INSTALL, repo, "--no-doctor", env=env)
         self.assertIn("ℹ herdr found: grooveherdr", r.stdout, "offered, not done, without the flag")
         r = run(INSTALL, repo, "--no-doctor", "--grooveherdr", env=env)

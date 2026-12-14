@@ -408,7 +408,7 @@ class Syntax(unittest.TestCase):
         if shutil.which("shellcheck"):
             r = subprocess.run(["shellcheck", "-s", "sh", "-S", "warning", str(LAUNCHER)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout)
-        if shutil.which("dash"):
+        if shutil.which("dash") and not WINDOWS:  # MSYS dash re-parses a Windows command line's quotes
             r = subprocess.run(["dash", str(LAUNCHER), "-c", "print('dash')"], capture_output=True, text=True)
             self.assertEqual(r.stdout.strip(), "dash", r.stderr)
 
