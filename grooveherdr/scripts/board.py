@@ -27,6 +27,8 @@ While a prompt or a confirmation is open, the board keeps its pid in <state dir>
 Usage: board.py [--once] [--json] [--report FILE] [--interval SECONDS]
   --once      print the board as plain text and exit (also used when there is no terminal)
   --report    read a saved `groovespaces.py --json` report instead of asking herdr (for tests); no recaps
+Without curses (Python on Windows has none unless `pip install windows-curses`), the board refreshes as plain text,
+with no keys, and says how to get the full one (#66).
 Python 3.9, standard library only.
 """
 import argparse
@@ -39,6 +41,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import groovespaces  # noqa: E402
+import procs  # noqa: E402
 
 GLYPH = {"working": "●", "asking": "?", "unread": "◆", "idle": "○"}
 LABEL = {"working": "working", "asking": "asking", "unread": "unread", "idle": "idle"}
@@ -445,9 +448,35 @@ def start_tick():
         os.makedirs(groovespaces.state_dir(), exist_ok=True)
         log = open(os.path.join(groovespaces.state_dir(), "tick.log"), "w")
         subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.py"), "tick"],
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, **procs.detached())
     except Exception:
         pass
+
+
+NO_CURSES = ("Plain board, no keys: this Python has no curses. For the full board: {} -m pip install windows-curses, "
+             "then restart it (space.py board --restart, or close this pane and run space.py board)")
+
+
+def run_text(load, interval, tick=None, rounds=None):
+    """The board without curses: the plain-text board, redrawn every `interval` seconds, the watch ticking as in the
+    full board. Runs until the pane closes (`rounds` stops it sooner, for tests)."""
+    ticked, full_at, n = 0.0, 0.0, 0
+    while rounds is None or n < rounds:
+        full = time.time() - full_at > 60  # history and recaps once a minute, as the full board does
+        if full:
+            full_at = time.time()
+        try:
+            text = render_text(load(full=full))
+        except Exception as e:
+            text = "board: couldn't read herdr ({})".format(e)
+        sys.stdout.write("\x1b[2J\x1b[H" + text + "\n\n" + NO_CURSES.format(sys.executable) + "\n")
+        sys.stdout.flush()
+        if tick and time.time() - ticked > groovespaces.WATCH_EVERY:
+            tick()
+            ticked = time.time()
+        n += 1
+        if rounds is None or n < rounds:
+            time.sleep(interval)
 
 
 def run_ui(load, interval, tick=None):
@@ -563,6 +592,15 @@ def reload_in_place():
     """Replace this process with the board started through the runner, which finds the plugin's current folder: the
     new code after an update, in the same pane. (Quitting instead would close the pane: herdr closes a pane when its
     command ends.)"""
+    if procs.WINDOWS:
+        # Windows has no exec that keeps the process: os.execv starts a new one and this one ends, which closes the
+        # pane. Run the new board as a child and end with it instead.
+        try:
+            import runner
+            argv = runner.runner_argv(runner.ensure_runner()) + ["board.py"] + sys.argv[1:]
+        except Exception:
+            argv = [sys.executable, os.path.abspath(__file__)] + sys.argv[1:]
+        sys.exit(subprocess.call(argv))
     try:
         import runner
         path = runner.ensure_runner()
@@ -740,6 +778,11 @@ def main():
     if a.once or not sys.stdout.isatty():
         model = load(full=True)
         print(json.dumps(model, indent=2, default=str) if a.json else render_text(model))
+        return
+    try:
+        import curses  # noqa: F401
+    except ImportError:
+        run_text(load, a.interval, tick=None if a.report else start_tick)
         return
     if run_ui(load, a.interval, tick=None if a.report else start_tick) == "reload":
         reload_in_place()

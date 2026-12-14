@@ -4,6 +4,28 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-15
+
+### ✨ New
+
+- **grooveherdr runs on Windows (#66)**, with herdr's Windows build.
+  - `herdr-plugin.toml` lists `windows`. Each action and the board pane has a Windows twin (`open-windows`, `board-windows`) that starts Python through `scripts\py.cmd`. herdr runs plugin commands without a shell, so they can't use `sh` there. `py.cmd` is the `cmd.exe` version of the hooks' launcher: it skips the Microsoft Store placeholder and finds `python3`, `python` or `py -3`. On Windows, `setup.py` binds the keys to the twins, and the tab-bar command is quoted for `cmd.exe`, which herdr runs it with there.
+  - `space.py open` builds the space with herdr's CLI when Python has no `AF_UNIX` (herdr's API is a named pipe on Windows): it splits the new space into chat and board, labels them, and starts the board.
+  - The board pane gets a command quoted for its shell (PowerShell, `cmd` or `sh`).
+  - The runner on Windows is `run.py`, started with the Python that wrote it. The reply command in relayed messages runs it that way.
+  - Without curses (Windows, unless `windows-curses` is installed), the board shows the plain-text board, refreshed, and says how to get the full one.
+  - `restart_herdr.py` detaches without `fork` on Windows: it starts a detached copy of itself.
+
+### 🐞 Fixes
+
+- **Checking whether the board has a prompt open no longer kills it on Windows.** On Windows, `os.kill(pid, 0)` ends the process. `procs.pid_alive()` asks Windows instead.
+
+### 🔧 Changes
+
+- `scripts/procs.py`: process and command-line helpers per platform. It and `scripts/dirs.py` have type hints, the first step towards checking types.
+
+Nothing to migrate. On Windows, run `setup.py install` once after updating, so the keys point at the Windows actions.
+
 ## [0.15.1] - 2026-12-14
 
 ### 🔧 Changes

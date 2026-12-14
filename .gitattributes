@@ -3,3 +3,5 @@
 hooks/py text eol=lf
 grooveherdr/hooks/py text eol=lf
 *.sh text eol=lf
+# Batch files keep CRLF: cmd.exe misreads labels and goto in a batch file with LF line endings.
+*.cmd text eol=crlf

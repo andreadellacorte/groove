@@ -9,6 +9,10 @@ script from there:
 
     <config folder>/run <script.py> [args...]
 
+On Windows, where herdr's panes run PowerShell and its commands have no sh, the runner is `run.py`, a Python script
+started with the Python that wrote it: runner_argv() gives the command either way, command_line() in procs.py
+quotes it for a shell (#66).
+
 Python 3.9, standard library only.
 """
 import os
@@ -18,6 +22,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dirs  # noqa: E402
+import procs  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -37,6 +42,34 @@ exec {py} "$root/scripts/$script" "$@"
 """
 
 
+RUNNER_PY = """# grooveherdr's runner (Windows), written by grooveherdr's setup.py and space.py. herdr installs the plugin in a
+# folder that changes on `herdr plugin update`: this finds the current one and runs a script from it.
+#   <python> run.py <script.py> [args...]
+import json
+import os
+import subprocess
+import sys
+
+FALLBACK = {fallback!r}
+
+
+def root():
+    try:
+        out = subprocess.run(["herdr", "plugin", "list", "--json"], capture_output=True, text=True, timeout=15).stdout
+        for p in json.loads(out).get("result", {{}}).get("plugins", []):
+            if p.get("plugin_id") == "grooveherdr" and os.path.isdir(os.path.join(p.get("plugin_root") or "", "scripts")):
+                return p["plugin_root"]
+    except Exception:
+        pass
+    return FALLBACK
+
+
+if len(sys.argv) < 2:
+    sys.exit("usage: run.py <script.py> [args...]")
+sys.exit(subprocess.call([sys.executable, os.path.join(root(), "scripts", sys.argv[1])] + sys.argv[2:]))
+"""
+
+
 def config_dir(create=False):
     """grooveherdr's config folder: $HERDR_PLUGIN_CONFIG_DIR when herdr runs us, else what herdr reports."""
     d = os.environ.get("HERDR_PLUGIN_CONFIG_DIR")
@@ -52,17 +85,29 @@ def config_dir(create=False):
     return d
 
 
+def runner_name():
+    return "run.py" if procs.WINDOWS else "run"
+
+
 def runner_path():
-    return os.path.join(config_dir(), "run")
+    return os.path.join(config_dir(), runner_name())
+
+
+def runner_argv(path=None):
+    """The command that runs the runner: the script itself, or on Windows this Python with run.py."""
+    path = path or runner_path()
+    return [sys.executable, path] if procs.WINDOWS else [path]
 
 
 def runner_text():
+    if procs.WINDOWS:
+        return RUNNER_PY.format(fallback=os.path.dirname(HERE))
     return RUNNER.format(py=shlex.quote(sys.executable), fallback=shlex.quote(os.path.dirname(HERE)))
 
 
 def ensure_runner():
     """Write (or refresh) the runner and return its path."""
-    path = os.path.join(config_dir(create=True), "run")
+    path = os.path.join(config_dir(create=True), runner_name())
     text = runner_text()
     try:
         with open(path) as f:

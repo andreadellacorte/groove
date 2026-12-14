@@ -79,7 +79,9 @@ def reply_command():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import runner
         path = runner.runner_path()
-        return '"{}" relay.py reply "<your answer>"'.format(path) if os.path.isfile(path) else ""
+        # sessions run it with their Bash tool: sh, or Git Bash on Windows, where the runner is run.py and needs Python
+        command = " ".join('"{}"'.format(x) for x in runner.runner_argv(path))
+        return '{} relay.py reply "<your answer>"'.format(command) if os.path.isfile(path) else ""
     except Exception:
         return ""
 

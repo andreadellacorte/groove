@@ -6,7 +6,9 @@
           herdr's restore doesn't re-run; the board runs the watch), or create it:
           `herdr workspace create`, then herdr's `layout.apply` replaces its first tab with chat + board,
           then `herdr agent start grooveherdr` in the chat pane. Never creates a second space and never
-          touches any other space.
+          touches any other space. Where Python has no AF_UNIX (Windows, whose herdr API is a named pipe), it builds
+          the same space with herdr's CLI instead: `pane split`, `pane rename`, `tab rename`, then `pane run` starts
+          the board in the pane's shell (#66).
   board   start the board in the space's board pane if it isn't running, and nothing else: no space is created
           and the chat is left alone, so it's safe while herdr is still restoring after a restart (restart_herdr.py
           runs it). --wait SECONDS retries until the board runs, for panes that aren't back yet. --restart makes a
@@ -34,6 +36,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import procs  # noqa: E402
 import runner  # noqa: E402
 
 AGENT = "grooveherdr"
@@ -102,7 +105,7 @@ def layout(home, run=None):
     return {"type": "split", "direction": "right", "ratio": 0.5,
             "first": {"type": "pane", "cwd": home, "label": "chat"},
             "second": {"type": "pane", "cwd": home, "label": "board",
-                       "command": [run or runner.runner_path(), "board.py"]}}
+                       "command": runner.runner_argv(run) + ["board.py"]}}
 
 
 def find_space(label):
@@ -128,12 +131,22 @@ def shell_name(path):
     return name[:-4] if name.lower().endswith(".exe") else name
 
 
+def foreground_names(pane_id):
+    code, data = herdr("pane", "process-info", "--pane", pane_id)
+    found = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
+    return {shell_name((p.get("argv") or [p.get("name", "")])[0] or p.get("name", "")) for p in found}
+
+
 def pane_busy(pane_id):
     """True when something other than a shell runs in the pane's foreground (a resume in progress, an editor)."""
-    code, data = herdr("pane", "process-info", "--pane", pane_id)
-    procs = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
-    names = {shell_name((p.get("argv") or [p.get("name", "")])[0] or p.get("name", "")) for p in procs}
-    return bool(names - SHELLS)
+    return bool(foreground_names(pane_id) - SHELLS)
+
+
+def run_board(pane_id):
+    """Type the command that starts the board, through the runner, into the pane's shell, quoted for that shell
+    (PowerShell by default on Windows)."""
+    argv = runner.runner_argv(runner.ensure_runner()) + ["board.py"]
+    return herdr("pane", "run", pane_id, procs.command_line(argv, procs.pane_shell(foreground_names(pane_id))))
 
 
 def board_running(pane_id):
@@ -152,7 +165,7 @@ def ensure_board(workspace_id):
         return "running"
     if pane_busy(pane["pane_id"]):
         return "the board pane is busy; left alone"
-    herdr("pane", "run", pane["pane_id"], "{} board.py".format(shlex.quote(runner.ensure_runner())))
+    run_board(pane["pane_id"])
     return "restarted"
 
 
@@ -163,10 +176,7 @@ def board_modal():
     try:
         with open(os.path.join(groovespaces.state_dir(), "board-modal")) as f:
             pid = int(f.read().strip())
-        os.kill(pid, 0)
-        return pid
-    except PermissionError:
-        return pid
+        return pid if procs.pid_alive(pid) else None
     except Exception:
         return None
 
@@ -243,6 +253,22 @@ def ensure_home_settings(home):
     return "worklog gate off for the home's sessions ({})".format(path)
 
 
+def build_space_cli(created, home, label):
+    """The space `layout.apply` would make, through herdr's CLI: split the new space's pane into chat | board, label
+    them, then start the board. The chat pane's id."""
+    chat, tab = created["root_pane"]["pane_id"], created["tab"]["tab_id"]
+    code, data = herdr("pane", "split", chat, "--direction", "right", "--ratio", "0.5", "--cwd", home, "--no-focus")
+    board = ((data.get("result") or {}).get("pane") or {}).get("pane_id")
+    if code != 0 or not board:
+        sys.exit("couldn't split the space into chat and board: {}".format(data))
+    herdr("pane", "rename", chat, "chat")
+    herdr("pane", "rename", board, "board")
+    herdr("tab", "rename", tab, label)
+    time.sleep(1.0)  # let the board pane's shell reach its prompt
+    run_board(board)
+    return chat
+
+
 def coordinator_args(claude_args):
     """claude's arguments for the grooveherdr chat: the user's, plus the gate-off settings unless they pass their
     own --settings (claude reads one)."""
@@ -269,7 +295,8 @@ def cmd_open(a):
     if not (a.home or cfg.get("home")):
         # herdr runs plugin actions from the plugin's folder, so there's no sensible default to fall back to
         msg = ("grooveherdr doesn't know which folder its chat runs in yet: run "
-               "`python3 {} config --home <folder>` once (ideally a groovespace)".format(os.path.abspath(__file__)))
+               "`{} config --home <folder>` once (ideally a groovespace)".format(
+                   procs.command_line([sys.executable, os.path.abspath(__file__)])))
         herdr("notification", "show", "grooveherdr", "--body", msg)
         sys.exit(msg)
     home = os.path.realpath(os.path.expanduser(a.home or cfg.get("home")))
@@ -302,12 +329,14 @@ def cmd_open(a):
             sys.exit("couldn't create the space: {}".format(data))
         res = data["result"]
         result.update(space=res["workspace"]["workspace_id"], created=True)
-        applied = rpc("layout.apply", {"tab_id": res["tab"]["tab_id"], "tab_label": label, "focus": False,
-                                       "root": layout(home, runner.ensure_runner())})
-        if "error" in applied:
-            sys.exit("layout.apply failed: {}".format(applied["error"]))
-        root = applied["result"]["layout"]["root"]
-        chat = root["first"]["pane_id"]
+        if hasattr(socket, "AF_UNIX"):
+            applied = rpc("layout.apply", {"tab_id": res["tab"]["tab_id"], "tab_label": label, "focus": False,
+                                           "root": layout(home, runner.ensure_runner())})
+            if "error" in applied:
+                sys.exit("layout.apply failed: {}".format(applied["error"]))
+            chat = applied["result"]["layout"]["root"]["first"]["pane_id"]
+        else:
+            chat = build_space_cli(res, home, label)
         time.sleep(1.0)  # let the chat pane's shell reach its prompt
         result["agent"] = start_agent(chat, claude_args)
         if result["agent"] == "started":

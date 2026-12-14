@@ -2,7 +2,8 @@
 """Restart the herdr server this pane runs in, from inside it. herdr's session restore then reopens every
 space, tab and pane, and resumes the agents in them (`[session] resume_agents_on_restore`, on by default).
 
-The caller is a process of that server, so this script first detaches into its own session (double fork),
+The caller is a process of that server, so this script first detaches into its own session (double fork; on
+Windows, which has no fork, it starts a detached copy of itself with --detached, #66),
 waits a few seconds so the caller can finish its turn, stops the server, waits until it is gone, and
 starts it again as a headless server. Attached herdr windows close when the server stops: run `herdr`
 again to attach to the restored session.
@@ -34,6 +35,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dirs  # noqa: E402
+import procs  # noqa: E402
 
 
 def state_dir():
@@ -161,14 +163,15 @@ def main():
     ap.add_argument("--force", action="store_true",
                     help="restart even when sessions are working or have text not sent yet (both are lost)")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--detached", action="store_true", help=argparse.SUPPRESS)  # Windows: the copy that restarts
     a = ap.parse_args()
-    busy = [] if a.force else working(a.wait_idle)
+    busy = [] if a.force or a.detached else working(a.wait_idle)
     if busy:
         print("not restarting: {} working: {}. A restart stops them mid-turn and drops what lives only in a session "
               "(/loop, scheduled wake-ups, background waits). Wait for them (--wait-idle 900), or --force".format(
                   "1 session is" if len(busy) == 1 else "{} sessions are".format(len(busy)), relay_names(busy)))
         sys.exit(1)
-    found = [] if a.force else unsent_drafts()
+    found = [] if a.force or a.detached else unsent_drafts()
     if found:
         print("not restarting: text not sent yet in {}. A restart loses it: send or clear it, then run this again "
               "(--force restarts anyway, and loses it)".format(relay_describe(found)))
@@ -184,19 +187,28 @@ def main():
     if a.dry_run:
         print("would " + plan)
         return
-    print("restarting herdr in {:.0f}s: {}".format(a.delay, plan))
-    sys.stdout.flush()
-
-    if os.fork() > 0:
+    if a.detached:  # Windows: the detached copy, its output already in the log
+        log, devnull = sys.stdout, subprocess.DEVNULL
+    else:
+        print("restarting herdr in {:.0f}s: {}".format(a.delay, plan))
+        sys.stdout.flush()
+    if procs.WINDOWS and not a.detached:
+        args = [sys.executable, os.path.abspath(__file__), "--detached", "--delay", str(a.delay)]
+        args += ["--no-board"] * a.no_board + ["--no-watch"] * a.no_watch
+        log = open(log_path, "a")
+        subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True, **procs.detached())
         return
-    os.setsid()
-    if os.fork() > 0:
-        os._exit(0)
-    log = open(log_path, "a")
-    os.dup2(log.fileno(), 1)
-    os.dup2(log.fileno(), 2)
-    devnull = os.open(os.devnull, os.O_RDONLY)
-    os.dup2(devnull, 0)
+    if not a.detached:
+        if os.fork() > 0:
+            return
+        os.setsid()
+        if os.fork() > 0:
+            os._exit(0)
+        log = open(log_path, "a")
+        os.dup2(log.fileno(), 1)
+        os.dup2(log.fileno(), 2)
+        devnull = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(devnull, 0)
 
     def say(msg):
         print("{} {}".format(time.strftime("%Y-%m-%d %H:%M:%S"), msg), flush=True)
@@ -215,7 +227,7 @@ def main():
     with open(os.path.join(state_dir(), "last-restart.json"), "w") as f:
         json.dump({"restarted_unix": started, "session": name or "default"}, f)
     say("starting: " + " ".join(prefix + ["server"]))
-    subprocess.Popen(prefix + ["server"], env=env, stdout=log, stderr=log, stdin=devnull, start_new_session=True)
+    subprocess.Popen(prefix + ["server"], env=env, stdout=log, stderr=log, stdin=devnull, **procs.detached())
     for _ in range(60):
         if running(name, env):
             say("server running again")
