@@ -6,25 +6,28 @@ Writes .groove/.cache/pending-capture.md with today's commits (since midnight) a
 Silent outside groove repos, outside git repos and in a herdr worker's worktree, whose record belongs in the hub
 (#22). Never fails the turn. Python 3.9 compatible.
 """
+from __future__ import annotations
+
 import os
 import shutil
 import subprocess
 import sys
 from datetime import datetime
+from typing import Tuple
 
 sys.path.insert(0, os.path.join(os.environ.get("CLAUDE_PLUGIN_ROOT")
                                 or os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
 from groove import worker  # noqa: E402
 
 
-def git(root, *args):
+def git(root: str, *args: str) -> Tuple[int, str]:
     """(exit code, output without its final newlines)."""
     r = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, encoding="utf-8",
                        errors="replace", timeout=10)
     return r.returncode, r.stdout.rstrip("\n")
 
 
-def main():
+def main() -> None:
     root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     if not os.path.isfile(os.path.join(root, ".groove", "index.md")) or not shutil.which("git"):
         return

@@ -9,11 +9,14 @@ Adds groove's context at session start, on resume and fork, after /clear and aft
 No network calls. Silent outside groove repos (no .groove/index.md).
 Python 3.9 compatible.
 """
+from __future__ import annotations
+
 import json
 import os
 import re
 import sys
 from datetime import date
+from typing import Callable, Dict, List
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
@@ -23,11 +26,11 @@ sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
 WINDOWS = os.name == "nt"
 WINDOWS_RULE = ('On Windows, run the `python3 ...` commands skills give as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/py" ...`: '
                 '`python3` may be the Microsoft Store placeholder.')
-from groove import config, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
+from groove import Frontmatter, config, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
 
 
-def rules(cfg):
-    out = []
+def rules(cfg: Frontmatter) -> str:
+    out: List[str] = []
     for name in sorted(os.listdir(os.path.join(PLUGIN_ROOT, "instructions"))):
         if not name.endswith(".md"):
             continue
@@ -48,7 +51,7 @@ def rules(cfg):
     return "\n\n".join(out)
 
 
-def legacy_setup():
+def legacy_setup() -> bool:
     """True when the repo still carries the 0.x install (copied skills or hook scripts)."""
     skills = os.path.join(ROOT, ".agents", "skills")
     if os.path.isdir(skills) and any(n.startswith("groove") for n in os.listdir(skills)):
@@ -56,10 +59,10 @@ def legacy_setup():
     return ".groove/hooks/claude/" in read(os.path.join(ROOT, ".claude", "settings.json"))
 
 
-def status_lines(cfg):
-    lines = []
+def status_lines(cfg: Frontmatter) -> str:
+    lines: List[str] = []
 
-    def add(fn):
+    def add(fn: Callable[[], str]) -> None:
         try:
             line = fn()
             if line:
@@ -67,7 +70,7 @@ def status_lines(cfg):
         except Exception:
             pass
 
-    def version():
+    def version() -> str:
         installed, repo = plugin_version(), get(cfg, "groove-version", "0.0.0")
         if legacy_setup() or version_tuple(repo) < (1, 0, 0):
             return "This repo still has the groove 0.x setup. Run `/groove:admin-update` to move it to the plugin."
@@ -75,7 +78,7 @@ def status_lines(cfg):
             return "groove {} is installed but this repo is at {}. Run `/groove:admin-update` to apply its migrations.".format(installed, repo)
         return ""
 
-    def today_log():
+    def today_log() -> str:
         path = os.path.join(ROOT, ".groove", "memory", "daily", date.today().isoformat() + ".md")
         if not os.path.exists(path):
             return "Today's log: not started (`/groove:daily-start` creates it)."
@@ -86,7 +89,7 @@ def status_lines(cfg):
         entries = len(re.findall(r"^### ", work, re.M))
         return "Today's log: {} Work log {}.".format(entries, "entry" if entries == 1 else "entries")
 
-    def pending_capture():
+    def pending_capture() -> str:
         text = read(os.path.join(ROOT, ".groove", ".cache", "pending-capture.md"))
         if not text.strip():
             return ""
@@ -94,17 +97,17 @@ def status_lines(cfg):
         return "Unsaved session capture from {}: review it with `/groove:daily-end` or `/groove:work-compound`.".format(
             m.group(1) if m else "a previous session")
 
-    def tasks():
+    def tasks() -> str:
         if not os.path.exists(os.path.join(ROOT, "backlog.config.yml")):
             return "Tasks: not set up yet (`/groove:admin-install`)."
         # Read the task files directly (lib/groove.py): fast, and no CLI needed.
-        counts = {}
+        counts: Dict[str, int] = {}
         for t in task_files(ROOT):
             counts[t.get("status", "?")] = counts.get(t.get("status", "?"), 0) + 1
         parts = ["{} {}".format(counts[s], s) for s in ("In Progress", "To Do") if counts.get(s)]
         return "Tasks: " + (", ".join(parts) if parts else "none open") + " (`/groove:task-list` for details)."
 
-    def decided():
+    def decided() -> str:
         ds = decisions(ROOT)
         if not ds:
             return ""
@@ -114,7 +117,7 @@ def status_lines(cfg):
             len(active), ds[-1]["id"], ds[-1]["date"][:10],
             "; {} deviation{} due for review".format(len(due), "" if len(due) == 1 else "s") if due else "")
 
-    def graph():
+    def graph() -> str:
         path = get(cfg, "graph.path")
         if not path:
             return ""
@@ -127,7 +130,7 @@ def status_lines(cfg):
     return "## Status\n" + "\n".join(lines) if lines else ""
 
 
-def identity():
+def identity() -> str:
     path = os.path.join(ROOT, ".groove", "IDENTITY.md")
     text = read(path).strip()
     if not text:
@@ -138,12 +141,13 @@ def identity():
     return "## Identity (.groove/IDENTITY.md)\n\n" + text
 
 
-def build():
+def build() -> str:
     if not read(os.path.join(ROOT, ".groove", "index.md")):
         return ""
     cfg = config(ROOT)
     parts = ["<!-- groove {} -->".format(plugin_version())]
-    for fn in (lambda: rules(cfg), lambda: status_lines(cfg), identity):
+    parts_of: List[Callable[[], str]] = [lambda: rules(cfg), lambda: status_lines(cfg), identity]
+    for fn in parts_of:
         try:
             part = fn()
             if part:
@@ -153,7 +157,7 @@ def build():
     return "\n\n".join(parts)
 
 
-def worker_note(task_id, hub):
+def worker_note(task_id: str, hub: str) -> str:
     """A worker in a task's worktree gets this instead of groove's context (#22): its record belongs in the hub."""
     where = hub or "the hub repo"
     return ("<!-- groove {} -->\n\n# groove: worker for {}\n\nThis session is a herdr worker for task {}, in that task's "
@@ -163,7 +167,7 @@ def worker_note(task_id, hub):
             "when it parks the task.").format(plugin_version(), task_id, task_id, where, task_id)
 
 
-def main():
+def main() -> None:
     if os.path.exists(os.path.join(ROOT, ".groove", "index.md")):
         w = worker(ROOT)
         if w:
