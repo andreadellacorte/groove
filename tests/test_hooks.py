@@ -18,6 +18,8 @@ HOOK_FILES = sorted(p for p in HOOKS.iterdir() if p.suffix == ".py")
 LAUNCHER = HOOKS / "py"
 HOOKS_JSON = [HOOKS / "hooks.json", ROOT / "grooveherdr" / "hooks" / "hooks.json"]
 WINDOWS = os.name == "nt"
+# Python code with no quotes in it: Git Bash's sh, started from Windows, re-parses its command line and drops them.
+ECHO = "import sys; print(sys.argv[1])"
 
 
 def hook_commands():
@@ -148,22 +150,22 @@ class Launcher(unittest.TestCase):
         real = sys.executable.replace("\\", "/")
         placeholder = 'echo "Python was not found; run without arguments to install from the Microsoft Store" >&2; exit 9009'
         d = self.shims(python3=placeholder, python='exec "{}" "$@"'.format(real))
-        r = self.launch("-c", "print('real')", path=d)
+        r = self.launch("-c", ECHO, "real", path=d)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "real"), r.stderr)
         d = self.shims(python3=placeholder, python=placeholder,
                        py='[ "$1" = -3 ] || exit 2; shift; exec "{}" "$@"'.format(real))
-        r = self.launch("-c", "print('py -3')", path=d)
+        r = self.launch("-c", ECHO, "py -3", path=d)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "py -3"), r.stderr)
 
     def test_skips_a_python_older_than_3_9(self):
         old = 'case "$*" in *version_info*) exit 1;; esac; echo old'
         d = self.shims(python3=old, python='exec "{}" "$@"'.format(sys.executable.replace("\\", "/")))
-        self.assertEqual(self.launch("-c", "print('new')", path=d).stdout.strip(), "new")
+        self.assertEqual(self.launch("-c", ECHO, "new", path=d).stdout.strip(), "new")
 
     def test_groove_python_comes_first(self):
         d = self.shims(python3='exec "{}" "$@"'.format(sys.executable.replace("\\", "/")),
                        mypy='[ "$1" = --flag ] || exit 2; shift; exec "{}" "$@"'.format(sys.executable.replace("\\", "/")))
-        r = self.launch("-c", "print('chosen')", path=d, env={"GROOVE_PYTHON": "mypy --flag"})
+        r = self.launch("-c", ECHO, "chosen", path=d, env={"GROOVE_PYTHON": "mypy --flag"})
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "chosen"), r.stderr)
 
     def test_no_python_says_so_and_exits_1(self):
