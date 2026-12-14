@@ -5,16 +5,16 @@
       {
         "matcher": "startup|resume|clear|compact|fork",
         "hooks": [
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.py\"", "timeout": 15 }
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.py\"", "timeout": 15 }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-capture.sh\"", "timeout": 15 },
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/daily-end-reminder.sh\"", "timeout": 5 },
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/worklog-gate.py\"", "timeout": 15 }
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-capture.py\"", "timeout": 15 },
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/daily-end-reminder.py\"", "timeout": 5 },
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/worklog-gate.py\"", "timeout": 15 }
         ]
       }
     ]

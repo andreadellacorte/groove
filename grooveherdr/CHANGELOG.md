@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-14
+
+### 🔧 Changes
+
+- **Folders per platform (#66).** grooveherdr gets its config, state, cache and temp folders from one place, `scripts/dirs.py`. Linux and macOS paths don't move: the XDG variables when they're set, else `~/.config`, `~/.local/state` and `~/.cache`. On Windows the fallbacks are `%APPDATA%` and `%LOCALAPPDATA%`, and the temp folder is Python's. herdr's own variables still come first.
+- **The SessionStart hook runs through `hooks/py`**, the same launcher as groove's hooks, so it finds a real Python on Windows.
+
+grooveherdr's space doesn't run on Windows yet: that's the next step for #66.
+
 ## [0.15.0] - 2026-12-09
 
 ### ✨ New

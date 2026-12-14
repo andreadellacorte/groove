@@ -202,7 +202,7 @@ this repo also ships a second plugin, [grooveherdr](grooveherdr/README.md), for 
 
 ### plugin hooks
 
-these come with the plugin and run outside the model. every one of them does nothing in a repo without `.groove/index.md`.
+these come with the plugin and run outside the model. every one of them does nothing in a repo without `.groove/index.md`. they're python, run through `hooks/py`, which picks the first real python 3.9 or later of `python3`, `python` and `py -3` (`GROOVE_PYTHON` names another).
 
 | hook | event | what it does |
 |---|---|---|
@@ -238,7 +238,7 @@ they're committed like the rest of `.groove/`, so the team shares them; add `hoo
 
 - claude code
 - git
-- bash and python 3.9 or later, as `python3` (the hooks use them), so macos or linux. windows isn't supported yet; #66 has a user's notes on getting it running (the hooks need a real `python3` on PATH, and grooveherdr's space needs a workaround)
+- python 3.9 or later, as `python3`, `python` or `py -3` (the hooks find whichever is real). linux, macos and windows; on windows, git for windows, which claude code already needs (the hooks run in its git bash). grooveherdr's space doesn't run on windows yet (#66)
 - the [backlog.md](https://github.com/MrLesk/Backlog.md) cli (`backlog`) on the path claude code runs with; admin-install installs it when npm is there (skills fall back to the task files without it)
 - [herdr](https://github.com/herdrdev/herdr), only for herdr sessions and grooveherdr
 

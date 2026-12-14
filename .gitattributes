@@ -1,0 +1,5 @@
+# Shell scripts keep LF line endings everywhere: Git for Windows checks text out with CRLF by default
+# (core.autocrlf=true), and sh in Git Bash can't run a script with a \r on every line (#66).
+hooks/py text eol=lf
+grooveherdr/hooks/py text eol=lf
+*.sh text eol=lf

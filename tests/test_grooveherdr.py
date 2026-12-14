@@ -312,6 +312,76 @@ class ScratchFolders(unittest.TestCase):
         self.assertTrue(self.g.is_temp(os.path.expanduser("~/.cache/groove-herdr-check/fixture")), "the default")
 
 
+
+class PlatformDirs(unittest.TestCase):
+    """#66: scripts/dirs.py, the one place grooveherdr works out its config, state, cache and temp folders."""
+    VARS = ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "APPDATA", "LOCALAPPDATA", "TMPDIR", "TEMP", "TMP",
+            "HERDR_PLUGIN_CONFIG_DIR", "HERDR_PLUGIN_STATE_DIR")
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import dirs
+        self.d = dirs
+        self.saved = {k: os.environ.pop(k, None) for k in self.VARS}
+        self.windows = dirs.WINDOWS
+
+    def tearDown(self):
+        self.d.WINDOWS = self.windows
+        for k, v in self.saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+    def test_linux_and_macos_paths_dont_move(self):
+        self.d.WINDOWS = False
+        home = os.path.expanduser("~")
+        self.assertEqual(self.d.config_home(), os.path.join(home, ".config"))
+        self.assertEqual(self.d.state_home(), os.path.join(home, ".local", "state"))
+        self.assertEqual(self.d.cache_home(), os.path.join(home, ".cache"))
+        self.assertEqual(self.d.herdr("config.toml"), os.path.join(home, ".config", "herdr", "config.toml"))
+        self.assertEqual(self.d.plugin_config_dir(), os.path.join(home, ".config", "herdr", "plugins", "config", "grooveherdr"))
+        self.assertEqual(self.d.state_dir(), os.path.join(home, ".local", "state", "grooveherdr"))
+
+    def test_windows_uses_appdata(self):
+        self.d.WINDOWS = True
+        os.environ.update(APPDATA="C:/Users/u/AppData/Roaming", LOCALAPPDATA="C:/Users/u/AppData/Local")
+        self.assertEqual(self.d.config_home(), "C:/Users/u/AppData/Roaming")
+        self.assertEqual(self.d.state_home(), "C:/Users/u/AppData/Local")
+        self.assertEqual(self.d.cache_home(), "C:/Users/u/AppData/Local")
+        os.environ.pop("APPDATA")
+        self.assertEqual(self.d.config_home(), os.path.join(os.path.expanduser("~"), "AppData", "Roaming"))
+
+    def test_xdg_and_herdr_variables_win(self):
+        for windows in (False, True):
+            self.d.WINDOWS = windows
+            os.environ.update(XDG_CONFIG_HOME="/x/config", XDG_STATE_HOME="/x/state", XDG_CACHE_HOME="/x/cache",
+                              APPDATA="/appdata", LOCALAPPDATA="/local")
+            self.assertEqual((self.d.config_home(), self.d.state_home(), self.d.cache_home()),
+                             ("/x/config", "/x/state", "/x/cache"))
+            os.environ.update(HERDR_PLUGIN_CONFIG_DIR="/h/config", HERDR_PLUGIN_STATE_DIR="/h/state")
+            self.assertEqual((self.d.plugin_config_dir(), self.d.state_dir()), ("/h/config", "/h/state"))
+            for k in self.VARS:
+                os.environ.pop(k, None)
+
+    def test_temp_dir_reads_the_variables_each_time(self):
+        os.environ["TMPDIR"] = "/one"
+        self.assertEqual(self.d.temp_dir(), "/one")
+        os.environ["TMPDIR"] = "/two"
+        self.assertEqual(self.d.temp_dir(), "/two")
+        os.environ.pop("TMPDIR")
+        os.environ["TEMP"] = "C:/Temp"
+        self.assertEqual(self.d.temp_dir(), "C:/Temp")
+        os.environ.pop("TEMP")
+        self.assertTrue(os.path.isdir(self.d.temp_dir()))
+
+    def test_no_script_hard_codes_a_folder(self):
+        for f in sorted(list(SCRIPTS.glob("*.py")) + list((HERDR / "hooks").glob("*.py"))):
+            if f.name == "dirs.py":
+                continue
+            with self.subTest(file=f.name):
+                self.assertNotRegex(f.read_text(encoding="utf-8"),
+                                    r'XDG_(CONFIG|STATE|CACHE)_HOME|"~/\.config|"~/\.local|"~/\.cache|"/tmp"')
+
 class CheckResume(unittest.TestCase):
     def test_counts_agents_with_groove_context_after_the_restart(self):
         t = Path(tempfile.mkdtemp())

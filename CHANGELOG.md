@@ -6,6 +6,19 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+**Upgrading:** nothing to migrate. The hooks change with the plugin.
+
+### ✨ New
+
+- **groove runs on Windows (#66).** It needs Git for Windows, which Claude Code already asks for, and Python 3.9 or later from python.org or the Microsoft Store.
+  - Every hook now runs through `hooks/py`, a small `sh` launcher. It runs the first of `python3`, `python` and `py -3` that is a real Python 3.9 or later, so the Microsoft Store's `python3` placeholder ("Python was not found") is skipped. `GROOVE_PYTHON` names another interpreter. It runs Python in UTF-8 mode unless `PYTHONUTF8` is set, so the Windows console's code page can't break a hook.
+  - On Windows, the session context tells Claude to run the skills' `python3 …` commands through the same launcher.
+  - `/groove:admin-doctor` checks that the launcher finds Python and that hook output is UTF-8.
+
+### 🔧 Changes
+
+- **The hooks need Python only.** `session-capture` and `daily-end-reminder` are now Python (`hooks/session-capture.py`, `hooks/daily-end-reminder.py`), with the same behaviour. The bash versions are gone.
+
 ## [2.6.2] - 2026-12-08
 
 **Upgrading:** nothing to migrate.

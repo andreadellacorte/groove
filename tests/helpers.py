@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -94,5 +95,5 @@ def run_hook(script, stdin_obj, project_dir, extra_env=None, args=()):
     env["CLAUDE_PROJECT_DIR"] = str(project_dir)
     env["CLAUDE_PLUGIN_ROOT"] = str(ROOT)
     env.update(extra_env or {})
-    cmd = ["python3", str(script), *args] if str(script).endswith(".py") else ["bash", str(script), *args]
+    cmd = [sys.executable, str(script), *args] if str(script).endswith(".py") else ["bash", str(script), *args]
     return subprocess.run(cmd, input=json.dumps(stdin_obj), capture_output=True, text=True, env=env, cwd=str(project_dir))

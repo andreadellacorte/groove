@@ -2,6 +2,8 @@
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -69,8 +71,8 @@ class Install(unittest.TestCase):
         repo = make_repo(index_md=None)
         git(repo, "config", "user.name", "Ada Lovelace")
         no_herdr = tempfile.mkdtemp(prefix="groove-bin-")
-        for tool in ("git", "python3"):
-            os.symlink(shutil.which(tool), os.path.join(no_herdr, tool))
+        for tool, target in (("git", shutil.which("git")), ("python3", sys.executable), ("sh", shutil.which("sh"))):
+            os.symlink(target, os.path.join(no_herdr, tool))  # sh: groove's hooks run through it
         r = run(INSTALL, repo, env={"PATH": no_herdr})
         self.assertEqual(r.returncode, 0, r.stderr)
         index = (repo / ".groove" / "index.md").read_text()
@@ -260,6 +262,23 @@ class Doctor(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("All checks passed.", r.stdout)
         self.assertIn("ℹ backlog isn't on PATH", r.stdout)
+        self.assertRegex(r.stdout, r"python\n  ✓ hooks run Python 3\.\d+\.\d+ \(.+\)\n  ✓ hook output is UTF-8\n")
+
+    def test_hook_output_not_utf8(self):
+        r = run(DOCTOR, make_repo(), env={"PYTHONIOENCODING": "latin-1"})
+        self.assertRegex(r.stdout, r"✗ hook output is \S+, not UTF-8")
+
+    @unittest.skipIf(os.name == "nt", "a PATH with sh and no Python")
+    def test_no_python_for_the_hooks(self):
+        repo = make_repo()
+        bindir = tempfile.mkdtemp(prefix="groove-bin-")
+        for tool in ("sh", "git"):
+            os.symlink(shutil.which(tool), os.path.join(bindir, tool))
+        env = dict(os.environ, PATH=bindir, CLAUDE_PROJECT_DIR=str(repo), CLAUDE_PLUGIN_ROOT=str(ROOT))
+        env.pop("GROOVE_PYTHON", None)
+        r = subprocess.run([sys.executable, str(DOCTOR)], capture_output=True, text=True, env=env, cwd=str(repo))
+        self.assertIn("✗ the hooks' launcher found no Python 3.9 or later", r.stdout)
+        self.assertIn("set GROOVE_PYTHON", r.stdout)
 
     def test_problems_come_with_fixes(self):
         repo = make_repo(with_section(INDEX.replace("2.0.0", "1.0.0"), "git:\n  memory: commit-all\ngraph:\n  path: graph"))

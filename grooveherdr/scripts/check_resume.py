@@ -22,6 +22,7 @@ import sys
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dirs  # noqa: E402
 from groovespaces import groovespace_of, herdr_list, load_json, read  # noqa: E402
 
 MARKER = "This repo uses groove"
@@ -59,8 +60,7 @@ def main():
     a = ap.parse_args()
     since = a.since
     if since is None:
-        state = os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(
-            os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "grooveherdr")
+        state = dirs.state_dir()
         since = (load_json(read(os.path.join(state, "last-restart.json"))) or {}).get("restarted_unix")
     if since is None:
         sys.exit("no restart recorded: pass --since")
