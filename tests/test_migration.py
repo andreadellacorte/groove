@@ -26,7 +26,7 @@ def legacy_repo():
                          ("my-own-skill", "someone/else")]:
         (agents / name).mkdir()
         (agents / name / "SKILL.md").write_text("---\nname: {}\n---\n".format(name))
-        os.symlink("../../.agents/skills/" + name, str(claude / name))
+        os.symlink(os.path.join("..", "..", ".agents", "skills", name), str(claude / name), target_is_directory=True)
         lock["skills"][name] = {"source": source}
     (repo / "skills-lock.json").write_text(json.dumps(lock))
     hooks = repo / ".groove" / "hooks" / "claude"

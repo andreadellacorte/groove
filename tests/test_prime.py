@@ -148,12 +148,12 @@ class WindowsRule(unittest.TestCase):
         self.assertNotIn("hooks/py", mod.rules({}))
         mod.WINDOWS = True
         rules = mod.rules({})
-        self.assertIn('`sh "{}/hooks/py" ...`'.format(mod.PLUGIN_ROOT), rules)
+        self.assertIn('`sh "{}/hooks/py" ...`'.format(mod.PLUGIN_ROOT.replace("\\", "/")), rules)
         self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", rules)
 
     def test_fits_the_budget_on_windows(self):
         mod = self.load()
-        self.assertLess(len(mod.WINDOWS_RULE), 400)
+        self.assertLess(len(mod.WINDOWS_RULE), 160)
 
 if __name__ == "__main__":
     unittest.main()

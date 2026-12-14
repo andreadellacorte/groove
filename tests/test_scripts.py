@@ -67,6 +67,7 @@ class Install(unittest.TestCase):
         self.assertEqual(settings["enabledPlugins"], {"x@y": True, "groove@groove": True})
         self.assertIn("groove", settings["extraKnownMarketplaces"])
 
+    @unittest.skipIf(os.name == "nt", "sh stubs on PATH can't stand in for Windows commands")
     def test_decides_rather_than_asks(self):
         repo = make_repo(index_md=None)
         git(repo, "config", "user.name", "Ada Lovelace")
@@ -93,6 +94,7 @@ class Install(unittest.TestCase):
         run(INSTALL, repo, env={"PATH": no_herdr})
         self.assertEqual((repo / ".groove" / "IDENTITY.md").read_text(), "mine\n", "never overwritten")
 
+    @unittest.skipIf(os.name == "nt", "sh stubs on PATH can't stand in for Windows commands")
     def test_herdr_on_path_turns_herdr_sessions_on(self):
         repo = make_repo(index_md=None)
         path = stub_bin(herdr="exit 0") + os.pathsep + SYSTEM_PATH
@@ -106,6 +108,7 @@ class Install(unittest.TestCase):
         self.assertIn("initialised this folder as a repository", r.stdout)
         self.assertTrue(os.path.isdir(os.path.join(folder, ".git")))
 
+    @unittest.skipIf(os.name == "nt", "sh stubs on PATH can't stand in for Windows commands")
     def test_installs_the_backlog_cli_with_npm(self):
         repo = make_repo(index_md=None)
         bindir = tempfile.mkdtemp(prefix="groove-bin-")
@@ -119,6 +122,7 @@ class Install(unittest.TestCase):
         with open(os.path.join(bindir, "npm-args")) as f:
             self.assertEqual(f.read().strip(), "install -g backlog.md")
 
+    @unittest.skipIf(os.name == "nt", "sh stubs on PATH can't stand in for Windows commands")
     def test_grooveherdr_in_one_step(self):
         repo = make_repo(index_md=None)
         plugin = tempfile.mkdtemp(prefix="grooveherdr-")
@@ -185,7 +189,7 @@ class Install(unittest.TestCase):
         git(os.path.join(parent, "notes"), "config", "user.name", "Sam Example")
         git(os.path.join(parent, "notes"), "config", "user.email", "sam@example.com")
         r = run(INSTALL, repo, "--no-doctor", env=env)
-        self.assertIn("../notes: Sam Example <sam@example.com>", r.stdout, "the identity next door, for the user to pick")
+        self.assertIn(os.path.join("..", "notes") + ": Sam Example <sam@example.com>", r.stdout, "the identity next door, for the user to pick")
         self.assertIn("--identity-from", r.stdout)
         self.assertEqual(run(INSTALL, repo, "--no-doctor", "--identity-from", "../elsewhere", env=env).returncode, 2)
         r = run(INSTALL, repo, "--no-doctor", "--identity-from", "../notes", env=env)
