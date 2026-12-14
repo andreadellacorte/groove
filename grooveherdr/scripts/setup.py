@@ -25,7 +25,6 @@ Python 3.9, standard library only.
 import argparse
 import os
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -33,6 +32,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import dirs  # noqa: E402
+import procs  # noqa: E402
 import runner  # noqa: E402
 import space  # noqa: E402
 BEGIN = "# >>> grooveherdr (added by grooveherdr's setup.py; `setup.py remove` takes it out)"
@@ -45,7 +45,10 @@ def default_config():
 
 def block(with_ui_table=True, run=None):
     # through the runner in grooveherdr's config folder, not the install path, which changes on plugin update
-    line_cmd = "{} groovespaces.py --line".format(shlex.quote(run or runner.runner_path()))
+    # herdr runs tab-bar commands with `sh -lc`, and on Windows with `cmd.exe /d /c`
+    line_cmd = procs.command_line(runner.runner_argv(run) + ["groovespaces.py", "--line"],
+                                  "cmd" if procs.WINDOWS else "sh")
+    suffix = "-windows" if procs.WINDOWS else ""  # herdr-plugin.toml's Windows actions (no sh, python3 unreliable)
     parts = [BEGIN]
     if with_ui_table:
         parts += ["[ui]", 'agent_panel_sort = "priority"', ""]
@@ -59,13 +62,13 @@ def block(with_ui_table=True, run=None):
         "[[keys.command]]",
         'key = "prefix+alt+g"',
         'type = "plugin_action"',
-        'command = "grooveherdr.open"',
+        'command = "grooveherdr.open{}"'.format(suffix),
         'description = "grooveherdr: open"',
         "",
         "[[keys.command]]",
         'key = "prefix+alt+b"',
         'type = "plugin_action"',
-        'command = "grooveherdr.board"',
+        'command = "grooveherdr.board{}"'.format(suffix),
         'description = "grooveherdr: board"',
         END,
     ]

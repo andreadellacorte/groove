@@ -28,7 +28,7 @@ jobs:
 
   windows:
     # groove's hooks and scripts on Windows (#66): the hook commands run through hooks/py in Git Bash, as Claude Code
-    # runs them there. grooveherdr's suite isn't here yet: its space needs AF_UNIX, curses and a POSIX runner.
+    # runs them there; then grooveherdr's platform tests.
     name: tests (windows-latest)
     runs-on: windows-latest
     defaults:
@@ -46,6 +46,15 @@ jobs:
         env:
           PYTHONUTF8: '1'   # the tests read files and scripts' output as UTF-8, as the hooks' launcher runs them
         run: python -m unittest -v test_hooks test_prime test_lib test_scripts test_skills test_migration
+      - name: Run grooveherdr's platform tests
+        working-directory: tests
+        env:
+          PYTHONUTF8: '1'
+        # the parts of grooveherdr that differ on Windows: folders, processes, the runner, the manifest, the CLI-built
+        # space, the board without curses, py.cmd. The rest of its suite fakes herdr with sh scripts.
+        run: >-
+          python -m unittest -v test_grooveherdr.PlatformDirs test_grooveherdr.ScratchFolders test_grooveherdr.Procs
+          test_grooveherdr.WindowsRunner test_grooveherdr.Manifest test_grooveherdr.BoardWithoutCurses
 
   python39:
     name: tests (python 3.9)

@@ -6,17 +6,19 @@ is Python's (tempfile.gettempdir(): $TMPDIR, %TEMP%, /tmp...). herdr's own varia
 $HERDR_PLUGIN_STATE_DIR, $HERDR_CONFIG_PATH) still come first where the callers read them: these are the fallbacks.
 Python 3.9, standard library only.
 """
+from __future__ import annotations
+
 import os
 import tempfile
 
 WINDOWS = os.name == "nt"
 
 
-def _home(*parts):
+def _home(*parts: str) -> str:
     return os.path.join(os.path.expanduser("~"), *parts)
 
 
-def config_home():
+def config_home() -> str:
     """$XDG_CONFIG_HOME, else %APPDATA% on Windows, else ~/.config."""
     if os.environ.get("XDG_CONFIG_HOME"):
         return os.environ["XDG_CONFIG_HOME"]
@@ -25,7 +27,7 @@ def config_home():
     return _home(".config")
 
 
-def state_home():
+def state_home() -> str:
     """$XDG_STATE_HOME, else %LOCALAPPDATA% on Windows, else ~/.local/state."""
     if os.environ.get("XDG_STATE_HOME"):
         return os.environ["XDG_STATE_HOME"]
@@ -34,7 +36,7 @@ def state_home():
     return _home(".local", "state")
 
 
-def cache_home():
+def cache_home() -> str:
     """$XDG_CACHE_HOME, else %LOCALAPPDATA% on Windows, else ~/.cache."""
     if os.environ.get("XDG_CACHE_HOME"):
         return os.environ["XDG_CACHE_HOME"]
@@ -43,7 +45,7 @@ def cache_home():
     return _home(".cache")
 
 
-def temp_dir():
+def temp_dir() -> str:
     """The variables tempfile checks, in its order, read each time (gettempdir() caches its first answer), then
     gettempdir() itself: /tmp on Linux and macOS, %LOCALAPPDATA%\\Temp on Windows."""
     for var in ("TMPDIR", "TEMP", "TMP"):
@@ -52,16 +54,16 @@ def temp_dir():
     return tempfile.gettempdir()
 
 
-def herdr(*parts):
+def herdr(*parts: str) -> str:
     """A path in herdr's config folder: <config home>/herdr/..."""
     return os.path.join(config_home(), "herdr", *parts)
 
 
-def plugin_config_dir():
+def plugin_config_dir() -> str:
     """grooveherdr's config folder as herdr lays it out, for when herdr hasn't told us ($HERDR_PLUGIN_CONFIG_DIR)."""
     return os.environ.get("HERDR_PLUGIN_CONFIG_DIR") or herdr("plugins", "config", "grooveherdr")
 
 
-def state_dir():
+def state_dir() -> str:
     """grooveherdr's state folder: $HERDR_PLUGIN_STATE_DIR when herdr runs us, else <state home>/grooveherdr."""
     return os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(state_home(), "grooveherdr")

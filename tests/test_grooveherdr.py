@@ -309,7 +309,8 @@ class ScratchFolders(unittest.TestCase):
         self.assertFalse(self.g.is_temp("/home/someone/.cache-not/hub"), "a prefix of a name isn't the folder")
         self.assertFalse(self.g.is_temp("/home/someone/work/hub"))
         os.environ.pop("XDG_CACHE_HOME")
-        self.assertTrue(self.g.is_temp(os.path.expanduser("~/.cache/groove-herdr-check/fixture")), "the default")
+        import dirs  # ~/.cache on Linux and macOS (PlatformDirs pins it), %LOCALAPPDATA% on Windows
+        self.assertTrue(self.g.is_temp(os.path.join(dirs.cache_home(), "groove-herdr-check", "fixture")), "the default")
 
 
 
@@ -381,6 +382,186 @@ class PlatformDirs(unittest.TestCase):
             with self.subTest(file=f.name):
                 self.assertNotRegex(f.read_text(encoding="utf-8"),
                                     r'XDG_(CONFIG|STATE|CACHE)_HOME|"~/\.config|"~/\.local|"~/\.cache|"/tmp"')
+
+
+class Procs(unittest.TestCase):
+    """#66: scripts/procs.py, what differs between POSIX and Windows for processes and command lines."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import procs
+        self.p = procs
+
+    def test_command_line_per_shell(self):
+        argv = ["C:/Program Files/Python/python.exe", "it's run.py", "board.py"]
+        self.assertEqual(self.p.command_line(argv, "powershell"),
+                         "& 'C:/Program Files/Python/python.exe' 'it''s run.py' 'board.py'")
+        self.assertEqual(self.p.command_line(argv, "cmd"), '"C:/Program Files/Python/python.exe" "it\'s run.py" board.py')
+        self.assertEqual(self.p.command_line(argv, "sh"), "'C:/Program Files/Python/python.exe' 'it'\"'\"'s run.py' board.py")
+
+    def test_pane_shell(self):
+        self.assertEqual(self.p.pane_shell({"pwsh"}), "powershell")
+        self.assertEqual(self.p.pane_shell({"powershell"}), "powershell")
+        self.assertEqual(self.p.pane_shell({"cmd"}), "cmd")
+        self.assertEqual(self.p.pane_shell({"bash"}), "sh")
+        self.assertEqual(self.p.pane_shell(set()), "powershell" if os.name == "nt" else "sh", "nothing to go on")
+
+    def test_pid_alive_never_kills(self):
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            self.assertTrue(self.p.pid_alive(child.pid))
+            self.assertTrue(self.p.pid_alive(child.pid), "still alive after being asked about")
+            self.assertIsNone(child.poll())
+        finally:
+            child.kill()
+            child.wait()
+        self.assertFalse(self.p.pid_alive(child.pid))
+        self.assertFalse(self.p.pid_alive("x"))
+        self.assertFalse(self.p.pid_alive(0))
+
+    def test_detached(self):
+        if os.name == "nt":
+            self.assertIn("creationflags", self.p.detached())
+        else:
+            self.assertEqual(self.p.detached(), {"start_new_session": True})
+        p = subprocess.Popen([sys.executable, "-c", "print(1)"], stdout=subprocess.PIPE, **self.p.detached())
+        self.assertEqual(p.communicate()[0].strip(), b"1")
+
+
+class WindowsRunner(unittest.TestCase):
+    """#66: on Windows the runner is run.py, started with Python, and everything that records a command uses
+    runner_argv() quoted for the shell that runs it."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import procs
+        import runner
+        self.procs, self.runner = procs, runner
+        self.windows = procs.WINDOWS
+        self.saved = os.environ.get("HERDR_PLUGIN_CONFIG_DIR")
+        self.cfg = tempfile.mkdtemp(prefix="grooveherdr-cfg-")
+        os.environ["HERDR_PLUGIN_CONFIG_DIR"] = self.cfg
+        procs.WINDOWS = True
+
+    def tearDown(self):
+        self.procs.WINDOWS = self.windows
+        if self.saved is None:
+            os.environ.pop("HERDR_PLUGIN_CONFIG_DIR", None)
+        else:
+            os.environ["HERDR_PLUGIN_CONFIG_DIR"] = self.saved
+
+    def test_run_py_runs_a_script_from_the_plugin(self):
+        path = self.runner.ensure_runner()
+        self.assertEqual(os.path.basename(path), "run.py")
+        self.assertEqual(self.runner.runner_argv(path), [sys.executable, path])
+        empty = tempfile.mkdtemp()  # no herdr on PATH: the folder it was written from
+        p = subprocess.run([sys.executable, path, "groovespaces.py", "--help"], capture_output=True, text=True,
+                           env=dict(os.environ, PATH=empty))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("usage: groovespaces.py", p.stdout)
+        p = subprocess.run([sys.executable, path, "groovespaces.py", "--no-such-flag"], capture_output=True,
+                           text=True, env=dict(os.environ, PATH=empty))
+        self.assertEqual(p.returncode, 2, "the script's exit code comes back")
+
+    def test_tab_bar_and_keys(self):
+        import setup
+        block = setup.block(run=os.path.join(self.cfg, "run.py"))
+        line = subprocess.list2cmdline([sys.executable, os.path.join(self.cfg, "run.py"), "groovespaces.py", "--line"])
+        self.assertIn("command = {}".format(setup.toml_string(line)), block, "cmd.exe /d /c runs it on Windows")
+        self.assertIn('command = "grooveherdr.open-windows"', block)
+        self.assertIn('command = "grooveherdr.board-windows"', block)
+        self.procs.WINDOWS = False
+        self.assertIn('command = "grooveherdr.open"\n', setup.block(run="/cfg/run"))
+
+    def test_reply_command(self):
+        import relay
+        path = self.runner.ensure_runner()
+        self.assertEqual(relay.reply_command(), '"{}" "{}" relay.py reply "<your answer>"'.format(sys.executable, path))
+
+    def test_open_builds_the_space_with_the_cli(self):
+        import space
+        calls = []
+
+        def herdr(*args, timeout=30):
+            calls.append(list(args))
+            if args[:2] == ("pane", "split"):
+                return 0, {"result": {"type": "pane_info", "pane": {"pane_id": "w9:p2"}}}
+            return 0, {"result": {}}
+        saved = space.herdr, space.time.sleep
+        space.herdr, space.time.sleep = herdr, lambda s: None
+        try:
+            chat = space.build_space_cli({"root_pane": {"pane_id": "w9:p1"}, "tab": {"tab_id": "w9:t1"},
+                                          "workspace": {"workspace_id": "w9"}}, "C:/work/home", "grooveherdr")
+        finally:
+            space.herdr, space.time.sleep = saved
+        self.assertEqual(chat, "w9:p1")
+        self.assertIn(["pane", "split", "w9:p1", "--direction", "right", "--ratio", "0.5", "--cwd", "C:/work/home",
+                       "--no-focus"], calls)
+        self.assertIn(["pane", "rename", "w9:p1", "chat"], calls)
+        self.assertIn(["pane", "rename", "w9:p2", "board"], calls)
+        self.assertIn(["tab", "rename", "w9:t1", "grooveherdr"], calls)
+        run = [c for c in calls if c[:2] == ["pane", "run"]]
+        self.assertEqual(run, [["pane", "run", "w9:p2", "& '{}' '{}' 'board.py'".format(
+            sys.executable, os.path.join(self.cfg, "run.py"))]], "PowerShell, herdr's default shell on Windows")
+
+
+class Manifest(unittest.TestCase):
+    """#66: herdr-plugin.toml runs on Windows: every action and pane says where it runs, and each POSIX one has a
+    Windows twin that starts Python through scripts/py.cmd (no sh there, python3 may be the Store placeholder)."""
+
+    def items(self):
+        text = (HERDR / "herdr-plugin.toml").read_text(encoding="utf-8")
+        blocks = re.split(r"(?m)^\[\[(actions|panes)\]\]$", text)
+        out = []
+        for kind, body in zip(blocks[1::2], blocks[2::2]):
+            item = {k: v for k, v in re.findall(r'(?m)^(\w+) = (.*)$', body)}
+            out.append((kind, json.loads(item["id"]), item))
+        return text, out
+
+    def test_windows_is_a_platform_and_every_item_says_where(self):
+        text, items = self.items()
+        self.assertRegex(text, r'(?m)^platforms = \["linux", "macos", "windows"\]$')
+        ids = {i for _, i, _ in items}
+        for kind, id_, item in items:
+            with self.subTest(item=id_):
+                platforms = json.loads(item["platforms"])
+                command = json.loads(item["command"])
+                if id_.endswith("-windows"):
+                    self.assertEqual(platforms, ["windows"])
+                    self.assertTrue(command[:4] == ["cmd.exe", "/d", "/c", "scripts\\py.cmd"] or command[0] == "herdr",
+                                    command)
+                    self.assertNotIn("sh", command)
+                else:
+                    self.assertEqual(platforms, ["linux", "macos"])
+                    self.assertIn(id_ + "-windows", ids, "no Windows twin")
+
+    def test_py_cmd_keeps_crlf(self):
+        self.assertTrue((SCRIPTS / "py.cmd").is_file())
+        self.assertIn("*.cmd text eol=crlf", (ROOT / ".gitattributes").read_text())
+
+    @unittest.skipUnless(os.name == "nt", "cmd.exe")
+    def test_py_cmd_finds_python(self):
+        p = subprocess.run(["cmd.exe", "/d", "/c", str(SCRIPTS / "py.cmd"), "-c",
+                            "import sys; print(sys.argv[1], sys.flags.utf8_mode)", "found"],
+                           capture_output=True, text=True, env=dict(os.environ, PYTHONUTF8=""))
+        self.assertEqual((p.returncode, p.stdout.strip()), (0, "found 1"), p.stderr)
+
+
+class BoardWithoutCurses(unittest.TestCase):
+    def test_plain_text_board(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import io
+        import board
+        model = board.build_model(report_with(["blocked", "idle"]))
+        out, saved = io.StringIO(), sys.stdout
+        sys.stdout = out
+        try:
+            board.run_text(lambda full: model, 0, rounds=1)
+        finally:
+            sys.stdout = saved
+        self.assertIn("grooveherdr board", out.getvalue())
+        self.assertIn("pip install windows-curses", out.getvalue())
+
 
 class CheckResume(unittest.TestCase):
     def test_counts_agents_with_groove_context_after_the_restart(self):
