@@ -384,6 +384,80 @@ class PlatformDirs(unittest.TestCase):
                                     r'XDG_(CONFIG|STATE|CACHE)_HOME|"~/\.config|"~/\.local|"~/\.cache|"/tmp"')
 
 
+class Common(unittest.TestCase):
+    """scripts/common.py: the helpers grooveherdr's scripts used to copy, each in one place."""
+    SHARED = ("read", "load_json", "load_file", "load_dict", "version_tuple", "run", "run_all", "herdr_text", "herdr",
+              "herdr_call", "herdr_json")
+    # different functions that happen to share a name: a path in herdr's folder, a check over keep-alive or timed entries
+    SAME_NAME_ONLY = {("dirs.py", "herdr"), ("keepalive.py", "run"), ("timed.py", "run")}
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import common
+        self.c = common
+
+    def test_no_script_copies_them_again(self):
+        for f in sorted(list(SCRIPTS.glob("*.py")) + list((HERDR / "hooks").glob("*.py"))):
+            if f.name == "common.py":
+                continue
+            with self.subTest(file=f.name):
+                defined = re.findall(r"(?m)^def (\w+)\(", f.read_text(encoding="utf-8"))
+                copies = [d for d in defined if d in self.SHARED and (f.name, d) not in self.SAME_NAME_ONLY]
+                self.assertEqual(copies, [], "import it from common.py")
+
+    def test_files_and_json(self):
+        t = Path(tempfile.mkdtemp())
+        (t / "a.json").write_text('{"x": 1}')
+        (t / "list.json").write_text("[1]")
+        (t / "bad.json").write_text("{")
+        self.assertEqual(self.c.read(str(t / "a.json")), '{"x": 1}')
+        self.assertEqual(self.c.read(str(t / "none"), "dflt"), "dflt")
+        self.assertEqual(self.c.load_json("[1, 2]"), [1, 2])
+        self.assertIsNone(self.c.load_json("{"))
+        self.assertEqual(self.c.load_file(str(t / "bad.json"), "dflt"), "dflt")
+        self.assertEqual(self.c.load_dict(str(t / "a.json")), {"x": 1})
+        self.assertEqual(self.c.load_dict(str(t / "list.json")), {}, "not an object")
+        self.assertEqual(self.c.version_tuple("0.9.4"), (0, 9, 4))
+        self.assertEqual(self.c.version_tuple("x"), (0, 0, 0))
+
+    def test_commands(self):
+        say = [sys.executable, "-c", "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"]
+        self.assertEqual(self.c.run(say), (3, "out\n"))
+        self.assertEqual(self.c.run_all(say), (3, "out\nerr"))
+        self.assertEqual(self.c.run(["no-such-command-xyz"]), (1, ""))
+        self.assertEqual(self.c.run_all(["no-such-command-xyz"])[0], 127)
+
+    @unittest.skipIf(os.name == "nt", "a sh stand-in for herdr")
+    def test_herdr_answers(self):
+        bindir = Path(tempfile.mkdtemp())
+        (bindir / "herdr").write_text("""#!/bin/sh
+case "$1" in
+  ok) echo '{"result": {"agents": [1]}}' ;;
+  err) echo '{"error": {"code": "nope"}}'; exit 1 ;;
+  text) echo 'plain words' ;;
+  stderr) echo '{"error": {"code": "x"}}' >&2; exit 2 ;;
+esac
+""")
+        (bindir / "herdr").chmod(0o755)
+        saved = os.environ["PATH"]
+        os.environ["PATH"] = "{}{}{}".format(bindir, os.pathsep, saved)
+        try:
+            self.assertEqual(self.c.herdr("ok"), (0, {"result": {"agents": [1]}}))
+            self.assertEqual(self.c.herdr("text"), (0, {"raw": "plain words"}))
+            self.assertEqual(self.c.herdr("stderr"), (2, {"error": {"code": "x"}}), "stderr when stdout is empty")
+            self.assertEqual(self.c.herdr_call("ok"), (True, {"agents": [1]}))
+            self.assertEqual(self.c.herdr_call("err"), (False, {}))
+            self.assertEqual(self.c.herdr_json("text"), {})
+            self.assertEqual(self.c.herdr_text("text"), (0, "plain words\n"))
+        finally:
+            os.environ["PATH"] = saved
+        os.environ["PATH"] = str(Path(tempfile.mkdtemp()))
+        try:
+            self.assertEqual(self.c.herdr_call("ok"), (False, {}), "no herdr at all")
+        finally:
+            os.environ["PATH"] = saved
+
+
 class Procs(unittest.TestCase):
     """#66: scripts/procs.py, what differs between POSIX and Windows for processes and command lines."""
 

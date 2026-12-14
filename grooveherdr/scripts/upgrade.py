@@ -18,22 +18,14 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import groovespaces  # noqa: E402
+from common import run_all as run  # noqa: E402
 
 VERSION_LINE = re.compile(r"^(groove-version:[ \t]*)(['\"]?)([0-9][0-9A-Za-z.+-]*)\2[ \t]*$", re.M)
-
-
-def run(cmd, cwd=None, timeout=60):
-    try:
-        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=timeout)
-        return p.returncode, ((p.stdout or "") + (p.stderr or "")).strip()
-    except Exception as e:
-        return 127, str(e)
 
 
 def plugins_dir():

@@ -64,6 +64,10 @@ def plugin_config_dir() -> str:
     return os.environ.get("HERDR_PLUGIN_CONFIG_DIR") or herdr("plugins", "config", "grooveherdr")
 
 
-def state_dir() -> str:
-    """grooveherdr's state folder: $HERDR_PLUGIN_STATE_DIR when herdr runs us, else <state home>/grooveherdr."""
-    return os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(state_home(), "grooveherdr")
+def state_dir(create: bool = False) -> str:
+    """grooveherdr's state folder: $HERDR_PLUGIN_STATE_DIR when herdr runs us, else <state home>/grooveherdr. With
+    create, it's made if it doesn't exist."""
+    d = os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(state_home(), "grooveherdr")
+    if create:
+        os.makedirs(d, exist_ok=True)
+    return d

@@ -10,22 +10,13 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), *[".."] * 3))
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import config, dropped_keys, get, plugin_version, project_root, read, version_tuple  # noqa: E402
+from groove import capture as run, config, dropped_keys, legacy_setup, get, plugin_version, project_root, read, version_tuple  # noqa: E402
 
 MEMORY_FOLDERS = ["daily", "weekly", "monthly", "specs", "learned"]
-
-
-def run(cmd, root, timeout=20):
-    try:
-        r = subprocess.run(cmd, cwd=root, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=timeout)
-        return r.returncode, r.stdout + r.stderr
-    except Exception as e:
-        return 127, str(e)
 
 
 class Report:
@@ -63,19 +54,6 @@ def check_versions(rep, cfg):
         rep.ok("plugin {}, repo {}".format(plugin or "?", repo))
 
 
-def legacy_setup(root):
-    found = []
-    for pattern, what in [(".agents/skills/groove*", ".agents/skills/groove*"), (".claude/skills/groove*", ".claude/skills/groove*")]:
-        if glob.glob(os.path.join(root, pattern)):
-            found.append(what)
-    settings = read(os.path.join(root, ".claude", "settings.json"))
-    if ".groove/hooks/claude/" in settings or ".agents/skills/groove" in settings:
-        found.append("hook commands in .claude/settings.json")
-    if glob.glob(os.path.join(root, ".groove", "hooks", "claude", "*")):
-        found.append(".groove/hooks/claude/")
-    return found
-
-
 def check_setup(rep, root, cfg):
     rep.group("setup")
     old = legacy_setup(root)
@@ -105,7 +83,7 @@ def check_stores(rep, root, cfg):
     if glob.glob(os.path.join(root, ".groove", "tasks", "*--*.md")):
         rep.bad("1.x task files left in .groove/tasks/", "run: /groove:admin-update")
     if shutil.which("backlog"):
-        code, out = run(["backlog", "doctor"], root)
+        code, out = run(["backlog", "doctor"], root, 20)
         if code == 0:
             rep.ok("backlog on PATH for Claude Code; backlog doctor is clean")
         else:
@@ -124,7 +102,7 @@ def check_stores(rep, root, cfg):
         rep.info("herdr: off")
     elif not shutil.which("herdr"):
         rep.bad("herdr is on but isn't on PATH", "see the herdr section of the README")
-    elif run(["herdr", "workspace", "list"], root)[0] != 0:
+    elif run(["herdr", "workspace", "list"], root, 20)[0] != 0:
         rep.bad("herdr is on but isn't running", "start herdr, then run this again")
     else:
         rep.ok("herdr: on, running")
@@ -214,7 +192,7 @@ def check_python(rep, root):
         rep.bad("no sh on PATH, so groove's hooks can't start",
                 "on Windows, install Git for Windows (Claude Code runs hooks in its Git Bash)")
         return
-    code, out = run(["sh", launcher, "-c", PROBE], root)
+    code, out = run(["sh", launcher, "-c", PROBE], root, 20)
     try:
         found = json.loads(out.strip().splitlines()[-1])
     except Exception:
@@ -237,7 +215,7 @@ def main():
     root = project_root()
     rep = Report()
     rep.group("repo")
-    if run(["git", "rev-parse", "--is-inside-work-tree"], root)[0] != 0:
+    if run(["git", "rev-parse", "--is-inside-work-tree"], root, 20)[0] != 0:
         rep.bad("not a git repository", "groove needs one: git init")
         rep.print()
         sys.exit(1)

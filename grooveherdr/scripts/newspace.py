@@ -28,7 +28,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import time
 
@@ -36,17 +35,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import groovespaces  # noqa: E402
 import space  # noqa: E402
+from common import run_all as run  # noqa: E402
 
 TRUST = re.compile(r"trust this folder|one you trust|Do you trust", re.I)
-
-
-def run(cmd, cwd=None, env=None, timeout=60):
-    try:
-        p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                           timeout=timeout)
-        return p.returncode, ((p.stdout or "") + (p.stderr or "")).strip()
-    except Exception as e:
-        return 127, str(e)
 
 
 def last(out):

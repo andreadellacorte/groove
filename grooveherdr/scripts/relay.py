@@ -35,9 +35,13 @@ Python 3.9, standard library only.
 import argparse
 import datetime
 import json
+import os
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import herdr_call, herdr_json  # noqa: E402
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 DIM = re.compile(r"\x1b\[2m.*?(?=\x1b\[0m|$)")  # Claude Code draws its suggestion ('Try "…"') dim
@@ -133,21 +137,6 @@ def unsent(screen):
         return ""
     text = ANSI.sub("", DIM.sub("", lines[-1]))
     return text.split("❯", 1)[1].replace("\xa0", " ").strip()
-
-
-def herdr_call(*args):
-    """(ok, result) from a herdr command."""
-    try:
-        p = subprocess.run(["herdr"] + list(args), capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
-        data = json.loads(p.stdout) if (p.stdout or "").strip().startswith("{") else {}
-        ok = p.returncode == 0 and "error" not in data
-        return ok, (data.get("result") or {}) if ok else {}
-    except Exception:
-        return False, {}
-
-
-def herdr_json(*args):
-    return herdr_call(*args)[1]
 
 
 def matches(target, agents, tabs, spaces=None):

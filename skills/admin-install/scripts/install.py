@@ -46,7 +46,7 @@ import sys
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), *[".."] * 3))
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import config, get, git_identity, plugin_version, project_root, read  # noqa: E402
+from groove import capture as quiet, config, get, git_identity, plugin_version, project_root, read  # noqa: E402
 
 TEMPLATE = os.path.join(PLUGIN_ROOT, "skills", "admin-install", "templates", "backlog.config.yml")
 MEMORY = ["daily", "weekly", "monthly", "specs", "learned", "docs"]
@@ -104,14 +104,6 @@ def default_prefix(name):
     return (consonants if len(consonants) >= 3 else word)[:3].upper()
 
 
-def quiet(cmd, root, timeout=300):
-    try:
-        r = subprocess.run(cmd, cwd=root, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=timeout)
-        return r.returncode, (r.stdout + r.stderr).strip()
-    except Exception as e:
-        return 127, str(e)
-
-
 def backlog_version(root):
     if not shutil.which("backlog"):
         return ""
@@ -138,14 +130,14 @@ def grooveherdr(root):
         return ["✗ grooveherdr needs herdr, which isn't on PATH — install herdr (herdr.dev), then run this again"]
     lines = []
     if shutil.which("claude"):
-        code, out = quiet(["claude", "plugin", "install", "grooveherdr@groove", "--scope", "project"], root)
+        code, out = quiet(["claude", "plugin", "install", "grooveherdr@groove", "--scope", "project"], root, 300)
         lines.append("✓ grooveherdr: Claude Code plugin installed for this repo" if code == 0 else
                      "✗ grooveherdr: claude plugin install failed ({})".format((out.splitlines() or ["?"])[-1]))
     else:
         lines.append("ℹ grooveherdr: claude isn't on PATH — run: claude plugin install grooveherdr@groove --scope project")
     plugin = herdr_plugin_root(root)
     if not plugin:
-        code, out = quiet(["herdr", "plugin", "install", GROOVEHERDR_SOURCE, "--yes"], root)
+        code, out = quiet(["herdr", "plugin", "install", GROOVEHERDR_SOURCE, "--yes"], root, 300)
         plugin = herdr_plugin_root(root) if code == 0 else ""
         if not plugin:
             return lines + ["✗ grooveherdr: herdr plugin install failed ({})".format((out.splitlines() or ["?"])[-1])]
@@ -352,7 +344,7 @@ def main():
         if a.dry_run:
             lines.append("✓ backlog: would install it with npm install -g backlog.md")
         else:
-            code, out = quiet(["npm", "install", "-g", "backlog.md"], root)
+            code, out = quiet(["npm", "install", "-g", "backlog.md"], root, 300)
             version = backlog_version(root)
             lines.append("✓ backlog {} installed (npm install -g backlog.md)".format(version) if version else
                          "ℹ backlog CLI: npm install -g backlog.md didn't work ({}) — install it yourself; until then "

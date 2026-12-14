@@ -41,6 +41,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import groovespaces  # noqa: E402
+from common import herdr_json, herdr_text as herdr  # noqa: E402
 import procs  # noqa: E402
 
 GLYPH = {"working": "●", "asking": "?", "unread": "◆", "idle": "○"}
@@ -137,23 +138,6 @@ def recap_of(text):
         elif block is not None and l.strip() and not l.startswith("  "):
             block = None  # a status line, the prompt or a rule ends the reply
     return blocks[-1][-1] if blocks else ""
-
-
-def herdr(*args, timeout=15):
-    try:
-        p = subprocess.run(["herdr"] + list(args), capture_output=True, text=True, timeout=timeout)
-        return p.returncode, p.stdout or p.stderr
-    except Exception as e:
-        return 1, str(e)
-
-
-def herdr_json(*args):
-    code, out = herdr(*args)
-    try:
-        data = json.loads(out) if out.strip().startswith("{") else {}
-    except ValueError:
-        data = {}
-    return (data.get("result") or {}) if code == 0 and "error" not in data else {}
 
 
 def peek(pane_id, lines=60):

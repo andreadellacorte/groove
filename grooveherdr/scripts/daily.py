@@ -32,20 +32,13 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import groovespaces  # noqa: E402
+from common import read  # noqa: E402
 
 BRIEF, CLOSE = "<!-- grooveherdr:brief -->", "<!-- grooveherdr:close -->"
 FILL = "### Day summary — from the grooveherdr"
 PRIORITY = {"critical": 0, "high": 1, "normal": 2, "": 2, "low": 3, "deferred": 4}
 MEMORY_TITLES = {"Groove Memory", "Promises", "Mistakes"}
 TEMPLATE = "# {day}\n\n## Plan for today\n\n- \n\n## Work log\n\n"
-
-
-def read(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return f.read()
-    except Exception:
-        return ""
 
 
 def git(root, *args, timeout=20):

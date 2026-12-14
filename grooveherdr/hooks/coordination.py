@@ -13,24 +13,16 @@ import sys
 import time
 
 
-def load(path):
-    try:
-        with open(path) as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
-
-
 def main():
     scripts = os.path.join(os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))), "scripts")
     sys.path.insert(0, scripts)
+    import common
     import dirs
     import groovespaces
-    state = load(os.path.join(groovespaces.state_dir(), "watch.json"))
+    state = common.load_dict(os.path.join(groovespaces.state_dir(), "watch.json"))
     config_dir = dirs.plugin_config_dir()
-    settings = load(os.path.join(config_dir, "watch.json"))
+    settings = common.load_dict(os.path.join(config_dir, "watch.json"))
     now, at = time.time(), lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(float(t)))
     lines = []
     for p in state.get("pending") or []:

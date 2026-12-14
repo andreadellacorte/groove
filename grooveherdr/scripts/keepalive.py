@@ -32,6 +32,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from common import herdr_json  # noqa: E402
 
 STALE_MINUTES = 30
 RESUME = ("Carry on with what you were running. Your heartbeat ({file}) hasn't changed for {minutes} minutes, so "
@@ -168,16 +169,6 @@ def decide(entry, agent, age, output, st, now, typed="", alive=None, restarted=N
     minutes = "over {:.0f}".format(stale / 60) if age is None else "{:.0f}".format(age / 60)
     text = (entry.get("message") or RESUME).format(file=entry.get("heartbeat", ""), minutes=minutes)
     return [("prompt", text)], st
-
-
-def herdr_json(*args, timeout=15):
-    try:
-        p = subprocess.run(["herdr"] + list(args), capture_output=True, text=True, timeout=timeout,
-                           stdin=subprocess.DEVNULL)
-        data = json.loads(p.stdout) if (p.stdout or "").strip().startswith("{") else {}
-        return (data.get("result") or {}) if p.returncode == 0 and "error" not in data else {}
-    except Exception:
-        return {}
 
 
 def read_output(pane, lines=30):
