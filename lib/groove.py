@@ -6,16 +6,25 @@ they return empty values, so a hook can't break a session.
 Import it from a hook or script with:
     sys.path.insert(0, os.path.join(<plugin root>, "lib")); import groove
 """
+from __future__ import annotations
+
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+from typing import Any, Dict, List, Optional, Tuple
+
+# A frontmatter block, a task, a decision: dicts of strings, lists and nested dicts, as the files have them.
+Frontmatter = Dict[str, Any]
+Task = Dict[str, Any]
+Decision = Dict[str, Any]
 
 # Windows consoles default to a legacy code page, where printing ✓ or ✗ crashes a script (#66).
 for _stream in (sys.stdout, sys.stderr):
     try:
-        if (getattr(_stream, "encoding", "") or "").lower().replace("-", "") != "utf8":
+        if isinstance(_stream, io.TextIOWrapper) and (_stream.encoding or "").lower().replace("-", "") != "utf8":
             _stream.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
@@ -27,7 +36,7 @@ DROPPED_KEYS = ["tasks.storage", "tasks.backend", "tasks.list_limit", "tasks.ana
                 "git.memory", "git.tasks", "git.hooks", "herdr.worktree_root"]
 
 
-def read(path, default=""):
+def read(path: str, default: str = "") -> str:
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             return f.read()
@@ -35,7 +44,7 @@ def read(path, default=""):
         return default
 
 
-def project_root(start=None):
+def project_root(start: Optional[str] = None) -> str:
     """The repo groove works in: $CLAUDE_PROJECT_DIR, else the git top level, else the current folder."""
     if os.environ.get("CLAUDE_PROJECT_DIR"):
         return os.environ["CLAUDE_PROJECT_DIR"]
@@ -49,14 +58,14 @@ def project_root(start=None):
     return start
 
 
-def plugin_version():
+def plugin_version() -> str:
     try:
-        return json.loads(read(os.path.join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"))).get("version", "")
+        return str(json.loads(read(os.path.join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"))).get("version", ""))
     except Exception:
         return ""
 
 
-def version_tuple(v):
+def version_tuple(v: object) -> Tuple[int, ...]:
     try:
         return tuple(int(x) for x in str(v).split(".")[:3])
     except Exception:
@@ -68,11 +77,11 @@ def version_tuple(v):
 BLOCK = re.compile(r"^([|>])([+-]?)[1-9]?([+-]?)$")
 
 
-def _unquote_double(v):
+def _unquote_double(v: str) -> str:
     return re.sub(r'\\(["\\/])', r"\1", v)
 
 
-def _scalar(v):
+def _scalar(v: str) -> Any:
     v = v.split(" #")[0].strip() if not v.strip().startswith(("'", '"')) else v.strip()
     if len(v) >= 2 and v[0] == v[-1] == "'":
         return v[1:-1].replace("''", "'")
@@ -83,7 +92,7 @@ def _scalar(v):
     return v
 
 
-def _closed(v):
+def _closed(v: str) -> bool:
     """A quoted scalar that ends on this line."""
     rest = v[1:]  # after the opening quote
     if v[:1] == "'":  # '' inside is a quote, so it closes on an odd run of quotes: '' and 'it''s' are closed
@@ -93,11 +102,11 @@ def _closed(v):
     return True
 
 
-def _indent(line):
+def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
-def _block(lines, i, parent, style, chomp):
+def _block(lines: List[str], i: int, parent: int, style: str, chomp: str) -> Tuple[str, int]:
     """A block scalar's value: the lines after `key: >` (or |) indented deeper than the key. (value, next index)."""
     body = []
     while i < len(lines) and (not lines[i].strip() or _indent(lines[i]) > parent):
@@ -112,7 +121,7 @@ def _block(lines, i, parent, style, chomp):
     if style == "|":
         text = "\n".join(rows)
     else:  # folded: a single line break becomes a space, an empty line a line break
-        parts = []
+        parts: List[str] = []
         for r in rows:
             parts.append("\n" if not r else (" " + r if parts and parts[-1] != "\n" else r))
         text = "".join(parts)
@@ -121,7 +130,7 @@ def _block(lines, i, parent, style, chomp):
     return text + ("" if chomp == "-" else "\n" * (1 + trailing if chomp == "+" else 1)), i
 
 
-def frontmatter(text):
+def frontmatter(text: str) -> Frontmatter:
     """Top-level keys of a `---` block, one level of nesting (`section:` then indented `key: value`), and
     block lists (`- item`). Values are strings or lists of strings. A value can also span lines: a block scalar
     (`key: >`, `>-`, `|`, `|-`, … then indented lines, as Backlog.md writes a long title), a plain value that
@@ -129,7 +138,9 @@ def frontmatter(text):
     m = re.match(r"﻿?---[ \t]*\n(.*?)\n---[ \t]*(\n|$)", text, re.S)
     if not m:
         return {}
-    out, section, last = {}, None, None   # last: (dict, key) the next "- item" belongs to
+    out: Frontmatter = {}
+    section: Optional[str] = None
+    last: Optional[Tuple[Frontmatter, str]] = None  # (dict, key) the next "- item" belongs to
     plain = None                          # (dict, key, indent) of a plain value an indented line continues
     lines = m.group(1).splitlines()
     i = 0
@@ -154,8 +165,9 @@ def frontmatter(text):
         if not kv:
             continue
         indent, key, value = kv.groups()
-        nested = bool(indent) and section is not None
-        target = out[section] if nested else out
+        parent: Optional[Frontmatter] = out[section] if indent and section is not None else None  # an indented key's section
+        nested = parent is not None
+        target = parent if parent is not None else out
         v = value.strip()
         block = BLOCK.match(v.split(" #")[0].strip()) if v[:1] in "|>" else None
         if block:
@@ -168,10 +180,10 @@ def frontmatter(text):
             while i < len(lines) and not _closed(v):
                 v = "{} {}".format(v, lines[i].strip())
                 i += 1
-        if nested:
-            out[section][key] = _scalar(v) if v else ""
-            last = (out[section], key)
-            plain = (out[section], key, len(indent)) if v and v[:1] not in "'\"[" else None
+        if parent is not None:
+            parent[key] = _scalar(v) if v else ""
+            last = (parent, key)
+            plain = (parent, key, len(indent)) if v and v[:1] not in "'\"[" else None
         elif not v:
             out[key], section, last = {}, key, (out, key)
         else:
@@ -182,12 +194,12 @@ def frontmatter(text):
 
 # ---- config -----------------------------------------------------------------------------------------
 
-def config(root=None):
+def config(root: Optional[str] = None) -> Frontmatter:
     """.groove/index.md frontmatter as a dict; {} when the repo has no groove."""
     return frontmatter(read(os.path.join(root or project_root(), ".groove", "index.md")))
 
 
-def get(cfg, dotted, default=""):
+def get(cfg: Frontmatter, dotted: str, default: Any = "") -> Any:
     """get(cfg, "worklog.gate", "off")"""
     node = cfg
     for part in dotted.split("."):
@@ -197,18 +209,18 @@ def get(cfg, dotted, default=""):
     return node if node not in ("", None, {}) else default
 
 
-def worklog_gate(cfg):
+def worklog_gate(cfg: Frontmatter) -> str:
     """The worklog gate for this session: $GROOVE_WORKLOG_GATE (off | on | strict) when set, so a session can opt
     out (grooveherdr's coordinator starts its chat with it off), else worklog.gate in the config, else off."""
     env = os.environ.get("GROOVE_WORKLOG_GATE", "").strip().lower()
     return env if env in ("off", "on", "strict") else get(cfg, "worklog.gate", "off")
 
 
-def git_identity(root=None):
+def git_identity(root: Optional[str] = None) -> Tuple[str, str]:
     """(name, email) this repo commits as, when one is set: git's environment variables or its config (includeIf
     rules too). email is "" when none is set. Not `git var`: on macOS git makes one up from the host name, and a
     commit goes out under it."""
-    def conf(key):
+    def conf(key: str) -> str:
         try:
             r = subprocess.run(["git", "-C", root or project_root(), "config", "--get", key], capture_output=True,
                                text=True, stdin=subprocess.DEVNULL, timeout=10)
@@ -221,7 +233,7 @@ def git_identity(root=None):
     return name.strip(), email.strip()
 
 
-def dropped_keys(cfg):
+def dropped_keys(cfg: Frontmatter) -> List[str]:
     return [k for k in DROPPED_KEYS if get(cfg, k, None) is not None]
 
 
@@ -231,7 +243,7 @@ SECTION = re.compile(r"<!-- SECTION:(\w+):BEGIN -->\n?(.*?)\n?<!-- SECTION:\1:EN
 AC = re.compile(r"<!-- AC:BEGIN -->\n?(.*?)\n?<!-- AC:END -->", re.S)
 
 
-def task(path, archived=False):
+def task(path: str, archived: bool = False) -> Optional[Task]:
     """One Backlog.md task file as a dict: its frontmatter, plus `path`, `archived`, `description`,
     `notes`, `final_summary` and `acceptance` ([(checked, text)])."""
     text = read(path)
@@ -254,7 +266,7 @@ def task(path, archived=False):
     return t
 
 
-def tasks(root=None, archived=False):
+def tasks(root: Optional[str] = None, archived: bool = False) -> List[Task]:
     """Every task on the board (and in the archive with archived=True), in file-name order."""
     base = os.path.join(root or project_root(), ".groove", "tasks")
     folders = [(os.path.join(base, "tasks"), False)] + ([(os.path.join(base, "archive", "tasks"), True)] if archived else [])
@@ -268,15 +280,16 @@ def tasks(root=None, archived=False):
     return out
 
 
-def is_done(t):
+def is_done(t: Task) -> bool:
     return str(t.get("status", "")).lower() == "done"
 
 
-def memory_tree(all_tasks):
+def memory_tree(all_tasks: List[Task]) -> Dict[str, set[str]]:
     """IDs (lowercase) of the Groove Memory containers and of the tasks under its Promises and Mistakes epics:
     {"containers": set, "promises": set, "mistakes": set}."""
     by_id = {str(t["id"]).lower(): t for t in all_tasks}
-    containers, groups = set(), {"promises": set(), "mistakes": set()}
+    containers: set[str] = set()
+    groups: Dict[str, set[str]] = {"promises": set(), "mistakes": set()}
     epics = {}
     for tid, t in by_id.items():
         if t.get("type") == "milestone" and t.get("title") == "Groove Memory":
@@ -311,11 +324,11 @@ DEVIATION = re.compile(r"^- (\d{4}-\d{2}-\d{2}): (.*) · review (\d{4}-\d{2}-\d{
                        r"(?:: (.*))?$")
 
 
-def decisions_path(root=None):
+def decisions_path(root: Optional[str] = None) -> str:
     return os.path.join(root or project_root(), ".groove", "memory", "decisions.md")
 
 
-def parse_decisions(text):
+def parse_decisions(text: str) -> List[Decision]:
     """The decisions in a decisions.md text, in file order: dicts with id, title, date, by, status, supersedes,
     source, said (the user's words, verbatim) and deviations [{n, date, what, review, state, closed, note}]."""
     out = []
@@ -323,7 +336,7 @@ def parse_decisions(text):
     for i, m in enumerate(heads):
         block = text[m.end():heads[i + 1].start() if i + 1 < len(heads) else len(text)]
         body, _, devs = block.partition("\n### Deviations")
-        d = {"id": m.group(1), "title": m.group(2).strip(), "date": "", "by": "", "status": "active", "supersedes": "",
+        d: Decision = {"id": m.group(1), "title": m.group(2).strip(), "date": "", "by": "", "status": "active", "supersedes": "",
              "source": "", "said": "", "deviations": []}
         said = []
         for line in body.splitlines():
@@ -345,17 +358,17 @@ def parse_decisions(text):
     return out
 
 
-def decisions(root=None):
+def decisions(root: Optional[str] = None) -> List[Decision]:
     """The repo's decisions record (parse_decisions of .groove/memory/decisions.md); [] when there is none."""
     return parse_decisions(read(decisions_path(root)))
 
 
-def deviations_due(all_decisions, today):
+def deviations_due(all_decisions: List[Decision], today: str) -> List[Tuple[Decision, Dict[str, Any]]]:
     """Open deviations whose review date has come: [(decision, deviation)]. `today` is YYYY-MM-DD."""
     return [(d, v) for d in all_decisions for v in d["deviations"] if v["state"] == "open" and v["review"] <= today]
 
 
-def worker(root=None):
+def worker(root: Optional[str] = None) -> Optional[Tuple[str, str]]:
     """(task id, hub) when this session is a herdr worker in a task's worktree, else None. groove's hooks stand down
     there (#22): the worktree has the hub's committed .groove/, but the worker's record belongs in the hub.
 
@@ -365,7 +378,7 @@ def worker(root=None):
         return os.environ["GROOVE_WORKER"], os.environ.get("GROOVE_HUB", "")
     root = os.path.realpath(root or project_root())
     try:
-        def rev(flag):
+        def rev(flag: str) -> str:
             r = subprocess.run(["git", "-C", root, "rev-parse", "--path-format=absolute", flag],
                                capture_output=True, text=True, timeout=10)
             return os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else ""

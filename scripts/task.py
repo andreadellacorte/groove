@@ -21,6 +21,8 @@ has no flags for, are always edited in the file.
 
 Exit 0 done; 1 not found or the tool refused; 2 bad arguments. Python 3.9, standard library only.
 """
+from __future__ import annotations
+
 import argparse
 import datetime
 import json
@@ -29,10 +31,11 @@ import re
 import shutil
 import subprocess
 import sys
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import is_done, project_root, read, task as read_task, tasks  # noqa: E402
+from groove import Task, is_done, project_root, read, task as read_task, tasks  # noqa: E402
 
 PRIORITY = {"critical": 0, "high": 1, "normal": 2, "": 2, "low": 3, "deferred": 4}
 GROOVE_FIELDS = ("kind", "repo", "worktree", "link", "session", "decisions")
@@ -40,15 +43,15 @@ LIST_FIELDS = ("decisions",)  # written as [D-0001, D-0003]: the decisions a tas
 MEMORY = {"promises": "Promises", "mistakes": "Mistakes"}
 
 
-def now_iso():
+def now_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def cli():
-    return os.environ.get("GROOVE_TASK_NO_CLI") != "1" and shutil.which("backlog")
+def cli() -> bool:
+    return os.environ.get("GROOVE_TASK_NO_CLI") != "1" and shutil.which("backlog") is not None
 
 
-def run_cli(root, args):
+def run_cli(root: str, args: List[str]) -> str:
     p = subprocess.run(["backlog"] + args + ["--plain"], cwd=root, capture_output=True, text=True,
                        stdin=subprocess.DEVNULL, timeout=60)
     if p.returncode != 0:
@@ -56,14 +59,14 @@ def run_cli(root, args):
     return p.stdout
 
 
-def config(root):
+def config(root: str) -> Tuple[str, int]:
     text = read(os.path.join(root, "backlog.config.yml"))
     prefix = re.search(r"^task_prefix:[ \t]*['\"]?([A-Za-z]+)", text, re.M)
     pad = re.search(r"^zero_padded_ids:[ \t]*(\d+)", text, re.M)
     return (prefix.group(1).upper() if prefix else "TASK"), (int(pad.group(1)) if pad else 0)
 
 
-def new_id(root, out):
+def new_id(root: str, out: str) -> str:
     """The ID `backlog task create --plain` printed: its "Task <ID> - <title>" line, else the first <PREFIX>-<n>."""
     prefix, _ = config(root)
     m = re.search(r"^Task ({}-\d+(?:\.\d+)?) ".format(re.escape(prefix)), out, re.M | re.I) or \
@@ -73,22 +76,22 @@ def new_id(root, out):
     return m.group(1).upper()
 
 
-def find(root, tid, archived=True):
+def find(root: str, tid: str, archived: bool = True) -> Task:
     for t in tasks(root, archived=archived):
         if str(t["id"]).lower() == tid.lower():
             return t
     sys.exit("task: no task {}".format(tid))
 
 
-def done_ids(root):
+def done_ids(root: str) -> Set[str]:
     return {str(t["id"]).lower() for t in tasks(root, archived=True) if is_done(t)}
 
 
-def as_list(v):
+def as_list(v: Any) -> List[str]:
     return [str(x) for x in v] if isinstance(v, list) else [x.strip() for x in str(v or "").split(",") if x.strip()]
 
 
-def row(t, done):
+def row(t: Task, done: Set[str]) -> Dict[str, Any]:
     deps = [str(d) for d in t.get("dependencies", [])]
     return {"id": t["id"], "title": t.get("title", ""), "status": t.get("status", ""),
             "priority": t.get("priority", ""), "type": t.get("type", ""), "labels": t.get("labels", []),
@@ -103,14 +106,14 @@ def row(t, done):
 
 # ---------------------------------------------------------------- file edits (no CLI, and groove's fields)
 
-def fm_value(v):
+def fm_value(v: Any) -> str:
     if isinstance(v, list):
         return "[" + ", ".join(fm_value(x) for x in v) + "]"
-    v = str(v)
-    return "'" + v.replace("'", "''") + "'" if (v == "" or re.search(r"[:#\[\]{},&*!|>'\"%@`]|^\s|\s$", v)) else v
+    s = str(v)
+    return "'" + s.replace("'", "''") + "'" if (s == "" or re.search(r"[:#\[\]{},&*!|>'\"%@`]|^\s|\s$", s)) else s
 
 
-def set_fields(path, fields):
+def set_fields(path: str, fields: Dict[str, Any]) -> None:
     """Set top-level frontmatter keys in place, and updated_date. Other lines stay as they are."""
     text = read(path)
     m = re.match(r"(---\n)(.*?\n)(---\n)", text, re.S)
@@ -139,7 +142,7 @@ def set_fields(path, fields):
         f.write(m.group(1) + "\n".join(lines) + "\n" + m.group(3) + text[m.end():])
 
 
-def set_section(path, name, heading, body, append=False):
+def set_section(path: str, name: str, heading: str, body: str, append: bool = False) -> None:
     text = read(path)
     rx = re.compile(r"(<!-- SECTION:{0}:BEGIN -->\n?)(.*?)(\n?<!-- SECTION:{0}:END -->)".format(name), re.S)
     m = rx.search(text)
@@ -154,12 +157,12 @@ def set_section(path, name, heading, body, append=False):
         f.write(text)
 
 
-def ac_lines(path):
+def ac_lines(path: str) -> List[str]:
     m = re.search(r"<!-- AC:BEGIN -->\n?(.*?)\n?<!-- AC:END -->", read(path), re.S)
     return [l for l in (m.group(1).splitlines() if m else []) if l.strip()]
 
 
-def write_ac(path, items):
+def write_ac(path: str, items: List[str]) -> None:
     text = read(path)
     block = "<!-- AC:BEGIN -->\n" + "\n".join(items) + "\n<!-- AC:END -->"
     if "<!-- AC:BEGIN -->" in text:
@@ -170,14 +173,14 @@ def write_ac(path, items):
         f.write(text)
 
 
-def add_ac(path, texts):
+def add_ac(path: str, texts: Iterable[str]) -> None:
     items = ac_lines(path)
     for x in texts:
         items.append("- [ ] #{} {}".format(len(items) + 1, x))
     write_ac(path, items)
 
 
-def check_ac(path, numbers):
+def check_ac(path: str, numbers: Iterable[int]) -> None:
     items = ac_lines(path)
     for n in numbers:
         if not 1 <= n <= len(items):
@@ -186,7 +189,7 @@ def check_ac(path, numbers):
     write_ac(path, items)
 
 
-def file_create(root, a):
+def file_create(root: str, a: argparse.Namespace) -> str:
     prefix, pad = config(root)
     nums = [int(m.group(1)) for t in tasks(root, archived=True)
             for m in [re.match(r"^{}-(\d+)$".format(re.escape(prefix)), str(t["id"]), re.I)] if m]
@@ -214,9 +217,9 @@ def file_create(root, a):
 
 # ---------------------------------------------------------------- commands
 
-def cmd_list(root, a):
+def cmd_list(root: str, a: argparse.Namespace) -> None:
     done = done_ids(root)
-    out = []
+    out: List[Dict[str, Any]] = []
     for t in tasks(root, archived=a.archived):
         if a.status and str(t.get("status", "")).lower() not in {s.lower() for s in a.status}:
             continue
@@ -242,7 +245,7 @@ def cmd_list(root, a):
             print("{}  [{}]{}  {}".format(r["id"], r["status"], " " + r["priority"] if r["priority"] else "", r["title"]))
 
 
-def cmd_show(root, a):
+def cmd_show(root: str, a: argparse.Namespace) -> None:
     t = find(root, a.id)
     r = row(t, done_ids(root))
     if a.json:
@@ -264,8 +267,8 @@ def cmd_show(root, a):
     print("\nfile: {}".format(r["path"]))
 
 
-def parse_sets(pairs):
-    out = {}
+def parse_sets(pairs: Iterable[str]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
     for p in pairs:
         if "=" not in p:
             sys.exit("task: --set takes KEY=VALUE, got {}".format(p))
@@ -276,7 +279,7 @@ def parse_sets(pairs):
     return out
 
 
-def cmd_create(root, a):
+def cmd_create(root: str, a: argparse.Namespace) -> None:
     sets = parse_sets(a.set)
     if a.status.lower() == "done":
         sys.exit("task: never create a task as Done")
@@ -297,7 +300,7 @@ def cmd_create(root, a):
     print(tid)
 
 
-def cmd_update(root, a):
+def cmd_update(root: str, a: argparse.Namespace) -> None:
     t = find(root, a.id)
     sets = parse_sets(a.set)
     if a.status and a.status.lower() == "done":
@@ -321,7 +324,7 @@ def cmd_update(root, a):
         if len(args) > 3:
             run_cli(root, args)
     else:
-        fields = {}
+        fields: Dict[str, Any] = {}
         if a.status:
             fields["status"] = a.status
         if a.priority:
@@ -344,7 +347,7 @@ def cmd_update(root, a):
     print(t["id"])
 
 
-def finish(root, tid, summary, scrapped=False):
+def finish(root: str, tid: str, summary: str, scrapped: bool = False) -> None:
     t = find(root, tid)
     if scrapped:
         summary = summary if summary.lower().startswith("scrapped") else "Scrapped: " + summary
@@ -354,7 +357,7 @@ def finish(root, tid, summary, scrapped=False):
             args += ["--add-label", "scrapped"]
         run_cli(root, args)
     else:
-        fields = {"status": "Done"}
+        fields: Dict[str, Any] = {"status": "Done"}
         if scrapped and "scrapped" not in t.get("labels", []):
             fields["labels"] = t.get("labels", []) + ["scrapped"]
         set_section(t["path"], "FINAL_SUMMARY", "Final Summary", summary)
@@ -362,7 +365,7 @@ def finish(root, tid, summary, scrapped=False):
     print(t["id"])
 
 
-def cmd_archive(root, a):
+def cmd_archive(root: str, a: argparse.Namespace) -> None:
     t = find(root, a.id, archived=False)
     if cli():
         run_cli(root, ["task", "archive", t["id"]])
@@ -373,13 +376,13 @@ def cmd_archive(root, a):
     print(t["id"])
 
 
-def cmd_container(root, a):
+def cmd_container(root: str, a: argparse.Namespace) -> None:
     """Find or create the Groove Memory milestone and its Promises or Mistakes epic; print the epic's ID."""
-    def one(title, type_, parent=None):
+    def one(title: str, type_: str, parent: Optional[str] = None) -> str:
         for t in tasks(root, archived=False):
             if t.get("title") == title and t.get("type") == type_ and \
                     (parent is None or str(t.get("parent_task_id", "")).lower() == parent.lower()):
-                return t["id"]
+                return str(t["id"])
         ns = argparse.Namespace(title=title, type=type_, status="To Do", parent=parent, priority=None, desc=None,
                                 ac=[], label=[], set=[])
         if cli():
@@ -390,7 +393,7 @@ def cmd_container(root, a):
     print(one(MEMORY[a.which], "epic", milestone))
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description="groove's task commands")
     sub = ap.add_subparsers(dest="cmd", required=True)
     l = sub.add_parser("list")
@@ -444,10 +447,12 @@ def main():
     root = project_root()
     if not os.path.exists(os.path.join(root, "backlog.config.yml")):
         sys.exit("task: no backlog.config.yml here — run /groove:admin-install")
-    {"list": cmd_list, "show": cmd_show, "create": cmd_create, "update": cmd_update, "archive": cmd_archive,
-     "container": cmd_container,
-     "done": lambda root, a: finish(root, a.id, a.summary),
-     "scrap": lambda root, a: finish(root, a.id, a.reason, scrapped=True)}[a.cmd](root, a)
+    commands: Dict[str, Callable[[str, argparse.Namespace], None]] = {
+        "list": cmd_list, "show": cmd_show, "create": cmd_create, "update": cmd_update, "archive": cmd_archive,
+        "container": cmd_container,
+        "done": lambda root, a: finish(root, a.id, a.summary),
+        "scrap": lambda root, a: finish(root, a.id, a.reason, scrapped=True)}
+    commands[a.cmd](root, a)
 
 
 if __name__ == "__main__":

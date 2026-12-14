@@ -152,6 +152,22 @@ class Decisions(unittest.TestCase):
         self.assertEqual(groove.parse_decisions(""), [])
 
 
+class Typed(unittest.TestCase):
+    """The files tests/mypy.ini type-checks exist, and keep their annotations unevaluated, so `int | str` and the
+    like still run on Python 3.9."""
+
+    def test_typed_files(self):
+        import configparser
+        cfg = configparser.ConfigParser()
+        cfg.read(ROOT / "tests" / "mypy.ini")
+        files = [f.strip() for f in cfg["mypy"]["files"].split(",") if f.strip()]
+        self.assertIn("lib/groove.py", files)
+        for f in files:
+            with self.subTest(file=f):
+                text = (ROOT / f).read_text(encoding="utf-8")
+                self.assertIn("from __future__ import annotations", text)
+
+
 class Syntax(unittest.TestCase):
     def test_python_scripts_run_on_3_9_syntax(self):
         import ast
