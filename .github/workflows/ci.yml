@@ -67,6 +67,22 @@ jobs:
       - name: Run tests
         run: tests/run.sh
 
+  types:
+    # mypy --strict on the files typed so far (tests/mypy.ini lists them), as Linux and as Windows
+    name: types (mypy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install mypy
+        run: pip install 'mypy==2.4.*'
+      - name: Type-check
+        run: |
+          mypy --config-file tests/mypy.ini --platform linux
+          mypy --config-file tests/mypy.ini --platform win32
+
   validate:
     name: claude plugin validate
     runs-on: ubuntu-latest

@@ -45,6 +45,14 @@ To try a change in Claude Code without installing it, start a session in any tes
 - When a step only counts, joins, checks or merges data, put it in a script under `skills/<name>/scripts/` and let the skill keep the judgement. Scripts give the same answer every run, cost no tokens and can be tested.
 - Write them in Python 3.9, standard library only, and read config and tasks through `lib/groove.py` (`config()`, `get()`, `tasks()`, `memory_tree()`) rather than parsing files again. Find it from `CLAUDE_PLUGIN_ROOT`, falling back to the script's own path.
 
+## Types
+
+groove's Python is typed gradually, a file at a time. A typed file is listed in `tests/mypy.ini` and passes `mypy --strict` for Linux and for Windows; CI checks it, and `tests/run.sh` does when mypy is installed (`pip install mypy`). So far: `lib/groove.py`, `scripts/task.py`, and grooveherdr's `dirs.py`, `procs.py` and `runner.py`.
+
+- Start the file with `from __future__ import annotations`, so annotations like `int | str` still run on Python 3.9 (a test checks it), and keep `typing`'s `Dict`, `List`, `Optional` in anything evaluated at run time, such as type aliases.
+- Frontmatter, tasks and decisions are `Frontmatter`, `Task` and `Decision` from `lib/groove.py`: dicts of `Any` for now.
+- When you change a file that isn't typed yet, consider typing it and adding it to the list.
+
 ## Tests
 
 Run `tests/run.sh` before opening a PR. It needs bash, sh, git and Python 3.9+ (standard library; `PYTHON=python tests/run.sh` picks another interpreter). CI (`.github/workflows/ci.yml`) runs it on Ubuntu and macOS, again on Python 3.9, runs groove's suites on Windows, and runs `claude plugin validate .`.

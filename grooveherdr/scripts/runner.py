@@ -15,10 +15,13 @@ quotes it for a shell (#66).
 
 Python 3.9, standard library only.
 """
+from __future__ import annotations
+
 import os
 import shlex
 import subprocess
 import sys
+from typing import List, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dirs  # noqa: E402
@@ -70,7 +73,7 @@ sys.exit(subprocess.call([sys.executable, os.path.join(root(), "scripts", sys.ar
 """
 
 
-def config_dir(create=False):
+def config_dir(create: bool = False) -> str:
     """grooveherdr's config folder: $HERDR_PLUGIN_CONFIG_DIR when herdr runs us, else what herdr reports."""
     d = os.environ.get("HERDR_PLUGIN_CONFIG_DIR")
     if not d:
@@ -85,27 +88,27 @@ def config_dir(create=False):
     return d
 
 
-def runner_name():
+def runner_name() -> str:
     return "run.py" if procs.WINDOWS else "run"
 
 
-def runner_path():
+def runner_path() -> str:
     return os.path.join(config_dir(), runner_name())
 
 
-def runner_argv(path=None):
+def runner_argv(path: Optional[str] = None) -> List[str]:
     """The command that runs the runner: the script itself, or on Windows this Python with run.py."""
     path = path or runner_path()
     return [sys.executable, path] if procs.WINDOWS else [path]
 
 
-def runner_text():
+def runner_text() -> str:
     if procs.WINDOWS:
         return RUNNER_PY.format(fallback=os.path.dirname(HERE))
     return RUNNER.format(py=shlex.quote(sys.executable), fallback=shlex.quote(os.path.dirname(HERE)))
 
 
-def ensure_runner():
+def ensure_runner() -> str:
     """Write (or refresh) the runner and return its path."""
     path = os.path.join(config_dir(create=True), runner_name())
     text = runner_text()
