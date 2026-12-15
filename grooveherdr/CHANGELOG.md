@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-15
+
+### 🐞 Fixes
+
+- **`upgrade.py migrate` prints admin-update's report again (#97).** It runs `claude -p`, which prints only the last message. With the groovespace's worklog gate on, that was Claude's answer to the gate, not the report. It now runs with `GROOVE_WORKLOG_GATE=off`. The admin-update pane (`upgrade.py pane`) is opened with the gate off too, so it isn't sent back to log and commit in the groovespace. The upgrade's record is its commit and the grooveherdr's log.
+
+Nothing to migrate.
+
 ## [0.17.0] - 2026-12-15
 
 ### ✨ New

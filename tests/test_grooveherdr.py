@@ -941,6 +941,26 @@ class UpgradePane(unittest.TestCase):
         run = [c for c in self.calls if c[:2] == ["pane", "run"]]
         self.assertEqual(run, [["pane", "run", "w1:p9", "Set-Location -LiteralPath '{}'".format(self.repo)]])
 
+    def test_the_pane_runs_with_the_worklog_gate_off(self):
+        """#97: admin-update's turn makes 5 or more tool calls and writes no Work log entry, so with the gate on it was
+        sent back to log and commit in the groovespace."""
+        self.cwd = self.repo
+        self.u.pane_in(self.repo)
+        split = next(c for c in self.calls if c[:2] == ["pane", "split"])
+        self.assertEqual(split[split.index("--env") + 1], "GROOVE_WORKLOG_GATE=off")
+
+    def test_migrate_runs_claude_with_the_worklog_gate_off(self):
+        """#97: `claude -p` prints only the last message, and with the gate on that was Claude's answer to the gate."""
+        t = Path(tempfile.mkdtemp())
+        make_repo(t / "space", "---\ngroove-version: 2.7.0\n---\n")
+        (t / "bin").mkdir()
+        (t / "bin" / "claude").write_text("#!/bin/sh\necho \"gate=$GROOVE_WORKLOG_GATE args=$*\"\n")
+        (t / "bin" / "claude").chmod(0o755)
+        env = dict(os.environ, PATH="{}:{}".format(t / "bin", os.environ["PATH"]), GROOVE_WORKLOG_GATE="on")
+        r = subprocess.run([sys.executable, str(SCRIPTS / "upgrade.py"), "migrate", str(t / "space")],
+                           capture_output=True, text=True, env=env)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "gate=off args=-p /groove:admin-update"), r.stderr)
+
     def test_says_when_it_cant(self):
         self.fixable = False
         self.assertEqual(self.u.pane_in(self.repo, wait=0.6), ("w1:p9", False))

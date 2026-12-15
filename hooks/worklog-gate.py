@@ -4,7 +4,7 @@
 Off unless `.groove/index.md` sets `worklog.gate` to `on` or `strict` ($GROOVE_WORKLOG_GATE overrides it for one
 session: grooveherdr's coordinator chat runs with it off). When on, it sends
 the turn back once if the work isn't tracked, with the close-out steps:
-  - a session of MIN_TOOL_CALLS or more tool calls that hasn't touched today's Work log
+  - a turn of MIN_TOOL_CALLS or more tool calls, in a session that hasn't touched today's Work log
   - uncommitted files in .groove/ or the graph folder that this session changed; .gitignore decides what git
     tracks (with `strict`, any uncommitted file in the repo this session changed counts). Not when the repo has no
     git identity: the session couldn't commit them, so the close-out says once that commits need one instead.
@@ -63,8 +63,23 @@ def result_text(content: Any) -> str:
     return ""
 
 
+def is_prompt(entry: Dict[str, Any]) -> bool:
+    """A prompt the session was given (typed, pasted, or sent by another session), which starts a turn: a user entry
+    that isn't a tool's result, a compaction summary or one Claude Code adds itself."""
+    if entry.get("type") != "user" or entry.get("isMeta") or entry.get("isCompactSummary"):
+        return False
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return bool(content.strip())
+    items = [c for c in content if isinstance(c, dict)] if isinstance(content, list) else []
+    return any(c.get("type") == "text" for c in items) and not any(c.get("type") == "tool_result" for c in items)
+
+
 def session_record(transcript: str) -> Tuple[int, Optional[float], Set[str], str]:
-    """(tool calls, start time, files writing tools named, the text of its Bash commands and groove scripts' output)."""
+    """(tool calls in the current turn, the session's start time, files writing tools named, the text of its Bash
+    commands and groove scripts' output). The calls are the current turn's, since the last prompt: a session that runs
+    for days is always past MIN_TOOL_CALLS over its whole transcript, and its first turn after midnight was sent back
+    however little it did."""
     calls = 0
     started: Optional[float] = None
     files: Set[str] = set()
@@ -73,6 +88,12 @@ def session_record(transcript: str) -> Tuple[int, Optional[float], Set[str], str
     with open(transcript, encoding="utf-8") as f:
         for line in f:
             calls += line.count('"type":"tool_use"')
+            if '"user"' in line:
+                try:
+                    if is_prompt(json.loads(line)):
+                        calls = 0  # a new turn
+                except Exception:
+                    pass
             if started is None and '"timestamp"' in line:
                 try:
                     ts = json.loads(line)["timestamp"].replace("Z", "+00:00")

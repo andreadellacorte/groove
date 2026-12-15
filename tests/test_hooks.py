@@ -409,6 +409,32 @@ class WorklogGate(unittest.TestCase):
         git(self.repo, "config", "user.email", "me@example.com")
         self.assertIn("src.py", self.gate(wrote, env=NO_IDENTITY), "an identity in the repo's own config counts")
 
+    def test_only_the_current_turn_counts(self):
+        """A session that has run for days is past MIN_TOOL_CALLS over its whole transcript; its first turn after
+        midnight was sent back for "no daily log" however little it did (#98)."""
+        dump = lambda o: json.dumps(o, separators=(",", ":"))  # noqa: E731
+        call = dump({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "x", "name": "Bash"}]}})
+        result = dump({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "x",
+                                                                "content": "ok"}]}})
+        prompt = lambda text: dump({"type": "user", "message": {"role": "user", "content": text}})  # noqa: E731
+        meta = dump({"type": "user", "isMeta": True, "message": {"content": "<local-command-stdout>"}})
+        old = transcript(tool_calls=0)
+
+        def session(*turn):
+            p = Path(tempfile.mkdtemp(prefix="groove-tx-")) / "t.jsonl"
+            p.write_text(Path(old).read_text() + "\n".join([prompt("yesterday's work")] + [call, result] * 40 +
+                                                              list(turn)) + "\n")
+            return {"transcript_path": str(p)}
+
+        self.assertIsNone(self.gate(session(prompt("refresh the heartbeat"), call, result, call, result)),
+                          "a two-call turn after midnight passes")
+        self.assertIn("no daily log", self.gate(session(prompt("do the night run"), *[call, result] * 5)),
+                      "a turn that does real work still needs today's log")
+        self.assertIn("no daily log", self.gate(session(meta, *[call, result] * 3)),
+                      "what Claude Code adds itself isn't a new turn: the earlier calls still count")
+        typed = dump({"type": "user", "message": {"content": [{"type": "text", "text": "a pasted prompt"}]}})
+        self.assertIsNone(self.gate(session(typed, call, result)), "a prompt given as a text block starts a turn too")
+
     def test_short_or_unknown_sessions_pass(self):
         self.assertIsNone(self.gate({}))
         self.assertIsNone(self.gate({"transcript_path": transcript(tool_calls=2)}))

@@ -6,6 +6,14 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.7.2] - 2026-12-15
+
+**Upgrading:** nothing to migrate. The hook changes with the plugin.
+
+### 🐞 Fixes
+
+- **The worklog gate counts the current turn's tool calls, not the whole session's (#98).** A session that runs for days, such as a loop with a heartbeat, was always past the 5-call threshold, so its first turn after midnight was sent back with "no daily log" however little it did. A turn now counts from the last prompt the session was given: typed, pasted, or sent by another session. A trivial turn after midnight passes; a turn that does real work still needs today's log. The "no Work log entry from this session" check still dates from the session's start, so a long-running loop isn't sent back after every turn.
+
 ## [2.7.1] - 2026-12-15
 
 **Upgrading:** nothing to migrate. The hooks change with the plugin.
