@@ -6,6 +6,7 @@
   pid_alive(pid)            whether a process runs. Not os.kill(pid, 0): on Windows that terminates the process.
   detached()                Popen keyword arguments for a process that outlives its caller's session or console.
   kill_tree(pid)            kill a process started with detached() and everything it started.
+  split_line(text)          a line of arguments as a list: shell quoting, but backslashes stay on Windows.
   command_line(argv, shell) argv as one line for a shell to run: "sh" (POSIX quoting), "powershell" or "cmd".
   pane_shell(names)         which of those a herdr pane runs, from its foreground process names.
 
@@ -97,6 +98,17 @@ def kill_tree(pid: int) -> bool:
         return True
     except Exception:
         return False
+
+
+def split_line(text: str) -> List[str]:
+    """A line of arguments (the chat's claude_args) as a list. Quotes group as in sh; on Windows a backslash is a
+    path's, not an escape: shlex.split read C:\\Users\\me as C:Usersme (#91)."""
+    lex = shlex.shlex(text or "", posix=True)
+    lex.whitespace_split = True
+    lex.commenters = ""
+    if WINDOWS:
+        lex.escape = ""
+    return list(lex)
 
 
 def command_line(argv: Sequence[str], shell: str = "sh") -> str:

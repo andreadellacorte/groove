@@ -28,7 +28,6 @@ Settings live in <herdr plugin config dir>/space.json. Python 3.9, standard libr
 import argparse
 import json
 import os
-import shlex
 import socket
 import sys
 import time
@@ -302,7 +301,7 @@ def cmd_open(a):
         herdr("notification", "show", "grooveherdr", "--body", msg)
         sys.exit(msg)
     home = os.path.realpath(os.path.expanduser(a.home or cfg.get("home")))
-    claude_args = shlex.split(a.claude_args if a.claude_args is not None else cfg.get("claude_args", ""))
+    claude_args = procs.split_line(a.claude_args if a.claude_args is not None else cfg.get("claude_args", ""))
     result = {"space": None, "created": False, "agent": None}
     note = ensure_home_settings(home)
     if note:

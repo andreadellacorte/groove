@@ -537,6 +537,19 @@ class Procs(unittest.TestCase):
         finally:
             os.environ["PATH"] = saved
 
+    def test_split_line_keeps_windows_backslashes(self):
+        windows = self.p.WINDOWS
+        try:
+            self.p.WINDOWS = True
+            self.assertEqual(self.p.split_line(r'--add-dir C:\Users\me "C:\Program Files\x" --x=\\srv\share'),
+                             ["--add-dir", r"C:\Users\me", r"C:\Program Files\x", r"--x=\\srv\share"])
+            self.p.WINDOWS = False
+            self.assertEqual(self.p.split_line(r'--model opus "a b" c\ d'), ["--model", "opus", "a b", "c d"])
+            self.assertEqual(self.p.split_line(""), [])
+            self.assertEqual(self.p.split_line("--x #y"), ["--x", "#y"], "no comments, as shlex.split")
+        finally:
+            self.p.WINDOWS = windows
+
     def test_kill_tree_takes_the_children_too(self):
         """#91: on a timeout, a command started with detached() goes with everything it started; on Windows,
         killpg didn't exist and git under claude or gh was left running."""
