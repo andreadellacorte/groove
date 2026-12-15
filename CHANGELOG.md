@@ -6,6 +6,15 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### 📚 Docs
+
+- **How groove and grooveherdr fit together (#118).** `docs/concepts.md`, linked from both READMEs, covers several things on one page with a picture:
+  - groovespaces, herdr spaces, sessions, the grooveherdr, coordinators, workers, loops and desks;
+  - who makes each, and where it lives;
+  - which hooks run in which session;
+  - what the board does every two minutes;
+  - how sessions talk, and why your own words are still typed.
+
 ### 🔧 Changes
 
 - **`roles:` in `.groove/index.md` is documented (#119).** An optional block naming a groovespace's coordinator, loops and desks, written and read by grooveherdr 0.21.0. groove itself doesn't read it, and a repo without it is unchanged.

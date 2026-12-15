@@ -4,6 +4,11 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+### 📚 Docs
+
+- **A concepts page (#118)** (`docs/concepts.md`), linked from the top of this README. The Scripts section now says the scripts are reference: you talk to the grooveherdr in plain words.
+- **`relay.py reply` is described as the fallback it is since 0.19.0 (#122).** Its docstring read as if session messaging were the fallback.
+
 ## [0.21.0] - 2026-12-15
 
 ### ✨ New
