@@ -5,6 +5,7 @@
   resolve(argv)             argv with a Windows .cmd or .bat shim (npm's claude.cmd, backlog.cmd) as a full path.
   pid_alive(pid)            whether a process runs. Not os.kill(pid, 0): on Windows that terminates the process.
   detached()                Popen keyword arguments for a process that outlives its caller's session or console.
+  kill_tree(pid)            kill a process started with detached() and everything it started.
   command_line(argv, shell) argv as one line for a shell to run: "sh" (POSIX quoting), "powershell" or "cmd".
   pane_shell(names)         which of those a herdr pane runs, from its foreground process names.
 
@@ -80,6 +81,22 @@ def detached() -> dict[str, Any]:
     if sys.platform == "win32":
         return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | NO_WINDOW}
     return {"start_new_session": True}
+
+
+def kill_tree(pid: int) -> bool:
+    """Kill a process started with detached() and everything it started: its process group on Linux and macOS,
+    `taskkill /T` on Windows, which has no process groups to signal (#91: a timed-out claude or gh left its git
+    behind). False when that failed; the caller can still kill the process itself."""
+    try:
+        if sys.platform == "win32":
+            return subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW,
+                                  timeout=15).returncode == 0
+        import signal
+        os.killpg(pid, getattr(signal, "SIGKILL", 9))
+        return True
+    except Exception:
+        return False
 
 
 def command_line(argv: Sequence[str], shell: str = "sh") -> str:

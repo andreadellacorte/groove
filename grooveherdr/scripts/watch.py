@@ -64,6 +64,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import groovespaces  # noqa: E402
+import procs  # noqa: E402
 from common import herdr, load_file as load  # noqa: E402
 import runner  # noqa: E402
 
@@ -163,17 +164,17 @@ def pull_requests(repos, timeout=PR_TIMEOUT):
     import signal
     if not repos or not shutil.which("gh"):
         return {}, {}
-    procs, out, unknown = {}, {}, {}
+    started, out, unknown = {}, {}, {}
     for repo in repos:
         try:
-            procs[repo] = subprocess.Popen(["gh", "pr", "list", "-R", repo, "--json",
+            started[repo] = subprocess.Popen(["gh", "pr", "list", "-R", repo, "--json",
                                             "number,title,isDraft,mergeable,statusCheckRollup"],
                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                                           text=True, encoding="utf-8", errors="replace", start_new_session=True)
+                                           text=True, encoding="utf-8", errors="replace", **procs.detached())
         except Exception as e:
             unknown[repo] = "gh didn't start ({})".format(e)
     deadline = time.time() + timeout
-    for repo, p in procs.items():
+    for repo, p in started.items():
         try:
             stdout, _ = p.communicate(timeout=max(0.1, deadline - time.time()))
         except subprocess.TimeoutExpired:
@@ -647,7 +648,7 @@ def ensure_loop_later(wait=1800, poll=None):
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "ensure-loop", "--wait", str(wait),
                           "--poll", str(POLL if poll is None else poll)],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+                         **procs.detached())  # on Windows too: start_new_session does nothing there (#91)
         return "busy; the watch starts when the grooveherdr session is idle"
     except Exception as e:
         return "busy, and couldn't wait in the background ({})".format(e)

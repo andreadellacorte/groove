@@ -4,6 +4,12 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-15
+
+### 🐞 Fixes
+
+- **Timed-out commands take what they started with them, on Windows too (#91).** `start_new_session` does nothing on Windows and `killpg` doesn't exist there, so when `claude plugin marketplace update` or `gh pr list` ran out of time, the git under it kept running. Both now start with `procs.detached()` (their own process group, no console window) and stop with `procs.kill_tree()`: the process group on Linux and macOS, `taskkill /T` on Windows. `watch.ensure_loop_later` is detached on Windows as well.
+- **Reloading the board with `R` no longer nests boards on Windows (#91).** Windows has no `exec`, so each reload ran the new board as a child of the old one: two more Pythons per reload. `run.py` now starts the board again when it exits with code 75, and the board exits with it on `R`. Under a `run.py` from before this version, the board still reloads the old way once, and the run.py it rewrites then takes over.
 ## [0.16.2] - 2026-12-15
 
 ### 🐞 Fixes

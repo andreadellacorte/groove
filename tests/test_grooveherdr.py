@@ -537,6 +537,31 @@ class Procs(unittest.TestCase):
         finally:
             os.environ["PATH"] = saved
 
+    def test_kill_tree_takes_the_children_too(self):
+        """#91: on a timeout, a command started with detached() goes with everything it started; on Windows,
+        killpg didn't exist and git under claude or gh was left running."""
+        t = Path(tempfile.mkdtemp())
+        child = "import time; time.sleep(60)"
+        parent = ("import subprocess, sys, time; c = subprocess.Popen([sys.executable, '-c', {!r}]); "
+                  "open({!r}, 'w').write(str(c.pid)); time.sleep(60)").format(child, str(t / "child.pid"))
+        p = subprocess.Popen([sys.executable, "-c", parent], **self.p.detached())
+        try:
+            for _ in range(100):
+                if (t / "child.pid").exists() and (t / "child.pid").read_text():
+                    break
+                time.sleep(0.1)
+            grandchild = int((t / "child.pid").read_text())
+            self.assertTrue(self.p.pid_alive(grandchild))
+            self.assertTrue(self.p.kill_tree(p.pid))
+            p.wait(timeout=15)
+            for _ in range(50):
+                if not self.p.pid_alive(grandchild):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(self.p.pid_alive(grandchild), "the child it started went too")
+        finally:
+            p.kill()
+
     def test_pid_alive_never_kills(self):
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         try:
@@ -639,6 +664,27 @@ class WindowsRunner(unittest.TestCase):
         p = subprocess.run([sys.executable, path, "groovespaces.py", "--no-such-flag"], capture_output=True,
                            text=True, env=dict(os.environ, PATH=empty))
         self.assertEqual(p.returncode, 2, "the script's exit code comes back")
+
+    def test_run_py_starts_a_reloading_script_again(self):
+        """#91: the board reloads by exiting with RELOAD under run.py, which starts it again, instead of running the
+        next board as its child (one more pair of Pythons per reload)."""
+        plugin = Path(tempfile.mkdtemp())
+        (plugin / "scripts").mkdir()
+        (plugin / "scripts" / "flaky.py").write_text(
+            "import os, sys\n"
+            "log = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'runs.log')\n"
+            "open(log, 'a').write(os.environ.get('GROOVEHERDR_RELOAD', '-') + ' ' + ' '.join(sys.argv[1:]) + '\\n')\n"
+            "sys.exit({} if len(open(log).read().splitlines()) < 3 else 4)\n".format(self.runner.RELOAD))
+        here = self.runner.HERE
+        self.runner.HERE = str(plugin / "scripts")  # run.py falls back to the folder it was written from
+        try:
+            path = self.runner.ensure_runner()
+        finally:
+            self.runner.HERE = here
+        p = subprocess.run([sys.executable, path, "flaky.py", "a"], capture_output=True, text=True,
+                           env=dict(os.environ, PATH=tempfile.mkdtemp()), timeout=60)
+        self.assertEqual(p.returncode, 4, p.stderr)
+        self.assertEqual((plugin / "scripts" / "runs.log").read_text().splitlines(), ["75 a"] * 3)
 
     def test_tab_bar_and_keys(self):
         import setup
