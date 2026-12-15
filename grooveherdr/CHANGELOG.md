@@ -4,6 +4,16 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-15
+
+### ✨ New
+
+- **Keep the Mac awake while sessions are kept going (#99).** `watch.py config --keep-awake on` (off by default): while a keep-alive entry is set, each tick holds off idle sleep with a `caffeinate -i -t 600`, started again when under four minutes are left, so it lapses within ten minutes of the board stopping. A closed lid still sleeps. With no `caffeinate` (Linux, Windows) it does nothing, and the tick says so. `watch.py status` shows it. The watch skill turns it on when asked in plain words ("keep the Mac awake while the loop runs").
+
+### 🐞 Fixes
+
+- **The board no longer acts in a sleeping Mac's dark wakes (#99).** A Mac asleep wakes for a second or two every quarter of an hour, and the board's tick ran then too. The wakes it sent (an upgrade due, the day's brief), its timed prompts and its keep-alive resumes started Claude turns that the next sleep cut off ("Your computer went to sleep mid-response"). The next dark wake then sent the same thing again: one night, the same upgrade wake went out three times, and commands in those turns seemed to take 90 to 600 s. Now the tick keeps the time of the last tick, watch on or off (`tick-at` in the state folder). A tick that comes more than 2.5 ticks (five minutes) after the last one only records its time, and the next one acts as usual. The first tick after a long time with the board off waits one tick too.
+
 ## [0.16.3] - 2026-12-15
 
 ### 🐞 Fixes

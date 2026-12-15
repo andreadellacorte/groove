@@ -14,6 +14,11 @@
                tick. A tick within a minute and a half of the last check does nothing, so a second board (the popup)
                doesn't double it. Before anything else, every tick sends the timed prompts that are due
                (timed.py), even with the watch off: each is something the user asked for.
+               A tick that comes over five minutes after the last one (the computer slept, or the board was off)
+               only records its time: no timed prompts, keep-alive, check or wake. A Mac in sleep wakes for a
+               second or two every quarter of an hour (a dark wake), and a turn started then is cut off by the
+               next sleep, then sent again at the next dark wake. The next tick, if the computer is still awake,
+               acts as usual (#99).
   status       whether the watch loop is running (a check in the last few minutes), and whether this pane is
                the grooveherdr session's.
   ensure-loop  make sure the watch runs: the board runs `tick`, so this makes sure the board runs (`space.py board`),
@@ -32,7 +37,8 @@
                let the grooveherdr upgrade groovespaces and itself on its own. --daily on|off, --day-start HH:MM,
                --day-end HH:MM: the brief and the close across groovespaces. --keep-alive TARGET --heartbeat FILE
                [--stale MINUTES] [--resume-message TEXT] / --no-keep-alive TARGET: sessions to keep going
-               (keepalive.py). Timed prompts have their own script: timed.py.
+               (keepalive.py). --keep-awake on|off (off by default): on a Mac, hold off idle sleep while a
+               session is kept going (caffeinate). Timed prompts have their own script: timed.py.
 
 What it watches: every agent in a groovespace, and agents whose folder is under a followed one; never the
 grooveherdr session itself (its own checks would count as finished turns). After a herdr restart the sequence
@@ -50,7 +56,8 @@ Usage: watch.py check [--notify] [--json] [--report FILE] | tick [--report FILE]
        | ensure-loop [--wait S] [--since UNIX] [--later]
        | config [--follow DIR] [--unfollow DIR] [--repo R] [--no-repo R] [--on | --off] [--auto-upgrade on|off]
                 [--daily on|off] [--day-start HH:MM] [--day-end HH:MM] [--keep-alive T --heartbeat F ...] [--no-keep-alive T]
-State: <state dir>/watch.json and watch-heartbeat. Settings: <config dir>/watch.json. Python 3.9, standard library only.
+                [--keep-awake on|off]
+State: <state dir>/watch.json, watch-heartbeat and tick-at. Settings: <config dir>/watch.json. Python 3.9, standard library only.
 """
 import argparse
 import json
@@ -74,6 +81,8 @@ TASK_AGENT = __import__("re").compile(r"^[a-z][a-z]*-\d+(\.\d+)?$")  # session-s
 POLL = 5.0  # seconds between looks at a busy or not yet resumed grooveherdr session
 NOTIFY = ("asking", "behind", "in-home", "pr-ready", "pr-failing", "board")
 UPGRADE_EVERY = 3600  # seconds between automatic upgrade attempts for the same target
+AWAY = 2.5 * groovespaces.WATCH_EVERY  # a tick this long after the last one follows a sleep: it only records (#99)
+AWAKE_FOR = 600  # seconds each `caffeinate -i -t` lasts; renewed by the tick, so it lapses soon after the board stops
 
 
 # ---------------------------------------------------------------- files
@@ -100,7 +109,8 @@ def settings():
     return {"follow": s.get("follow", []), "repos": s.get("repos", []), "enabled": s.get("enabled", True),
             "auto_upgrade": s.get("auto_upgrade", True),  # on unless turned off (0.6.0)
             "daily": s.get("daily", True), "day_start": s.get("day_start", "08:00"), "day_end": s.get("day_end", "18:00"),
-            "keep_alive": s.get("keep_alive", []), "timed": s.get("timed", []), "timed_off": s.get("timed_off", False)}
+            "keep_alive": s.get("keep_alive", []), "timed": s.get("timed", []), "timed_off": s.get("timed_off", False),
+            "keep_awake": s.get("keep_awake", False)}
 
 
 def beat(now):
@@ -512,7 +522,35 @@ def timed_prompts():
         print("timed: {}".format(e))
 
 
+def tick_at_path():
+    return os.path.join(groovespaces.state_dir(), "tick-at")
+
+
+def back_from_away(now):
+    """Record this tick's time, and return how long (seconds) it has been since the last tick when that's more
+    than AWAY, else 0. Every tick counts, the watch on or off: watch-heartbeat only counts checks."""
+    path = tick_at_path()
+    try:
+        with open(path, encoding="utf-8") as f:
+            last = float(f.read().strip())
+    except (OSError, ValueError):
+        last = None
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("{:.0f}\n".format(now))
+    return now - last if last is not None and now - last > AWAY else 0
+
+
 def cmd_tick(a):
+    now = time.time()
+    away = back_from_away(now)
+    if away:
+        # the first tick after a sleep may be a dark wake, a second or two long: act from the next tick (#99)
+        if settings()["enabled"]:
+            beat(now)  # the loop is alive: `watch_state()` stays running, so nothing starts a second board
+        print("back after {:.0f} min with no tick (the computer slept, or the board was off): only recorded; timed "
+              "prompts, keep-alive and wakes go out from the next tick".format(away / 60))
+        return
     if not a.report:
         timed_prompts()
     if not settings()["enabled"]:
@@ -524,6 +562,9 @@ def cmd_tick(a):
         return
     r = run_check(a.report, notify=True)
     keep_alive()
+    note = keep_awake()
+    if note:
+        print(note)
     if r["old"] is None:
         print("baseline")
         return
@@ -554,6 +595,30 @@ def keep_alive():
     save(snapshot_path(), state)
     for line in lines:
         print(line)
+
+
+def keep_awake(now=None, popen=None):
+    """With `config --keep-awake on` and a session kept going, hold off the Mac's idle sleep: a `caffeinate -i -t
+    AWAKE_FOR`, started again when less than two ticks of it are left. It lapses on its own once the board stops,
+    and a closed lid still sleeps. Where there's no caffeinate (Linux, Windows) it does nothing (#99)."""
+    s = settings()
+    if not s.get("keep_awake") or not s.get("keep_alive"):
+        return ""
+    caffeinate = shutil.which("caffeinate")
+    if not caffeinate:
+        return "keep-awake: no caffeinate here (macOS only), so the computer may sleep"
+    now = time.time() if now is None else now
+    state = load(snapshot_path(), {})
+    if now < float(state.get("awake_until") or 0) - 2 * groovespaces.WATCH_EVERY:
+        return ""
+    try:
+        (popen or subprocess.Popen)([caffeinate, "-i", "-t", str(AWAKE_FOR)], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **procs.detached())
+    except OSError as e:
+        return "keep-awake: couldn't start caffeinate ({})".format(e)
+    state["awake_until"] = now + AWAKE_FOR
+    save(snapshot_path(), state)
+    return "keep-awake: held for {:.0f} min".format(AWAKE_FOR / 60)
 
 
 def cmd_check(a):
@@ -609,13 +674,16 @@ def cmd_status(a):
     out = {"loop": groovespaces.watch_state(), "last_check": ticks[-1] if ticks else None,
            "enabled": settings()["enabled"], "coordinator_pane": pane,
            "here": bool(pane) and os.environ.get("HERDR_PANE_ID") == pane,
-           "state": groovespaces.state_dir(), "settings": settings_path(), "snoozed": snoozed}
+           "state": groovespaces.state_dir(), "settings": settings_path(), "snoozed": snoozed,
+           "keep_awake": settings()["keep_awake"]}
     if a.json:
         print(json.dumps(out, indent=2))
     else:
         age = "{:.0f}s ago".format(now - ticks[-1]) if ticks else "never"
-        print("watch loop: {} (last check {}){}; this pane is {}the grooveherdr session's".format(
-            out["loop"], age, "" if out["enabled"] else ", turned off", "" if out["here"] else "not "))
+        print("watch loop: {} (last check {}){}{}; this pane is {}the grooveherdr session's".format(
+            out["loop"], age, "" if out["enabled"] else ", turned off",
+            ", keeping the Mac awake while sessions are kept going" if out["keep_awake"] else "",
+            "" if out["here"] else "not "))
         for t, s in sorted(snoozed.items()):
             print("snoozed: {} {}{}".format(t, "until " + time.strftime("%Y-%m-%d %H:%M", time.localtime(s["until"]))
                                            if s.get("until") else "until unsnoozed",
@@ -689,6 +757,8 @@ def cmd_config(a):
         s["keep_alive"] = [e for e in s.get("keep_alive", []) if e.get("target") != a.keep_alive] + [entry]
     if a.no_keep_alive:
         s["keep_alive"] = [e for e in s.get("keep_alive", []) if e.get("target") != a.no_keep_alive]
+    if a.keep_awake:
+        s["keep_awake"] = a.keep_awake == "on"
     save(settings_path(), s)
     print(json.dumps(settings(), indent=2))
 
@@ -739,6 +809,8 @@ def main():
     g.add_argument("--stale", type=float, metavar="MINUTES", help="with --keep-alive: how old the heartbeat may get (30)")
     g.add_argument("--resume-message", help="with --keep-alive: what to tell it ({file} and {minutes} are filled in)")
     g.add_argument("--no-keep-alive", metavar="TARGET", help="stop keeping a session going")
+    g.add_argument("--keep-awake", choices=("on", "off"),
+                   help="on a Mac, hold off idle sleep while a session is kept going (off by default)")
     g.add_argument("--day-start", help="HH:MM: the brief is due from then (default 08:00)")
     g.add_argument("--day-end", help="HH:MM: the close is due from then (default 18:00)")
     a = ap.parse_args()
