@@ -11,7 +11,7 @@ metadata:
 
 Arguments given: $ARGUMENTS
 
-What they can be: none, for the status; `tell <agent> <message>` to route a message, `forget <groovespace>` / `unforget <groovespace>` to drop one from the list or bring it back.
+What they can be: none, for the status; `tell <agent> <message>` to route a message; `forget <groovespace>` / `unforget <groovespace>` to drop one from the list or bring it back; `setup` for one picture of the setup ("show me my setup"); `layout` for proposed changes ("suggest a layout").
 
 ## Outcome
 
@@ -34,6 +34,11 @@ The user sees every groovespace (a repo with `.groove/`, with its worktrees) wit
 6. `tell <agent> <message>`: find the agent by name or pane ID in `agents_detail`. If it's asking (`blocked`), show what it's asking (`herdr agent read <pane> --source recent-unwrapped --lines 40`) and ask the user instead of sending. Otherwise send it through the relay, which keeps the user's words apart from yours: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/relay.py" send --to <tab label or pane> --said "<the user's words, verbatim>" [--from "<their name>"] [--adds "<what you add, if anything>"] --record "<where the decision is recorded: a log entry, an issue link; or none>"`. Never reword the user's words in `--said`; put your own in `--adds`. If what you're passing on is a decision of the user's, record it first with `/groove:decision` in the groovespace it's about, then send it by ID: `relay.py send --to <target> --decision D-x --in <groovespace path> [--adds …]`, which quotes the recorded words and points at the record. If it refuses because the session has unsent text in its input, someone is typing there: tell the user instead of sending. Say where it went.
 
 7. `forget <groovespace>` (also "stop listing …", "that's not a real groovespace"): find its path in the report, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --forget <path>`, and say it stays off the list. It changes no files in that repo. `unforget <groovespace>` runs it with `--unforget <path>`; the report's `forgotten` lists the paths.
+
+8. `setup` ("show me my setup", "what's my setup"): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/shape.py" show` and show its output as it is. It's one picture: each groovespace, the herdr spaces its sessions are in, each session's role (coordinator, loop, desk, worker; "roles: not set" when the groovespace has none), state and when it was last active, and what keep-alive and timed prompts do. Then say in a line or two what stands out.
+9. `layout` ("suggest a layout", "tidy up my setup"): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/shape.py" suggest` and show each proposed change with its reason. It only proposes: tabs idle for days with nothing keeping them, workers whose task is done (to park), a groovespace spread over spaces not named after it (to gather), a groovespace with no coordinator, a one-off timed prompt that reads as weekly, a keep-alive with no session.
+   - **Nothing changes until the user says yes, one change at a time.** Closing goes through the board (`x`), which saves the session first; parking is `/groove:session-park` in that groovespace; a coordinator is `roles.py set`; a weekly prompt is `timed.py add --days …` then `timed.py remove <id>`.
+   - Gathering sessions across spaces is #37's (rearranging with undo): until it exists, say which moves it would make, and that herdr's own keys move a tab.
 
 ## Where this runs
 

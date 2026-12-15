@@ -3563,6 +3563,118 @@ class Coordination(unittest.TestCase):
                 self.assertIn('"${{CLAUDE_PLUGIN_ROOT}}/hooks/{}"'.format(f.name).replace('"', '\\"'), text)
 
 
+class Shape(unittest.TestCase):
+    """shape.py (#121): "show me my setup" and "suggest a layout", proposals only."""
+
+    NOW = 1_800_000_000.0
+
+    def setUp(self):
+        self.t = Path(tempfile.mkdtemp())
+        t = self.t
+        make_repo(t / "notes", "---\ngroove-version: 2.8.1\n---\n")
+        make_repo(t / "api", "---\ngroove-version: 2.8.1\n---\n")
+        tasks = t / "notes" / ".groove" / "tasks" / "tasks"
+        tasks.mkdir(parents=True)
+        (tasks / "nt-0012 - Open one.md").write_text("---\nid: NT-0012\ntitle: Open one\nstatus: In Progress\n---\n")
+        (tasks / "nt-0003 - Done one.md").write_text("---\nid: NT-0003\ntitle: Done one\nstatus: Done\n---\n")
+        agent = lambda pane, tab, space, state: {"pane_id": pane, "tab": tab, "workspace": space, "state": state,  # noqa: E731
+                                                 "name": tab.lower()}
+        report = {"herdr": {"space_labels": ["notes", "notes-planning", "scratch", "api-main", "elsewhere"]},
+                  "groovespaces": [
+                      {"name": "notes", "path": str(t / "notes"), "agents_detail": [
+                          agent("w1:p1", "lead", "notes", "idle"),
+                          agent("w1:p2", "NT-0012", "notes", "working"),
+                          agent("w1:p3", "NT-0003", "notes", "idle"),
+                          agent("w2:p1", "week-prep", "notes-planning", "idle"),
+                          agent("w2:p2", "old-draft", "notes-planning", "idle")]},
+                      {"name": "api", "path": str(t / "api"), "agents_detail": [
+                          agent("w3:p1", "main", "api-main", "idle"),
+                          agent("w4:p1", "spike", "elsewhere", "idle")]}],
+                  "other_agents": [agent("w5:p1", "scratchpad", "scratch", "idle"),
+                                   agent("w5:p2", "fresh-reply", "scratch", "done")]}
+        (t / "report.json").write_text(json.dumps(report))
+        projects = t / "claude" / "projects" / "-x"
+        projects.mkdir(parents=True)
+        agents = []
+        for pane, days in (("w1:p1", 0.1), ("w1:p2", 0.01), ("w1:p3", 5), ("w2:p1", 4), ("w2:p2", 6), ("w3:p1", 0.2),
+                           ("w4:p1", 0.5), ("w5:p1", 9), ("w5:p2", 9)):
+            sid = "s-" + pane.replace(":", "-")
+            f = projects / (sid + ".jsonl")
+            f.write_text("{}\n")
+            os.utime(f, (self.NOW - days * 86400,) * 2)
+            agents.append({"pane_id": pane, "agent_session": {"value": sid}})
+        (t / "agents.json").write_text(json.dumps({"result": {"agents": agents}}))
+        cfg = t / "cfg"
+        cfg.mkdir()
+        beat = t / "beat"
+        beat.write_text("x")
+        os.utime(beat, (self.NOW - 240,) * 2)
+        (cfg / "watch.json").write_text(json.dumps({
+            "keep_alive": [{"target": "outreach", "heartbeat": str(beat), "stale": 30}],
+            "timed": [{"id": "t4", "at": "15:00", "when": "days", "days": "fri", "to": "week-prep", "said": "Plan."},
+                      {"id": "t5", "at": "15:00", "when": "2026-12-18", "to": "week-prep",
+                       "said": "Next week's plan by Friday."}]}))
+        self.env = dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=str(cfg))
+
+    def shape(self, *args):
+        r = subprocess.run([sys.executable, str(SCRIPTS / "shape.py")] + list(args) +
+                           ["--report", str(self.t / "report.json"), "--agents", str(self.t / "agents.json"),
+                            "--claude-dir", str(self.t / "claude"), "--now", str(self.NOW)],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_show_is_one_picture(self):
+        out = self.shape("show")
+        self.assertIn("notes ({}) · spaces: notes, notes-planning · roles: not set".format(
+            str((self.t / "notes")).replace(os.path.expanduser("~"), "~")), out)
+        self.assertRegex(out, r"NT-0012\s+worker\s+● working")
+        self.assertRegex(out, r"week-prep\s+○ idle · timed fri 15:00, 2026-12-18 15:00 · last active 4 days ago")
+        self.assertIn("outside groovespaces\n  scratch\n    scratchpad", out)
+        self.assertIn("kept going: outreach (heartbeat 4 min ago, no session)", out)
+        self.assertIn("timed prompts: t4 fri 15:00 → week-prep; t5 2026-12-18 15:00 → week-prep", out)
+        data = json.loads(self.shape("show", "--json"))
+        self.assertEqual(data["groovespaces"][0]["open_tasks"], ["NT-0012"])
+
+    def test_roles_show_and_a_missing_coordinator_is_proposed(self):
+        """#119's roles: a session's role in the picture, and a groovespace with sessions but no coordinator."""
+        index = self.t / "notes" / ".groove" / "index.md"
+        index.write_text("---\ngroove-version: 2.8.1\nroles:\n  coordinator: lead\n  desks: [week-prep]\n---\n")
+        report = json.loads((self.t / "report.json").read_text())
+        for g in report["groovespaces"]:  # collect() gives every groovespace its roles since #119
+            g["roles"] = {"coordinator": ["lead"] if g["name"] == "notes" else [], "loops": [],
+                          "desks": ["week-prep"] if g["name"] == "notes" else []}
+        (self.t / "report.json").write_text(json.dumps(report))
+        out = self.shape("show")
+        self.assertIn("roles: coordinator lead", out)
+        self.assertRegex(out, r"lead\s+coordinator\s+○ idle")
+        self.assertRegex(out, r"week-prep\s+desk\s+○ idle")
+        found = json.loads(self.shape("suggest", "--json"))
+        coordinators = [x for x in found if x["kind"] == "coordinator"]
+        self.assertEqual(len(coordinators), 1, "notes has one; api has sessions and none")
+        self.assertIn("name a coordinator for api, such as main (roles.py set api coordinator main)",
+                      coordinators[0]["change"])
+
+    def test_suggest_proposes_and_says_why(self):
+        found = json.loads(self.shape("suggest", "--json"))
+        changes = {(x["kind"], x["change"]) for x in found}
+        self.assertIn(("close", "close the tab notes-planning/old-draft"), changes, "idle 6 days, nothing keeps it")
+        self.assertIn(("close", "close the tab scratch/scratchpad"), changes, "outside groovespaces too")
+        self.assertNotIn("fresh-reply", str(changes), "an unread turn isn't idle: nobody has looked at it yet")
+        self.assertNotIn(("close", "close the tab notes-planning/week-prep"), changes, "a timed prompt goes to it")
+        self.assertIn(("park", "park notes/NT-0003 (/groove:session-park NT-0003 in notes)"), changes)
+        self.assertNotIn("park notes/NT-0012", str(changes), "its task is still open")
+        gather = [x for x in found if x["kind"] == "gather"]
+        self.assertEqual([x["change"] for x in gather], ["gather api's sessions into the space api-main: move "
+                                                         "elsewhere/spike"],
+                         "notes' spaces are named after it: focus areas, left alone")
+        weekly = [x for x in found if x["kind"] == "weekly"]
+        self.assertEqual(len(weekly), 1)
+        self.assertIn("make t5 weekly: timed.py add --days fri --at 15:00 --to week-prep", weekly[0]["change"])
+        self.assertTrue(any(x["kind"] == "keep-alive" and "outreach" in x["change"] for x in found))
+        self.assertIn("— idle, last active 6 days ago", self.shape("suggest"), "text: each change with its reason")
+
+
 NEW_HERDR = """#!{python}
 # A stand-in for herdr for newspace.py: world.json has panes, workspaces and the new session's screen. Every call is
 # logged to calls.log, one JSON list per line.
