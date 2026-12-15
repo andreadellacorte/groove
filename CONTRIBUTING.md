@@ -47,7 +47,16 @@ To try a change in Claude Code without installing it, start a session in any tes
 
 ## Types
 
-groove's Python is typed gradually, a file at a time. A typed file is listed in `tests/mypy.ini` and passes `mypy --strict` for Linux and for Windows; CI checks it, and `tests/run.sh` does when mypy is installed (`pip install mypy`). So far: `lib/groove.py`, `scripts/task.py`, and grooveherdr's `dirs.py`, `procs.py` and `runner.py`.
+groove's Python is typed gradually, a file at a time. A typed file is listed in `tests/mypy.ini` and passes `mypy --strict` for Linux and for Windows; CI checks it, and `tests/run.sh` does when mypy is installed (`pip install mypy`). So far: `lib/groove.py`, `scripts/task.py`, groove's four hooks, and grooveherdr's `dirs.py`, `procs.py` and `runner.py`.
+
+Next, in this order: what runs in every session or is imported most, and changes most often, comes first, and migrations, which run once, come last. A file's score adds the files importing it ×3, its commits in the last 120 days ×2, and 12 for a hook, divided by 1 + lines/300.
+1. `grooveherdr/scripts/groovespaces.py` (imported by 10 files), then grooveherdr's hooks `coordination.py` and `home-guard.py`, which import it
+2. `grooveherdr/scripts/space.py`
+3. `grooveherdr/scripts/watch.py`, `relay.py`, `restart_herdr.py`, `records.py`
+4. `grooveherdr/scripts/setup.py`, `keepalive.py`, `board.py`, `skills/session-list/scripts/session_list.py`, `skills/admin-install/scripts/install.py`
+5. `daily.py`, `check_resume.py`, `timed.py`, `skills/admin-doctor/scripts/doctor.py`
+6. the rest: `graph_render.py`, `stats.py`, `upgrade.py`, `scripts/decisions.py`, `newspace.py`, then the migrations
+Within a file, type the most-called helpers first (in `groovespaces.py`: `read`, `load_json`, `herdr_list`, `version_tuple`, `run`), then the functions with the most branches (`collect`, `refresh_marketplace`, `status`).
 
 - Start the file with `from __future__ import annotations`, so annotations like `int | str` still run on Python 3.9 (a test checks it), and keep `typing`'s `Dict`, `List`, `Optional` in anything evaluated at run time, such as type aliases.
 - Frontmatter, tasks and decisions are `Frontmatter`, `Task` and `Decision` from `lib/groove.py`: dicts of `Any` for now.

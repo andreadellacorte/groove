@@ -3,6 +3,8 @@
 
 Silent outside groove repos and in a herdr worker's worktree (#22). Never fails the turn. Python 3.9 compatible.
 """
+from __future__ import annotations
+
 import os
 import sys
 from datetime import datetime
@@ -12,7 +14,7 @@ sys.path.insert(0, os.path.join(os.environ.get("CLAUDE_PLUGIN_ROOT")
 from groove import worker  # noqa: E402
 
 
-def main():
+def main() -> None:
     root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     if os.path.isfile(os.path.join(root, ".groove", "index.md")) and 16 <= datetime.now().hour <= 21 \
             and not worker(root):

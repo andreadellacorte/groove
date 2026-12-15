@@ -17,12 +17,15 @@ isn't this one's to commit:
   - what groove's own scripts report: the ID `task.py create` prints, and the decisions record for decisions.py.
 Files changed only by something that doesn't say which file (another program, a subagent) aren't counted.
 """
+from __future__ import annotations
+
 import json
 import os
 import re
 import subprocess
 import sys
 from datetime import date, datetime
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 MIN_TOOL_CALLS = 5
 WRITERS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
@@ -34,13 +37,14 @@ sys.path.insert(0, os.path.join(os.environ.get("CLAUDE_PLUGIN_ROOT")
 from groove import config, get, git_identity, worker, worklog_gate  # noqa: E402
 
 
-def uncommitted(root):
+def uncommitted(root: str) -> List[str]:
     """Uncommitted paths, from `git status --porcelain -z -uall`: NUL-separated, so a name with spaces isn't quoted
     (every task file has spaces). A rename or copy entry carries the old path as one more field. -uall lists the files
     in untracked folders, and git leaves out what .gitignore ignores."""
     out = subprocess.run(["git", "-C", root, "status", "--porcelain", "-z", "-uall"], capture_output=True).stdout
     fields = out.decode("utf-8", "surrogateescape").split("\0")
-    paths, i = [], 0
+    paths: List[str] = []
+    i = 0
     while i < len(fields):
         entry, i = fields[i], i + 1
         if len(entry) < 4:
@@ -51,7 +55,7 @@ def uncommitted(root):
     return paths
 
 
-def result_text(content):
+def result_text(content: Any) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -59,9 +63,13 @@ def result_text(content):
     return ""
 
 
-def session_record(transcript):
+def session_record(transcript: str) -> Tuple[int, Optional[float], Set[str], str]:
     """(tool calls, start time, files writing tools named, the text of its Bash commands and groove scripts' output)."""
-    calls, started, files, said, commands = 0, None, set(), [], {}
+    calls = 0
+    started: Optional[float] = None
+    files: Set[str] = set()
+    said: List[str] = []
+    commands: Dict[Any, str] = {}
     with open(transcript) as f:
         for line in f:
             calls += line.count('"type":"tool_use"')
@@ -81,7 +89,8 @@ def session_record(transcript):
                 if not isinstance(c, dict):
                     continue
                 if c.get("type") == "tool_use":
-                    given = c.get("input") if isinstance(c.get("input"), dict) else {}
+                    raw = c.get("input")
+                    given: Dict[str, Any] = raw if isinstance(raw, dict) else {}
                     if c.get("name") in WRITERS:
                         files.update(v for k, v in given.items() if k in ("file_path", "notebook_path")
                                      and isinstance(v, str))
@@ -93,7 +102,7 @@ def session_record(transcript):
     return calls, started, files, "\n".join(said)
 
 
-def mine(path, root, files, said):
+def mine(path: str, root: str, files: Set[str], said: str) -> bool:
     """Whether this session changed `path` (repo-relative), by its transcript."""
     if os.path.realpath(os.path.join(root, path)) in files:
         return True
@@ -106,7 +115,7 @@ def mine(path, root, files, said):
     return path == DECISIONS and "decisions.py" in said
 
 
-def main():
+def main() -> None:
     root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     index = os.path.join(root, ".groove", "index.md")
     if not os.path.exists(index):
@@ -129,9 +138,12 @@ def main():
     strict = gate == "strict"
     graph = get(cfg, "graph.path").strip("/")
 
-    reasons = []
+    reasons: List[str] = []
     transcript = payload.get("transcript_path") or ""
-    calls, started, files, said = 0, None, set(), ""
+    calls = 0
+    started: Optional[float] = None
+    files: Set[str] = set()
+    said = ""
     if transcript and os.path.exists(transcript):
         calls, started, files, said = session_record(transcript)
         files = {os.path.realpath(os.path.join(root, os.path.expanduser(f))) for f in files}
