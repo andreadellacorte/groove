@@ -3,6 +3,7 @@ import json
 import os
 import py_compile
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,19 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from helpers import ROOT, frontmatter, locale_encoded
+
+# Never the real herdr. These tests fake it with sh scripts named `herdr` put first on PATH, which Windows can't run:
+# there the real herdr ran instead, and in a herdr pane it reached the live server and typed into its panes (#91). So
+# on Windows the real one is taken off PATH, and herdr's variables point at a server that isn't there. (The tests
+# that need the fake still fail on Windows; CI runs them on Linux and macOS.)
+if os.name == "nt":
+    for _k in [k for k in os.environ if k.startswith("HERDR_")]:
+        del os.environ[_k]
+    os.environ["HERDR_SOCKET_PATH"] = os.path.join(tempfile.mkdtemp(prefix="grooveherdr-no-server-"), "herdr.sock")
+    while shutil.which("herdr"):
+        _dir = os.path.normcase(os.path.dirname(os.path.abspath(shutil.which("herdr"))))
+        os.environ["PATH"] = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
+                                             if d and os.path.normcase(os.path.abspath(d)) != _dir)
 
 # grooveherdr's scripts keep state (the registry, the board's seen marks, the watch) in a state folder: point every
 # script these tests run at a throwaway one, so a local test run never writes into the real one.
@@ -602,6 +616,17 @@ class Procs(unittest.TestCase):
             self.assertEqual(self.p.detached(), {"start_new_session": True})
         p = subprocess.Popen([sys.executable, "-c", "print(1)"], stdout=subprocess.PIPE, **self.p.detached())
         self.assertEqual(p.communicate()[0].strip(), b"1")
+
+
+class NeverTheRealHerdr(unittest.TestCase):
+    """#91: on Windows, where the fake herdr can't run, the real one is out of reach."""
+
+    def test_no_real_herdr(self):
+        if os.name != "nt":
+            self.skipTest("the fake herdr runs here, first on PATH")
+        self.assertIsNone(shutil.which("herdr"))
+        self.assertFalse(os.path.exists(os.environ["HERDR_SOCKET_PATH"]))
+        self.assertNotIn("HERDR_PANE_ID", os.environ)
 
 
 class NoConsoleWindows(unittest.TestCase):

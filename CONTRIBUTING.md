@@ -77,6 +77,8 @@ Run `tests/run.sh` before opening a PR. It needs bash, sh, git and Python 3.9+ (
 
 Skill instructions can only be checked by running them in Claude Code; do that by hand (headless `claude -p --plugin-dir …` works) for any skill you change.
 
+**grooveherdr on Windows**: most of `tests/test_grooveherdr.py` fakes herdr with `sh` scripts named `herdr`, which Windows can't run, so those tests fail there (CI runs only its platform tests on Windows). On Windows the module takes the real herdr off `PATH` and points `HERDR_SOCKET_PATH` at no server first, so a local run can't reach your herdr (#91).
+
 **End to end under herdr** (`tests/herdr/run.py`, not in CI: it drives real Claude Code sessions and costs tokens): groove's hooks under herdr and the herdr session skills, run in an isolated herdr session against the released plugin, or against a checkout with `--plugin-dir`. Run it before releasing changes to the hooks or the session skills, and after upgrading herdr. See [tests/herdr/README.md](tests/herdr/README.md).
 
 ## Versioning
