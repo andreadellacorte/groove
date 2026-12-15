@@ -64,6 +64,17 @@ class Frontmatter(unittest.TestCase):
 
 
 class Config(unittest.TestCase):
+    def test_commit_message_follows_the_repo_convention(self):
+        """#101: a repo's commit convention, such as an issue key in every message, comes from outside the repo."""
+        fm = lambda body: groove.frontmatter("---\n" + body + "\n---\n")  # noqa: E731
+        self.assertEqual(groove.commit_message("groove: x", fm("worklog:\n  gate: on")), "groove: x")
+        self.assertEqual(groove.commit_message("groove: x", fm('commits:\n  template: "{subject} (NOTES-1)"')),
+                         "groove: x (NOTES-1)")
+        self.assertEqual(groove.commit_message("groove: x", fm("commits:\n  template: '[NOTES-1] {subject}'")),
+                         "[NOTES-1] groove: x")
+        self.assertEqual(groove.commit_message("groove: x", fm("commits:\n  template: (NOTES-1)")),
+                         "groove: x (NOTES-1)", "without {subject}: a suffix")
+
     def test_get_and_defaults(self):
         repo = make_repo(with_section(INDEX, "worklog:\n  gate: on"))
         cfg = groove.config(str(repo))

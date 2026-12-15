@@ -206,7 +206,9 @@ def main() -> None:
         step2,
     ]
     if commit and identity:
-        steps.append("(3) commit locally in logical chunks; never push")
+        template = get(cfg, "commits.template")
+        steps.append("(3) commit locally in logical chunks{}; never push".format(
+            ", each message as `{}` ({{subject}} is yours)".format(template) if template else ""))
     elif commit:
         steps.append("(3) don't commit: this repo has no git identity, so tell the user once that commits need one "
                      "(/groove:admin-install suggests one, or git config user.name / user.email)")

@@ -45,7 +45,7 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
 7. **Check and commit.**
    - `groove-version:` in `<path>/.groove/index.md` is the new version.
    - For a beans repo: `.beans.yml` is gone and `backlog.config.yml` exists.
-   - If the tree isn't clean (the upgrade session may have committed already), commit everything with `chore: groove <old> → <new> (admin-update)`. Never push.
+   - If the tree isn't clean (the upgrade session may have committed already), commit everything with the message `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" message <path> "chore: groove <old> → <new> (admin-update)"` prints: the groovespace's commit convention (`commits.template` in its index.md), or that subject as it is. Never push.
    - Then close the pane you opened in step 6, and only that one: `herdr pane close <pane id>`.
 8. **Offer the restart.** Live sessions in the groovespace still run the old groove. A herdr restart resumes them on the new one; herdr restores every space, tab and pane.
    - Ask with AskUserQuestion. Options:

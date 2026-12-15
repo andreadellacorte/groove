@@ -174,6 +174,12 @@ class Install(unittest.TestCase):
         self.assertNotIn("git:", run(INSTALL, repo, "--no-doctor", env=GIT_ENV).stdout, "a re-run writes nothing")
         self.assertEqual(git(repo, "rev-parse", "HEAD"), head, "and commits none of the user's later work")
 
+    def test_the_setup_commit_follows_the_repo_convention(self):
+        repo = make_repo(with_section(INDEX, 'commits:\n  template: "{subject} (NOTES-1)"'))
+        run(INSTALL, repo, "--no-doctor", env=GIT_ENV)
+        self.assertEqual(git(repo, "log", "-1", "--format=%s").strip(),
+                         "groove: set up this repo (admin-install) (NOTES-1)")
+
     def test_no_git_identity_is_said_plainly(self):
         parent = tempfile.mkdtemp(prefix="groove-work-")
         repo = os.path.join(parent, "new")

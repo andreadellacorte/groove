@@ -46,7 +46,7 @@ import sys
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), *[".."] * 3))
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import capture as quiet, config, get, git_identity, plugin_version, project_root, read  # noqa: E402
+from groove import capture as quiet, commit_message, config, get, git_identity, plugin_version, project_root, read  # noqa: E402
 
 TEMPLATE = os.path.join(PLUGIN_ROOT, "skills", "admin-install", "templates", "backlog.config.yml")
 MEMORY = ["daily", "weekly", "monthly", "specs", "learned", "docs"]
@@ -207,7 +207,8 @@ def commit_setup(root, with_settings):
         return no_identity(root)
     if quiet(["git", "-C", root, "diff", "--cached", "--quiet", "--", *paths], root, 30)[0] == 0:
         return "✓ git: nothing new to commit"
-    code, out = quiet(["git", "-C", root, "commit", "-q", "-m", "groove: set up this repo (admin-install)", "--", *paths],
+    message = commit_message("groove: set up this repo (admin-install)", config(root))
+    code, out = quiet(["git", "-C", root, "commit", "-q", "-m", message, "--", *paths],
                       root, 30)
     return ("✓ git: committed groove's files locally (not pushed)" if code == 0 else
             ("ℹ git: no git identity here, so groove's files aren't committed — set one (git config --global user.name "

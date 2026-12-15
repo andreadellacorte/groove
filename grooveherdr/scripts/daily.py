@@ -32,7 +32,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import groovespaces  # noqa: E402
-from common import read  # noqa: E402
+from common import commit_message, read  # noqa: E402
 
 BRIEF, CLOSE = "<!-- grooveherdr:brief -->", "<!-- grooveherdr:close -->"
 FILL = "### Day summary — from the grooveherdr"
@@ -245,7 +245,7 @@ def commit_alone(root, path, message):
     if git(root, "check-ignore", "-q", rel)[0] == 0:
         return "written (kept out of git by .gitignore)"
     git(root, "add", "--", rel)
-    code, out = git(root, "commit", "-q", "-m", message, "--", rel)
+    code, out = git(root, "commit", "-q", "-m", commit_message(root, message), "--", rel)
     return "written and committed" if code == 0 else "written, not committed ({})".format(out.strip()[:120])
 
 

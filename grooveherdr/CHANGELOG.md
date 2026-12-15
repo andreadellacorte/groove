@@ -4,6 +4,19 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-15
+
+### ✨ New
+
+- **grooveherdr's commits follow a groovespace's commit convention (#101).** With `commits.template` set in a groovespace's `.groove/index.md` (groove 2.8.0), these commits use it:
+  - `upgrade.py apply`'s upgrade commit;
+  - `daily.py`'s commits of the day's log;
+  - the upgrade skill's commit after admin-update, through the new `upgrade.py message <groovespace> "<subject>"`.
+
+  The grooveherdr no longer has to redo upgrade commits by hand in such a repo. grooveherdr reads the key itself and doesn't depend on groove's code.
+
+Nothing to migrate.
+
 ## [0.17.1] - 2026-12-15
 
 ### 🐞 Fixes

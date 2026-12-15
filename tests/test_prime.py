@@ -50,6 +50,12 @@ class SessionStart(unittest.TestCase):
                 self.assertIn("Keep track as you go", text)
                 self.assertIn(phrase, text)
 
+    def test_keep_track_rule_names_the_commit_convention(self):
+        index = with_section(INDEX, "worklog:\n  gate: on")
+        self.assertNotIn("convention", context(make_repo(index)))
+        text = context(make_repo(with_section(index, 'commits:\n  template: "{subject} (NOTES-1)"')))
+        self.assertIn("Messages follow this repo's convention: `{subject} (NOTES-1)` ({subject} is yours).", text)
+
     def test_keep_track_rule_follows_the_session_override(self):
         repo = make_repo(with_section(INDEX, "worklog:\n  gate: on"))
         self.assertNotIn("Keep track as you go", context(repo, {"GROOVE_WORKLOG_GATE": "off"}))
