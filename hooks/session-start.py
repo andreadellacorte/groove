@@ -42,6 +42,33 @@ def python3_works() -> bool:
         return False
 
 
+def msys(path: str) -> str:
+    """A Windows path as Git Bash writes it on PATH: C:\\Users\\me -> /c/Users/me (a drive's colon would split PATH)."""
+    path = path.replace("\\", "/")
+    m = re.match(r"^([A-Za-z]):/?(.*)$", path)
+    return "/{}/{}".format(m.group(1).lower(), m.group(2)) if m else path
+
+
+def python3_for_bash() -> bool:
+    """Whether the skills' `python3 ...` commands run in this session's Bash tool as written: when python3 is real, or
+    once hooks/bin is first on the Bash tool's PATH. Claude Code runs CLAUDE_ENV_FILE's exports before every Bash
+    command; hooks/bin/python3 hands over to hooks/py, so the commands still match the skills' allowed-tools and ask
+    for no permission (#91). Without CLAUDE_ENV_FILE the session gets WINDOWS_RULE instead."""
+    if python3_works():
+        return True
+    env_file = os.environ.get("CLAUDE_ENV_FILE")
+    if not env_file:
+        return False
+    line = 'export PATH="{}:$PATH"\n'.format(msys(os.path.join(PLUGIN_ROOT, "hooks", "bin")))
+    try:
+        if line not in read(env_file):
+            with open(env_file, "a", encoding="utf-8", newline="\n") as f:
+                f.write(line)
+        return True
+    except Exception:
+        return False
+
+
 def rules(cfg: Frontmatter) -> str:
     out: List[str] = []
     for name in sorted(os.listdir(os.path.join(PLUGIN_ROOT, "instructions"))):
@@ -59,7 +86,7 @@ def rules(cfg: Frontmatter) -> str:
                           if graph else "")
             text = text.replace("{mode}", mode).replace("{graph}", graph_line)
         out.append(text)
-    if WINDOWS and not python3_works():
+    if WINDOWS and not python3_for_bash():
         out.append(WINDOWS_RULE.replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN_ROOT.replace("\\", "/")))
     return "\n\n".join(out)
 

@@ -1,0 +1,10 @@
+#!/bin/sh
+# groove: `python3` for Claude Code's Bash tool on Windows, where python3 is often only the Microsoft Store
+# placeholder (#91). groove's session-start hook puts this folder first on the Bash tool's PATH (through
+# CLAUDE_ENV_FILE) only when python3 there isn't a real Python, so the skills' `python3 "…/script.py"` commands run
+# as written and still match their allowed-tools. It hands over to hooks/py, which finds python, py -3 or a
+# remembered interpreter; this folder comes off PATH first, so hooks/py doesn't find this shim again.
+here=$(cd "${0%/*}" && pwd)
+PATH=$(printf '%s' ":$PATH:" | sed "s#:$here:#:#g; s#^:##; s#:\$##")
+export PATH
+exec sh "$here/../py" "$@"
