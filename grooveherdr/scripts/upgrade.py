@@ -32,6 +32,10 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import groovespaces  # noqa: E402
+
+# The admin-update run, in its pane or with `claude -p`, works with groove's worklog gate off: its record is the
+# upgrade commit and the grooveherdr's own log, and the gate would send it back to log and commit in the groovespace.
+NO_GATE = {"GROOVE_WORKLOG_GATE": "off"}
 import procs  # noqa: E402
 from common import herdr_call, run_all as run  # noqa: E402
 
@@ -178,7 +182,8 @@ def pane_in(root, near=None, wait=5.0):
     """(pane id, whether it's in `root`) for a new pane below `near` (this pane by default), changed to `root` in its
     shell when herdr opened it elsewhere."""
     where = [near] if near else ["--current"]
-    ok, result = herdr_call("pane", "split", *where, "--direction", "down", "--cwd", root, "--no-focus")
+    ok, result = herdr_call("pane", "split", *where, "--direction", "down", "--cwd", root, "--no-focus",
+                            *[x for k, v in NO_GATE.items() for x in ("--env", "{}={}".format(k, v))])
     pane = (result.get("pane") or {}).get("pane_id")
     if not pane:
         return None, False
@@ -224,7 +229,9 @@ def main():
         print(json.dumps({"pane": pane, "cwd_ok": ok}))
         sys.exit(0 if ok else (4 if pane else 1))
     if a.cmd == "migrate":
-        code, out = run(["claude", "-p", "/groove:admin-update"], cwd=root, timeout=900)
+        # with the worklog gate off: `claude -p` prints only the last message, and with the gate on that was Claude's
+        # answer to the gate, not admin-update's report (#97). The upgrade's record is its commit and the grooveherdr's log.
+        code, out = run(["claude", "-p", "/groove:admin-update"], cwd=root, env=dict(os.environ, **NO_GATE), timeout=900)
         print(out)
         sys.exit(0 if code == 0 else 1)
     if a.cmd == "check":
