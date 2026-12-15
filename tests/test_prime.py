@@ -152,9 +152,19 @@ class WindowsRule(unittest.TestCase):
         mod.WINDOWS = False
         self.assertNotIn("hooks/py", mod.rules({}))
         mod.WINDOWS = True
+        mod.python3_works = lambda: False  # the Microsoft Store placeholder
         rules = mod.rules({})
         self.assertIn('`sh "{}/hooks/py" ...`'.format(mod.PLUGIN_ROOT.replace("\\", "/")), rules)
         self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", rules)
+        mod.python3_works = lambda: True  # #91: a real python3 needs no detour, which allowed-tools don't match
+        self.assertNotIn("hooks/py", mod.rules({}))
+
+    def test_python3_works_runs_a_real_python(self):
+        import shutil
+        mod = self.load()
+        self.assertIsInstance(mod.python3_works(), bool)
+        if not shutil.which("python3"):
+            self.assertFalse(mod.python3_works())
 
     def test_fits_the_budget_on_windows(self):
         mod = self.load()

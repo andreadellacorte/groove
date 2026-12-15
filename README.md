@@ -202,7 +202,7 @@ this repo also ships a second plugin, [grooveherdr](grooveherdr/README.md), for 
 
 ### plugin hooks
 
-these come with the plugin and run outside the model. every one of them does nothing in a repo without `.groove/index.md`. they're python, run through `hooks/py`, which picks the first real python 3.9 or later of `python3`, `python` and `py -3` (`GROOVE_PYTHON` names another).
+these come with the plugin and run outside the model. every one of them does nothing in a repo without `.groove/index.md`. they're python, run through `hooks/py`, which picks the first real python 3.9 or later of `python3`, `python` and `py -3` (`GROOVE_PYTHON` names another, which runs with no check).
 
 | hook | event | what it does |
 |---|---|---|

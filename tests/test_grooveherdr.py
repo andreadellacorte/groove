@@ -3032,6 +3032,13 @@ class Coordination(unittest.TestCase):
         script = re.search(r"\$\{CLAUDE_PLUGIN_ROOT\}/(hooks/[\w.-]+)", hooks["hooks"][0]["command"]).group(1)
         self.assertTrue((HERDR / script).is_file())
 
+    def test_every_hook_script_is_registered(self):
+        """#91: 0.15.0 put coordination.py in hooks.json in place of home-guard.py, and the home guard stopped."""
+        text = (HERDR / "hooks" / "hooks.json").read_text(encoding="utf-8")
+        for f in sorted((HERDR / "hooks").glob("*.py")):
+            with self.subTest(hook=f.name):
+                self.assertIn('"${{CLAUDE_PLUGIN_ROOT}}/hooks/{}"'.format(f.name).replace('"', '\\"'), text)
+
 
 NEW_HERDR = """#!{python}
 # A stand-in for herdr for newspace.py: world.json has panes, workspaces and the new session's screen. Every call is

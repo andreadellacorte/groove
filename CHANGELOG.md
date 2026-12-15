@@ -20,9 +20,11 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 - **No console window per git call on Windows (#91).** `lib/groove.py` runs git and other commands with `CREATE_NO_WINDOW`, so one started from a process without a visible console no longer flashes a window. Nothing changes on Linux and macOS.
 - **UTF-8, not the Windows code page (#91).** groove's hooks and scripts read command output as UTF-8 and open every file as UTF-8, whatever `PYTHONUTF8` says. The worklog gate reads a transcript with non-ASCII text again instead of failing open.
 - **npm's `backlog.cmd` runs on Windows (#91).** `subprocess` finds only `.exe` files on PATH, so the task proxy and `/groove:admin-install` failed with `FileNotFoundError` where Backlog.md came from npm. `resolve()` in `lib/groove.py` puts the `.cmd` file's full path first, unless an argument holds a character `cmd.exe` would read: then the command runs as before.
+- **No permission prompts from the Windows rule where `python3` works (#91).** Session start told Claude, on any Windows machine, to run the skills' `python3 …` commands through `hooks/py`. Those commands don't match the skills' `allowed-tools`, so each one asked for permission. The rule now comes only when `python3` isn't a real Python 3.9 or later, such as the Microsoft Store placeholder.
 
 ### 🔧 Changes
 
+- **`GROOVE_PYTHON` runs with no version check (#91).** The launcher used to start the chosen Python once just to ask its version, before every hook. Now it runs it directly. Without `GROOVE_PYTHON`, it still checks `python3`, `python` and `py -3` in turn.
 - **The 0.x leftovers check is one check.** Session start and `/groove:admin-doctor` both use `legacy_setup()` from `lib/groove.py`, so session start now also suggests `/groove:admin-update` for the leftovers only doctor used to find: `.claude/skills/groove*`, hook commands that name `.agents/skills/groove`, and files in `.groove/hooks/claude/`.
 - **One command runner for groove's scripts.** `capture()` in `lib/groove.py` replaces the identical copies in `admin-install` and `admin-doctor`.
 - **The hooks need Python only.** `session-capture` and `daily-end-reminder` are now Python (`hooks/session-capture.py`, `hooks/daily-end-reminder.py`), with the same behaviour. The bash versions are gone.
