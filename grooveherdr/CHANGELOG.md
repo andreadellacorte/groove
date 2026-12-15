@@ -4,6 +4,16 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-15
+
+### ✨ New
+
+- **Roles: who does what in each groovespace (#119).** A groovespace can say which session is its coordinator (the one that leads it), which run all the time (loops) and which have standing jobs (desks), in a `roles:` block in its `.groove/index.md`. Sessions are named by agent name or tab label. Tell the grooveherdr ("make the notes tab the coordinator of notes"), and `/grooveherdr:roles` records it with `roles.py set | add | remove`. Only that block changes, committed alone in the repo's commit convention; with no git identity, or uncommitted changes in that file already, it's written and not committed. `roles.py show` flags a name no live session has and a loop nobody keeps going. Without `roles:`, nothing changes. What reads them:
+  - **the watch:** a session with a role is never taken for a task's worker, whatever its name;
+  - **the board:** each session's role after its name;
+  - **the brief and the close:** each groovespace's coordinator;
+  - **`groovespaces.collect()`:** gives every groovespace `roles` and every agent `role` (`common.roles_of()`, `common.role_of()`).
+
 ## [0.20.0] - 2026-12-15
 
 ### ✨ New

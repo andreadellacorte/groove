@@ -16,6 +16,8 @@ groove's lib/groove.py (it installs as its own plugin), so read() and version_tu
   herdr_call(*args)       (ok, the answer's `result`): ok when herdr exits 0 and reports no error
   herdr_json(*args)       the answer's `result`, {} when it failed
   weekdays_of(value)      the weekdays (0 = Monday) a setting names: weekdays, every, or names like mon,thu
+  roles_of(root)          the roles a groovespace names in .groove/index.md: coordinator, loops, desks (#119)
+  role_of(roles, names)   "coordinator", "loop", "desk" or "" for a session known by these names
 
 Every command gets no stdin, so a hook or the board can't hang on one waiting for input, and on Windows no console
 window of its own (procs.NO_WINDOW, #91). Python 3.9, standard
@@ -168,3 +170,61 @@ def weekdays_of(value: object, default: str = "weekdays") -> Optional[FrozenSet[
             return None
         days.add(DAY_NAMES.index(n[:3]))
     return frozenset(days) or None
+
+
+ROLE_KEYS = (("coordinator", "coordinator"), ("loops", "loop"), ("desks", "desk"))
+
+
+def _unquote(v: str) -> str:
+    v = v.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+        return v[1:-1]
+    return v
+
+
+def roles_of(root: str) -> Dict[str, List[str]]:
+    """The roles a groovespace names in its .groove/index.md (#119), always all three keys:
+    {"coordinator": [...], "loops": [...], "desks": [...]}, each a list of sessions, named by agent name, tab label
+    or <space>/<tab label>. Empty lists when unset. Read here rather than with groove's lib, which grooveherdr can't
+    import:
+
+        roles:
+          coordinator: lead
+          loops: [outreach]          (or a block list, one "- name" per line)
+          desks: [week-prep]
+    """
+    out: Dict[str, List[str]] = {k: [] for k, _ in ROLE_KEYS}
+    text = read(os.path.join(root or "", ".groove", "index.md"))
+    front = re.match(r"\ufeff?---[ \t]*\n(.*?)\n---", text, re.S)
+    section = re.search(r"^roles:[ \t]*\n((?:[ \t]+.*\n?)*)", front.group(1) + "\n", re.M) if front else None
+    if not section:
+        return out
+    key: Optional[str] = None
+    for line in section.group(1).splitlines():
+        if not line.strip() or line.strip().startswith("#"):
+            continue
+        item = re.match(r"^[ \t]+-[ \t]+(.*?)[ \t]*$", line)
+        if item:
+            if key:
+                out[key].append(_unquote(item.group(1)))
+            continue
+        kv = re.match(r"^[ \t]+([\w-]+):[ \t]*(.*?)[ \t]*$", line)
+        key = kv.group(1) if kv and kv.group(1) in out else None
+        if not kv or key is None:
+            continue
+        v = kv.group(2).split(" #")[0].strip()
+        if v.startswith("[") and v.endswith("]"):
+            out[key] += [_unquote(x) for x in v[1:-1].split(",") if x.strip()]
+        elif v:
+            out[key].append(_unquote(v))
+    return out
+
+
+def role_of(roles: Dict[str, List[str]], names: Sequence[str]) -> str:
+    """The role of a session known by any of `names` (agent name, tab label, <space>/<tab label>), compared without
+    case: "coordinator", "loop", "desk", or "" when the groovespace gives it none."""
+    known = {n.strip().lower() for n in names if n and n.strip()}
+    for key, role in ROLE_KEYS:
+        if any(n.strip().lower() in known for n in roles.get(key) or []):
+            return role
+    return ""

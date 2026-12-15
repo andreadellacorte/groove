@@ -47,7 +47,7 @@ from datetime import date
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dirs  # noqa: E402
 import procs  # noqa: E402
-from common import load_json, read, run, version_tuple  # noqa: E402,F401  (other scripts use them from here too)
+from common import load_json, read, role_of, roles_of, run, version_tuple  # noqa: E402,F401  (other scripts use them from here too)
 
 STATES = ("working", "blocked", "done", "idle", "unknown")  # herdr's own states, as the JSON report keeps them
 # The words grooveherdr and groove show for a session's state (`done` is for tasks only): herdr's blocked is asking,
@@ -441,6 +441,7 @@ def status(root, plugins_dir, panes, labels, home=""):
         behind.append("repo state {} → {} (/groove:admin-update)".format(repo_version, installed))
     if store == "beans":
         behind.append("tasks still in beans (groove 2.x moves them to Backlog.md)")
+    roles = roles_of(root)
     return {
         "name": os.path.basename(root),
         "path": root,
@@ -456,7 +457,9 @@ def status(root, plugins_dir, panes, labels, home=""):
         "spaces": spaces,
         "panes": len(mine),
         "agents": agents,
-        "agents_detail": [agent_detail(p, labels) for p in mine if p.get("agent")],
+        "roles": roles,  # who's the coordinator, the loops and the desks (#119); empty lists when unset
+        "agents_detail": [dict(a, role=role_of(roles, [a["name"], a["tab"], "{}/{}".format(a["workspace"], a["tab"])]))
+                          for a in (agent_detail(p, labels) for p in mine if p.get("agent"))],
         # grooveherdr's home: only the grooveherdr writes there; any other agent in it is flagged
         "home": bool(home) and os.path.realpath(root) == home,
         "others_in_home": ([p.get("agent_name") or p.get("terminal_title_stripped") or p.get("pane_id")
@@ -470,7 +473,7 @@ def agent_detail(p, labels):
             "agent": p.get("agent"), "name": p.get("agent_name", ""), "state": p.get("agent_status"),
             "completion_seq": p.get("completion_seq", 0), "title": p.get("terminal_title_stripped", ""),
             "cwd": p.get("foreground_cwd") or p.get("cwd"), "tab": p.get("tab_label", ""), "tab_id": p.get("tab_id"),
-            "workspace_id": p.get("workspace_id")}
+            "workspace_id": p.get("workspace_id"), "role": ""}
 
 
 # ---------------------------------------------------------------- output

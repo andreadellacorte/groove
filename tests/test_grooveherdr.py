@@ -101,7 +101,7 @@ class Manifests(unittest.TestCase):
 class Skills(unittest.TestCase):
     def test_skills_have_frontmatter_and_use_plugin_paths(self):
         dirs = sorted(p for p in (HERDR / "skills").iterdir() if (p / "SKILL.md").exists())
-        self.assertEqual([d.name for d in dirs], ["daily", "new", "status", "upgrade", "watch"])
+        self.assertEqual([d.name for d in dirs], ["daily", "new", "roles", "status", "upgrade", "watch"])
         for d in dirs:
             with self.subTest(skill=d.name):
                 fm = frontmatter(d / "SKILL.md")
@@ -2719,6 +2719,100 @@ class CoordinatorHome(unittest.TestCase):
         self.assertIn("in-home", watch.NOTIFY)
 
 
+class Roles(unittest.TestCase):
+    """roles.py and common.roles_of (#119): which session is a groovespace's coordinator, a loop or a desk, kept in
+    its .groove/index.md, so the watch, the board and the brief stop guessing from names."""
+
+    INDEX = "---\ngroove-version: 2.8.1\ncommits:\n  template: \"{subject} (NOTES-1)\"\nworklog:\n  gate: on\n---\n\n# notes\n"
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import common
+        import roles
+        self.c, self.r = common, roles
+        self.t = Path(tempfile.mkdtemp())
+        self.root = self.t / "notes"
+        (self.root / ".groove").mkdir(parents=True)
+        (self.root / ".groove" / "index.md").write_text(self.INDEX)
+        git(self.root, "init", "-q")
+        git(self.root, "config", "user.email", "t@example.com")
+        git(self.root, "config", "user.name", "t")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "init")
+        self.report = self.t / "report.json"
+        self.report.write_text(json.dumps({"groovespaces": [{"name": "notes", "path": str(self.root), "agents_detail": [
+            {"pane_id": "w1:p1", "name": "", "tab": "notes", "workspace": "Notes"},
+            {"pane_id": "w1:p2", "name": "outreach", "tab": "Outreach", "workspace": "Notes"}]}]}))
+        self.env = dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"), HERDR_PLUGIN_STATE_DIR=str(self.t / "st"))
+
+    def roles(self, *args):
+        p = subprocess.run([sys.executable, str(SCRIPTS / "roles.py")] + list(args) + ["--report", str(self.report)],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout
+
+    def test_reading_roles(self):
+        self.assertEqual(self.c.roles_of(str(self.root)), {"coordinator": [], "loops": [], "desks": []}, "none set")
+        (self.root / ".groove" / "index.md").write_text(self.INDEX.replace("---\n\n", "roles:\n  coordinator: notes\n"
+            "  loops:\n    - outreach\n    - \"sync, nightly\"\n  desks: [week-prep, 'brief']\n---\n\n"))
+        r = self.c.roles_of(str(self.root))
+        self.assertEqual(r, {"coordinator": ["notes"], "loops": ["outreach", "sync, nightly"], "desks": ["week-prep", "brief"]})
+        self.assertEqual(self.c.role_of(r, ["", "Notes", "Notes/Notes"]), "coordinator", "by tab label, any case")
+        self.assertEqual(self.c.role_of(r, ["week-prep"]), "desk")
+        self.assertEqual(self.c.role_of(r, ["gt-0001"]), "")
+
+    def test_set_add_remove_keep_the_rest_and_commit(self):
+        out = self.roles("set", "notes", "coordinator", "notes")
+        self.assertIn("written and committed", out)
+        self.roles("add", "notes", "loop", "outreach")
+        self.assertIn("no session called week-prep", self.roles("add", "notes", "desk", "week-prep"))
+        text = (self.root / ".groove" / "index.md").read_text()
+        self.assertIn("roles:\n  coordinator: notes\n  loops: [outreach]\n  desks: [week-prep]\n---", text)
+        self.assertIn("commits:\n  template: \"{subject} (NOTES-1)\"", text, "the rest of the file is untouched")
+        self.assertTrue(text.endswith("---\n\n# notes\n"))
+        subject = subprocess.check_output(["git", "-C", str(self.root), "log", "-1", "--format=%s"], text=True).strip()
+        self.assertEqual(subject, "groove: week-prep is a desk (NOTES-1)",
+                         "committed alone, in the repo's convention")
+        self.roles("set", "notes", "coordinator", "outreach")  # one role per session: it stops being a loop
+        self.assertEqual(self.c.roles_of(str(self.root)), {"coordinator": ["outreach"], "loops": [], "desks": ["week-prep"]})
+        self.roles("remove", "notes", "outreach")
+        self.roles("remove", "notes", "week-prep")
+        self.assertNotIn("roles:", (self.root / ".groove" / "index.md").read_text(), "no roles: no block")
+
+    def test_not_committed_without_an_identity_or_over_local_changes(self):
+        git(self.root, "config", "--unset", "user.email")
+        env = {k: v for k, v in self.env.items() if not k.startswith("GIT_")}
+        p = subprocess.run([sys.executable, str(SCRIPTS / "roles.py"), "set", "notes", "coordinator", "notes", "--report",
+                            str(self.report)], capture_output=True, text=True, env=env)
+        self.assertIn("written, not committed (no git identity)", p.stdout)
+        self.assertIn("coordinator: notes", (self.root / ".groove" / "index.md").read_text())
+        git(self.root, "config", "user.email", "t@example.com")
+        self.assertIn("already had uncommitted changes", self.roles("add", "notes", "desk", "week-prep"))
+
+    def test_show_flags_what_to_look_at(self):
+        self.roles("set", "notes", "coordinator", "lead")
+        self.roles("add", "notes", "loop", "outreach")
+        out = self.roles("show")
+        self.assertIn("notes: coordinator lead; loop outreach", out)
+        self.assertIn("⚠ coordinator lead: no session by that name now", out)
+        self.assertIn("⚠ loop outreach: not kept going", out)
+
+    def test_the_watch_the_board_and_the_brief_use_roles(self):
+        import watch
+        import board
+        tasks = self.root / ".groove" / "tasks" / "tasks"
+        tasks.mkdir(parents=True)
+        (tasks / "gt-2027 - x.md").write_text("x")
+        report = {"groovespaces": [{"name": "notes", "path": str(self.root)}]}
+        ev = {"kind": "finished", "name": "gt-2027", "pane": "w1:p3", "where": "notes · Notes", "title": "",
+              "followed": False}
+        self.assertTrue(watch.worker_test(report, [])(ev))
+        self.assertFalse(watch.worker_test(report, [])(dict(ev, role="desk")), "a desk is never a worker")
+        model = board.build_model({"groovespaces": [{"name": "notes", "agents_detail": [
+            {"pane_id": "w1:p1", "workspace": "Notes", "tab": "notes", "state": "idle", "role": "coordinator"}]}]})
+        self.assertEqual(model["spaces"][0]["sessions"][0]["detail"], "coordinator")
+
+
 class DailyAcross(unittest.TestCase):
     """daily.py: one brief and one close across groovespaces, in the grooveherdr's home log."""
 
@@ -2785,6 +2879,13 @@ class DailyAcross(unittest.TestCase):
         self.assertEqual(api["blocked"], ["AP-0003 Waits (waits on AP-0004)"])
         self.assertEqual((api["asking"], api["behind"]), (["ap-0004"], ["plugin 2.3.1 → 2.4.0"]))
         self.assertIn("## api", self.d.text(r))
+
+    def test_each_groovespace_names_its_coordinator(self):
+        report = self.d.groovespaces.collect()
+        report["groovespaces"][1]["roles"] = {"coordinator": ["api"], "loops": [], "desks": []}  # #119
+        r = self.d.gather("start", self.day)
+        self.assertEqual([g["coordinator"] for g in r["groovespaces"]], ["", "api"])
+        self.assertIn("coordinator: api", self.d.text(r))
 
     def test_what_needs_the_user_comes_first(self):
         """#112: a one-action unblock (a slash command in a session's tab) stayed in that session's notes for days."""

@@ -6,6 +6,10 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### 🔧 Changes
+
+- **`roles:` in `.groove/index.md` is documented (#119).** An optional block naming a groovespace's coordinator, loops and desks, written and read by grooveherdr 0.21.0. groove itself doesn't read it, and a repo without it is unchanged.
+
 ## [2.8.1] - 2026-12-15
 
 **Upgrading:** nothing to migrate. The session rules change with the plugin.
