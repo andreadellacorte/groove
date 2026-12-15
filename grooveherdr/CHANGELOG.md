@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-15
+
+### 🐞 Fixes
+
+- **Keep-alive tells you when a kept session seems stuck while it shows as working (#103).** It left a working session alone however old its heartbeat. So a session whose background job hung for hours, or whose turn a sleep cut off and left with a spinner, sat there until someone looked. Now a working session whose heartbeat is over twice its limit old gets one notification per stall ("… has been working for over N min with no heartbeat since HH:MM: it may be stuck …"). Nothing is typed into it or interrupted. A heartbeat that moves again starts a new stall.
+- **A recap line no longer sends a false "reconnect" or silences keep-alive (#104).** The browser-extension check matched any line in the last 30 that told of a drop, including a session's own summary of an earlier one ("The 17:35 scan hung when the Chrome extension disconnected"), long after the extension was back. It notified the user, and then returned before the heartbeat check for as long as the line stayed on screen. Now:
+  - a line telling of a drop that's over doesn't count (a clock time, "had", "was", "when", "earlier", "is back", "reconnected" …);
+  - after a real drop, the resume waits one limit for the user to reconnect, and then the heartbeat decides again.
+
 ## [0.18.0] - 2026-12-15
 
 ### ✨ New
