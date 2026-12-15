@@ -153,11 +153,42 @@ class WindowsRule(unittest.TestCase):
         self.assertNotIn("hooks/py", mod.rules({}))
         mod.WINDOWS = True
         mod.python3_works = lambda: False  # the Microsoft Store placeholder
+        saved = os.environ.pop("CLAUDE_ENV_FILE", None)  # no env file: the rule is the only way
+        self.addCleanup(lambda: saved is None or os.environ.__setitem__("CLAUDE_ENV_FILE", saved))
         rules = mod.rules({})
         self.assertIn('`sh "{}/hooks/py" ...`'.format(mod.PLUGIN_ROOT.replace("\\", "/")), rules)
         self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", rules)
         mod.python3_works = lambda: True  # #91: a real python3 needs no detour, which allowed-tools don't match
         self.assertNotIn("hooks/py", mod.rules({}))
+
+    def test_the_bash_tool_gets_a_python3_through_claude_env_file(self):
+        """#91: with the Store placeholder for python3, the rule's `sh …/hooks/py` doesn't match the skills'
+        allowed-tools, so every command asked for permission. With CLAUDE_ENV_FILE, hooks/bin goes first on the Bash
+        tool's PATH instead (once), its python3 hands over to hooks/py, and the skills' commands run as written."""
+        import tempfile
+        from pathlib import Path
+        mod = self.load()
+        mod.WINDOWS, mod.python3_works = True, lambda: False
+        env_file = Path(tempfile.mkdtemp()) / "env.sh"
+        env_file.write_text("export OTHER=1\n")
+        saved = os.environ.get("CLAUDE_ENV_FILE")
+        self.addCleanup(lambda: os.environ.pop("CLAUDE_ENV_FILE", None) if saved is None
+                        else os.environ.__setitem__("CLAUDE_ENV_FILE", saved))
+        os.environ["CLAUDE_ENV_FILE"] = str(env_file)
+        self.assertNotIn("hooks/py", mod.rules({}), "no rule: the Bash tool's python3 works")
+        mod.PLUGIN_ROOT = "C:\\Users\\Jörg\\.claude\\plugins\\groove"
+        self.assertTrue(mod.python3_for_bash())
+        self.assertTrue(mod.python3_for_bash())
+        text = env_file.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("export OTHER=1\n"), "appended to what other hooks wrote")
+        self.assertEqual(text.count('export PATH="/c/Users/Jörg/.claude/plugins/groove/hooks/bin:$PATH"\n'), 1,
+                         "once, however many sessions start")
+
+    def test_msys_paths(self):
+        mod = self.load()
+        self.assertEqual(mod.msys("C:\\Users\\me\\x"), "/c/Users/me/x")
+        self.assertEqual(mod.msys("D:/a"), "/d/a")
+        self.assertEqual(mod.msys("/home/me"), "/home/me")
 
     def test_python3_works_runs_a_real_python(self):
         import shutil

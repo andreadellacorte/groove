@@ -16,7 +16,7 @@ def version_key(v):
 
 def docs():
     """Every text file that ships or documents groove, except the changelog's history."""
-    paths = list(SKILLS.rglob("*.md")) + list((ROOT / "hooks").glob("*")) + list((ROOT / "instructions").glob("*.md"))
+    paths = list(SKILLS.rglob("*.md")) + [p for p in (ROOT / "hooks").rglob("*") if p.is_file()] + list((ROOT / "instructions").glob("*.md"))
     paths += list(MIGRATIONS.rglob("*")) + [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "AGENTS.md"]
     return [p for p in paths if p.is_file()]
 
@@ -112,7 +112,7 @@ class TaskStore(unittest.TestCase):
     """groove 2.0 keeps tasks only in Backlog.md: nothing shipped may still use beans, Linear or gh."""
 
     def shipped(self):
-        paths = [p for p in SKILLS.rglob("*") if p.is_file()] + [p for p in (ROOT / "hooks").glob("*")]
+        paths = [p for p in SKILLS.rglob("*") if p.is_file()] + [p for p in (ROOT / "hooks").rglob("*") if p.is_file()]
         paths += list((ROOT / "instructions").glob("*.md"))
         return [p for p in paths if not p.relative_to(SKILLS if SKILLS in p.parents else ROOT).parts[0].startswith("groovebook")]
 
@@ -154,7 +154,7 @@ class TaskProxy(unittest.TestCase):
 
     def test_the_tool_is_named_only_where_it_matters(self):
         paths = [p for p in SKILLS.rglob("*") if p.is_file() and p.suffix != ".pyc"]
-        paths += [p for p in (ROOT / "hooks").glob("*") if p.is_file()] + list((ROOT / "instructions").glob("*.md"))
+        paths += [p for p in (ROOT / "hooks").rglob("*") if p.is_file()] + list((ROOT / "instructions").glob("*.md"))
         for p in paths:
             rel = p.relative_to(ROOT).as_posix()
             if rel in self.ALLOWED:

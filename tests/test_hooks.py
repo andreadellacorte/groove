@@ -176,6 +176,18 @@ class Launcher(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "once"), r.stderr)
         self.assertEqual((Path(d) / "runs").read_text().split(), ["x"])
 
+    def test_the_python3_shim_hands_over_without_finding_itself(self):
+        """hooks/bin/python3, first on the Bash tool's PATH on Windows (#91): it takes its own folder off PATH, so
+        hooks/py finds the next python3 or python, never the shim again."""
+        shim_dir = str(HOOKS / "bin")
+        path = os.pathsep.join([shim_dir, os.path.dirname(shutil.which("sh")), os.path.dirname(sys.executable)]
+                               + os.environ["PATH"].split(os.pathsep))
+        e = dict(os.environ, PATH=path)
+        e.pop("GROOVE_PYTHON", None)
+        r = subprocess.run([shutil.which("sh"), str(HOOKS / "bin" / "python3"), "-c", ECHO, "through the shim"],
+                           capture_output=True, text=True, encoding="utf-8", env=e, timeout=30)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "through the shim"), r.stderr)
+
     def test_no_python_says_so_and_exits_1(self):
         r = self.launch("-c", "print(1)", path=self.shims())
         self.assertEqual(r.returncode, 1)
@@ -189,7 +201,9 @@ class HookCommands(unittest.TestCase):
     def run_command(self, root, command, repo, payload):
         plugin = str(root).replace("\\", "/")
         shell = [shutil.which("bash") or "bash", "-c"] if WINDOWS else ["sh", "-c"]
-        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(repo), CLAUDE_PLUGIN_ROOT=plugin)
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(repo), CLAUDE_PLUGIN_ROOT=plugin,
+                   HERDR_PLUGIN_STATE_DIR=tempfile.mkdtemp(), HERDR_PLUGIN_CONFIG_DIR=tempfile.mkdtemp())
+        # nothing from this machine's grooveherdr: its pending items made coordination.py speak up
         return subprocess.run(shell + [command.replace("${CLAUDE_PLUGIN_ROOT}", plugin)], input=json.dumps(payload),
                               capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(repo), timeout=60)
 

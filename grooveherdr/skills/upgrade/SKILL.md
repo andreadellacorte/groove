@@ -36,7 +36,8 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
    Options: upgrade now, or not now (stop).
 5. **Update the plugin for that repo:** change into `<path>` with its own command, then run `claude plugin update groove@groove --scope project` (`--scope user` if that is where it's installed). Not `cd <path> && …`: Windows PowerShell 5.1 has no `&&`. Run groovespaces.py again: `plugin_installed` must now be the new version.
 6. **Migrate the repo state** in a fresh pane, so the new plugin's skills run:
-   - open the pane next to this one: `herdr pane split --current --direction down --cwd <path> --no-focus`, and note the pane ID it returns;
+   - open the pane next to this one, in the groovespace: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" pane <path>`, and note the `pane` ID it prints. It checks the pane really is in `<path>` (on Windows herdr opened panes in the home folder) and changes to it in the pane's shell if not;
+   - if it exits 4 (`cwd_ok` false: it couldn't, and closed the pane), skip the pane and run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" migrate <path>` instead, which runs `/groove:admin-update` with `claude -p` in the repo; read its output as the report below, then go to step 7;
    - start Claude there: `herdr agent start upgrade-<name> --kind claude --pane <pane id>`, using the name in lowercase, letters, digits and dashes only;
    - run `herdr agent prompt upgrade-<name> "/groove:admin-update" --wait --timeout 900000`. Whenever you wait for this agent again, wait for both finished states: `herdr agent wait upgrade-<name> --until idle --until done --until blocked --timeout 900000`. `done` and `idle` both mean it has finished; waiting for `idle` alone never returns once it is `done`.
    - When it comes back `blocked`, read the question (`herdr agent read upgrade-<name> --source recent-unwrapped --lines 60`). If it's admin-update asking to apply the migration the user approved in step 4, choose the option that applies it with `herdr agent send-keys` (arrow keys, then `enter`) and wait again. Any other question goes to the user.
@@ -56,7 +57,7 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
    - `herdr status`: the server is the version expected;
    - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board`: the grooveherdr board is `running`, or it was down and is now `restarted`. Say which. It never touches the chat or creates the space. `no board pane` or `busy` means the space needs a look; suggest `space.py open`;
    - groovespaces.py: `needs_upgrade` is empty for the groovespace;
-   - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_resume.py"`: its Claude agents are `fresh` (groove's new context arrived on resume), `no turn yet`, or `stale`. A resumed session writes its hook entries only with its next turn, so `no turn yet` is normal. `stale` means it worked since the restart without the new context; list those and suggest `/clear` in each.
+   - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_resume.py"`: its Claude agents are `fresh` (groove's new context arrived on resume), `no turn yet`, or `stale`. A resumed session writes its hook entries only with its next turn, so `no turn yet` is normal. `stale` means its last groove context is older than the groove installed for its groovespace (shown as `<name> (groove X)`), or it worked since the restart without the new context; list those and suggest `/clear` in each. It also works after a restart done by hand (it falls back to when the herdr server started) and after an upgrade without a restart.
 
 ## Auto mode (`--auto`)
 

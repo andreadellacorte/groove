@@ -860,6 +860,97 @@ class CheckResume(unittest.TestCase):
         self.assertEqual(result["stale"], ["stale"], "a turn since the restart without groove's context")
 
 
+    def test_an_old_groove_after_an_upgrade_without_a_restart_is_stale(self):
+        """#91: the grooveherdr found sessions on groove 2.4.0 reported fresh after an upgrade to 2.7.0 with no restart:
+        only the restart time was compared. Now the last groove context's version is, and with no restart recorded,
+        when the server started or the version alone (#85)."""
+        t = Path(tempfile.mkdtemp())
+        make_repo(t / "hub", "---\ngroove-version: 2.7.0\n---\n")
+        hub = str((t / "hub").resolve())
+        (t / "claude" / "plugins").mkdir(parents=True)
+        (t / "claude" / "plugins" / "installed_plugins.json").write_text(json.dumps(
+            {"plugins": {"groove@groove": [{"scope": "user", "version": "2.7.0"}]}}))
+        proj = t / "claude" / "projects" / "-hub"
+        proj.mkdir(parents=True)
+        long_ago = datetime.fromtimestamp(time.time() - 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        recent = datetime.fromtimestamp(time.time() - 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+        def context(version, ts):
+            return json.dumps({"type": "attachment", "timestamp": ts, "attachment": {
+                "hookName": "SessionStart:startup", "content": "<!-- groove {} -->\nThis repo uses groove".format(version)}})
+        (proj / "old.jsonl").write_text(context("2.4.0", long_ago) + "\n")
+        (proj / "new.jsonl").write_text(context("2.7.0", recent) + "\n")
+        (proj / "none.jsonl").write_text(json.dumps({"type": "user", "timestamp": long_ago}) + "\n")
+        agents = {"result": {"agents": [
+            {"agent": "claude", "name": n, "cwd": hub, "agent_session": {"value": n}} for n in ("old", "new", "none")]}}
+        (t / "agents.json").write_text(json.dumps(agents))
+        env = dict(os.environ, PATH=tempfile.mkdtemp(), HERDR_PLUGIN_STATE_DIR=tempfile.mkdtemp())  # no restart known
+        p = subprocess.run([sys.executable, str(SCRIPTS / "check_resume.py"), "--json", "--agents", str(t / "agents.json"),
+                            "--claude-dir", str(t / "claude")], capture_output=True, text=True, encoding="utf-8", env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        result = json.loads(p.stdout)["groovespaces"][hub]
+        self.assertIsNone(json.loads(p.stdout)["since"], "no restart recorded and no herdr: by version alone")
+        self.assertEqual(result["stale"], ["old (groove 2.4.0)"])
+        self.assertEqual(result["fresh"], 1, "the session on 2.7.0")
+        self.assertEqual(result["no_turn_yet"], ["none"], "no groove context to go on")
+        restart = time.time() - 3600
+        p = subprocess.run([sys.executable, str(SCRIPTS / "check_resume.py"), "--json", "--since", str(restart),
+                            "--agents", str(t / "agents.json"), "--claude-dir", str(t / "claude")],
+                           capture_output=True, text=True, encoding="utf-8", env=env)
+        result = json.loads(p.stdout)["groovespaces"][hub]
+        self.assertEqual(sorted(result["no_turn_yet"]), ["none", "old"],
+                         "after a restart, an old context with no turn since is the resumed session's: not known yet")
+        self.assertEqual(result["fresh"], 1)
+
+class UpgradePane(unittest.TestCase):
+    """#85: herdr's `pane split --cwd <repo>` opened the home folder on Windows, so step 6's admin-update ran in the
+    wrong place. upgrade.py pane checks the folder, changes to it in the pane's shell, and says when it couldn't."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import space
+        import upgrade
+        self.u, self.space = upgrade, space
+        self.saved = upgrade.herdr_call, space.foreground_names, upgrade.procs.WINDOWS
+        self.calls, self.cwd = [], "/home/me"
+        self.repo = tempfile.mkdtemp()
+
+        def herdr_call(*args, **kw):
+            self.calls.append(list(args))
+            if args[:2] == ("pane", "split"):
+                return True, {"pane": {"pane_id": "w1:p9"}}
+            if args[:2] == ("pane", "get"):
+                return True, {"pane": {"foreground_cwd": self.cwd}}
+            if args[:2] == ("pane", "run") and self.fixable:
+                self.cwd = self.repo
+            return True, {}
+        upgrade.herdr_call = herdr_call
+        space.foreground_names = lambda pane: {"powershell"}
+        self.fixable = True
+
+    def tearDown(self):
+        self.u.herdr_call, self.space.foreground_names, self.u.procs.WINDOWS = self.saved
+
+    def test_already_there(self):
+        self.cwd = self.repo
+        self.assertEqual(self.u.pane_in(self.repo), ("w1:p9", True))
+        self.assertFalse([c for c in self.calls if c[:2] == ["pane", "run"]], "nothing typed when it's right")
+
+    def test_changes_folder_in_the_panes_shell(self):
+        self.assertEqual(self.u.pane_in(self.repo, wait=1), ("w1:p9", True))
+        run = [c for c in self.calls if c[:2] == ["pane", "run"]]
+        self.assertEqual(run, [["pane", "run", "w1:p9", "Set-Location -LiteralPath '{}'".format(self.repo)]])
+
+    def test_says_when_it_cant(self):
+        self.fixable = False
+        self.assertEqual(self.u.pane_in(self.repo, wait=0.6), ("w1:p9", False))
+
+    def test_cd_lines(self):
+        self.assertEqual(self.u.cd_line("C:\\Users\\it's", "powershell"), "Set-Location -LiteralPath 'C:\\Users\\it''s'")
+        self.assertEqual(self.u.cd_line("C:\\x y", "cmd"), 'cd /d "C:\\x y"')
+        self.assertEqual(self.u.cd_line("/home/x y", "sh"), "cd '/home/x y'")
+
+
 class RestartHerdr(unittest.TestCase):
     def test_dry_run_names_the_session_and_changes_nothing(self):
         t = Path(tempfile.mkdtemp())
