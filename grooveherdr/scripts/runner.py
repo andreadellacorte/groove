@@ -58,7 +58,8 @@ FALLBACK = {fallback!r}
 
 def root():
     try:
-        out = subprocess.run(["herdr", "plugin", "list", "--json"], capture_output=True, text=True, timeout=15,
+        out = subprocess.run(["herdr", "plugin", "list", "--json"], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=15,
                              creationflags=0x08000000 if os.name == "nt" else 0).stdout  # no console window (#91)
         for p in json.loads(out).get("result", {{}}).get("plugins", []):
             if p.get("plugin_id") == "grooveherdr" and os.path.isdir(os.path.join(p.get("plugin_root") or "", "scripts")):
@@ -86,8 +87,8 @@ def config_dir(create: bool = False) -> str:
         if _reported is None:
             try:
                 _reported = subprocess.run(["herdr", "plugin", "config-dir", "grooveherdr"], capture_output=True,
-                                           text=True, stdin=subprocess.DEVNULL, creationflags=procs.NO_WINDOW,
-                                           timeout=10).stdout.strip()
+                                           text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                                           creationflags=procs.NO_WINDOW, timeout=10).stdout.strip()
             except Exception:
                 _reported = ""
         d = _reported
@@ -122,12 +123,12 @@ def ensure_runner() -> str:
     path = os.path.join(config_dir(create=True), runner_name())
     text = runner_text()
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8", errors="replace") as f:  # one written in the locale's encoding differs
             current = f.read()
     except FileNotFoundError:
         current = None
     if current != text:
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(text)
     os.chmod(path, 0o755)
     return path

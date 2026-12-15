@@ -110,7 +110,7 @@ def groove_install_script(folder):
     """The admin-install script of the groove plugin Claude Code installed for this folder, or ""."""
     config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     try:
-        with open(os.path.join(config, "plugins", "installed_plugins.json")) as f:
+        with open(os.path.join(config, "plugins", "installed_plugins.json"), encoding="utf-8") as f:
             data = json.load(f)
     except Exception:
         return ""

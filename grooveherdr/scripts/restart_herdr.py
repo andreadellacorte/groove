@@ -49,6 +49,7 @@ def session_name(env):
     socket = os.environ.get("HERDR_SOCKET_PATH", "")
     try:
         out = subprocess.run(["herdr", "session", "list", "--json"], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace",
                              env=env, timeout=10, creationflags=procs.NO_WINDOW).stdout
         for s in json.loads(out).get("sessions", []):
             if socket and os.path.realpath(s.get("socket_path", "")) == os.path.realpath(socket):
@@ -62,6 +63,7 @@ def session_info(name, env):
     """herdr's `session list` entry for the session (None: the default one), or {}."""
     try:
         out = subprocess.run(["herdr", "session", "list", "--json"], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace",
                              env=env, timeout=10, creationflags=procs.NO_WINDOW).stdout
         for s in json.loads(out).get("sessions", []):
             if (s.get("default") if name is None else s.get("name") == name):
@@ -92,6 +94,7 @@ def restart_board(name, env, say, wait=60):
     space = os.path.join(os.path.dirname(os.path.abspath(__file__)), "space.py")
     try:
         p = subprocess.run([sys.executable, space, "board", "--wait", str(wait)], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace",
                            env=board_env(name, env), timeout=wait + 30, creationflags=procs.NO_WINDOW)
         say("board: " + ((p.stdout or "").strip() or (p.stderr or "").strip() or "no answer from space.py"))
     except Exception as e:
@@ -104,7 +107,8 @@ def restart_watch(name, env, say, since, wait=1800):
     watch = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.py")
     try:
         p = subprocess.run([sys.executable, watch, "ensure-loop", "--since", str(since), "--wait", str(wait)],
-                           capture_output=True, text=True, env=board_env(name, env), timeout=wait + 60,
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", env=board_env(name, env), timeout=wait + 60,
                            creationflags=procs.NO_WINDOW)
         say("watch: " + ((p.stdout or "").strip() or (p.stderr or "").strip() or "no answer from watch.py"))
     except Exception as e:
@@ -190,7 +194,7 @@ def main():
     if procs.WINDOWS and not a.detached:
         args = [sys.executable, os.path.abspath(__file__), "--detached", "--delay", str(a.delay)]
         args += ["--no-board"] * a.no_board + ["--no-watch"] * a.no_watch
-        log = open(log_path, "a")
+        log = open(log_path, "a", encoding="utf-8")
         subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True, **procs.detached())
         return
     if not a.detached:
@@ -199,7 +203,7 @@ def main():
         os.setsid()
         if os.fork() > 0:
             os._exit(0)
-        log = open(log_path, "a")
+        log = open(log_path, "a", encoding="utf-8")
         os.dup2(log.fileno(), 1)
         os.dup2(log.fileno(), 2)
         devnull = os.open(os.devnull, os.O_RDONLY)
@@ -219,7 +223,7 @@ def main():
         say("the server didn't stop within 60s; not starting a second one")
         os._exit(1)
     started = time.time()
-    with open(os.path.join(dirs.state_dir(create=True), "last-restart.json"), "w") as f:
+    with open(os.path.join(dirs.state_dir(create=True), "last-restart.json"), "w", encoding="utf-8") as f:
         json.dump({"restarted_unix": started, "session": name or "default"}, f)
     say("starting: " + " ".join(prefix + ["server"]))
     subprocess.Popen(prefix + ["server"], env=env, stdout=log, stderr=log, stdin=devnull, **procs.detached())

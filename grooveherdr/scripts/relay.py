@@ -243,7 +243,8 @@ def find(target):
 def screen_of(pane):
     try:
         return subprocess.run(["herdr", "agent", "read", pane, "--source", "visible", "--lines", "20", "--ansi"],
-                              capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL).stdout
+                              capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=15, stdin=subprocess.DEVNULL).stdout
     except Exception:
         return ""
 

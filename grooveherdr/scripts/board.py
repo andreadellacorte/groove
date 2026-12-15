@@ -68,7 +68,7 @@ class modal(object):
     def __enter__(self):
         try:
             os.makedirs(groovespaces.state_dir(), exist_ok=True)
-            with open(modal_path(), "w") as f:
+            with open(modal_path(), "w", encoding="utf-8") as f:
                 f.write(str(os.getpid()))
         except Exception:
             pass
@@ -76,7 +76,7 @@ class modal(object):
 
     def __exit__(self, *exc):
         try:
-            with open(modal_path()) as f:
+            with open(modal_path(), encoding="utf-8") as f:
                 mine = f.read().strip() == str(os.getpid())
             if mine:
                 os.remove(modal_path())
@@ -340,7 +340,7 @@ def log_closed(space, name, sid, cwd):
     try:
         path = os.path.join(groovespaces.state_dir(), "closed-sessions.log")
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "a") as f:
+        with open(path, "a", encoding="utf-8") as f:
             f.write("{} · {} · {} · claude --resume {}{}\n".format(time.strftime("%Y-%m-%d %H:%M"), space, name, sid,
                                                                   " · " + cwd if cwd else ""))
     except Exception:
@@ -430,7 +430,7 @@ def start_tick():
     grooveherdr session only when there's something for it to act on. Its last output goes to tick.log."""
     try:
         os.makedirs(groovespaces.state_dir(), exist_ok=True)
-        log = open(os.path.join(groovespaces.state_dir(), "tick.log"), "w")
+        log = open(os.path.join(groovespaces.state_dir(), "tick.log"), "w", encoding="utf-8")
         subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.py"), "tick"],
                          stdin=subprocess.DEVNULL, stdout=log, stderr=log, **procs.detached())
     except Exception:
@@ -754,7 +754,7 @@ def main():
 
     def load(full=True):
         if a.report:
-            report = json.loads(open(a.report).read())
+            report = json.loads(open(a.report, encoding="utf-8").read())
             return build_model(report, {x.get("pane_id"): x.get("recap", "") for x in all_agents(report)})
         report = groovespaces.collect(history=full)
         return build_model(report, recaps.update(report, full))

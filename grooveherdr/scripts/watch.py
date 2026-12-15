@@ -88,7 +88,7 @@ def settings_path():
 def save(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
         f.write("\n")
     os.replace(tmp, path)
@@ -107,7 +107,7 @@ def beat(now):
     ticks = (groovespaces.watch_ticks() + [now])[-6:]
     path = groovespaces.watch_heartbeat_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join("{:.0f}".format(t) for t in ticks) + "\n")
 
 
@@ -169,7 +169,7 @@ def pull_requests(repos, timeout=PR_TIMEOUT):
             procs[repo] = subprocess.Popen(["gh", "pr", "list", "-R", repo, "--json",
                                             "number,title,isDraft,mergeable,statusCheckRollup"],
                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                                           text=True, start_new_session=True)
+                                           text=True, encoding="utf-8", errors="replace", start_new_session=True)
         except Exception as e:
             unknown[repo] = "gh didn't start ({})".format(e)
     deadline = time.time() + timeout
@@ -435,7 +435,7 @@ def run_check(report_file=None, notify=False):
     stored = load(snapshot_path(), None)
     old = stored.get("snapshot") if isinstance(stored, dict) else None
     if report_file:
-        report, prs, board = json.load(open(report_file)), {}, ""
+        report, prs, board = json.load(open(report_file, encoding="utf-8")), {}, ""
     else:
         refreshed = groovespaces.refresh_marketplace()  # at most once an hour: new releases show as behind
         report = groovespaces.collect(history=False)
@@ -633,7 +633,8 @@ def ensure_loop(wait=0.0, since=None, sleep=time.sleep, poll=None):
         return "running"
     try:
         p = subprocess.run([sys.executable, os.path.join(HERE, "space.py"), "board", "--wait", str(max(wait, 0.0))],
-                           capture_output=True, text=True, timeout=max(wait, 0.0) + 60)
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=max(wait, 0.0) + 60)
         out = (p.stdout or p.stderr).strip()
         return "board started ({})".format(out[:120]) if p.returncode == 0 else "couldn't start the board: " + out[:200]
     except Exception as e:

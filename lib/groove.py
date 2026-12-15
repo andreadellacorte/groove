@@ -58,6 +58,7 @@ def project_root(start: Optional[str] = None) -> str:
     start = start or os.getcwd()
     try:
         r = subprocess.run(["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace",
                            stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
         if r.returncode == 0 and r.stdout.strip():
             return r.stdout.strip()
@@ -69,7 +70,8 @@ def project_root(start: Optional[str] = None) -> str:
 def capture(cmd: List[str], cwd: Optional[str] = None, timeout: float = 60) -> Tuple[int, str]:
     """(exit code, stdout and stderr, stripped) of a command with no stdin; (127, the error) when it can't run."""
     try:
-        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
                            creationflags=NO_WINDOW, timeout=timeout)
         return r.returncode, (r.stdout + r.stderr).strip()
     except Exception as e:
@@ -241,7 +243,8 @@ def git_identity(root: Optional[str] = None) -> Tuple[str, str]:
     def conf(key: str) -> str:
         try:
             r = subprocess.run(["git", "-C", root or project_root(), "config", "--get", key], capture_output=True,
-                               text=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=10)
+                               text=True, encoding="utf-8",
+                               errors="replace", stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=10)
             return r.stdout.strip() if r.returncode == 0 else ""
         except Exception:
             return ""
@@ -411,7 +414,8 @@ def worker(root: Optional[str] = None) -> Optional[Tuple[str, str]]:
     try:
         def rev(flag: str) -> str:
             r = subprocess.run(["git", "-C", root, "rev-parse", "--path-format=absolute", flag],
-                               capture_output=True, text=True, creationflags=NO_WINDOW, timeout=10)
+                               capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", creationflags=NO_WINDOW, timeout=10)
             return os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else ""
         git_dir, common = rev("--git-dir"), rev("--git-common-dir")
     except Exception:

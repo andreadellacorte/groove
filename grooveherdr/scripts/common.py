@@ -69,7 +69,8 @@ def version_tuple(v: object) -> Tuple[int, ...]:
 
 def run(cmd: Sequence[str], cwd: Optional[str] = None, timeout: float = 10) -> Tuple[int, str]:
     try:
-        p = subprocess.run(list(cmd), cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        p = subprocess.run(list(cmd), cwd=cwd, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
                            creationflags=NO_WINDOW, timeout=timeout)
         return p.returncode, p.stdout
     except Exception:
@@ -79,7 +80,8 @@ def run(cmd: Sequence[str], cwd: Optional[str] = None, timeout: float = 10) -> T
 def run_all(cmd: Sequence[str], cwd: Optional[str] = None, env: Optional[Dict[str, str]] = None,
             timeout: float = 60) -> Tuple[int, str]:
     try:
-        p = subprocess.run(list(cmd), cwd=cwd, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        p = subprocess.run(list(cmd), cwd=cwd, env=env, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
                            creationflags=NO_WINDOW, timeout=timeout)
         return p.returncode, ((p.stdout or "") + (p.stderr or "")).strip()
     except Exception as e:
@@ -88,7 +90,8 @@ def run_all(cmd: Sequence[str], cwd: Optional[str] = None, env: Optional[Dict[st
 
 def herdr_text(*args: str, timeout: float = 15) -> Tuple[int, str]:
     try:
-        p = subprocess.run(["herdr", *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        p = subprocess.run(["herdr", *args], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
                            creationflags=NO_WINDOW, timeout=timeout)
         return p.returncode, p.stdout if (p.stdout or "").strip() else p.stderr
     except Exception as e:

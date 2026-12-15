@@ -70,7 +70,7 @@ def heartbeat_age(path, now):
 def heartbeat_data(path):
     """A heartbeat file's JSON object, or {} (a plain file, or one that isn't JSON)."""
     try:
-        with open(os.path.expanduser(path)) as f:
+        with open(os.path.expanduser(path), encoding="utf-8") as f:
             data = json.load(f)
         return data if isinstance(data, dict) else {}
     except Exception:
@@ -174,7 +174,8 @@ def decide(entry, agent, age, output, st, now, typed="", alive=None, restarted=N
 def read_output(pane, lines=30):
     try:
         return subprocess.run(["herdr", "agent", "read", pane, "--source", "recent-unwrapped", "--lines", str(lines)],
-                              capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL).stdout
+                              capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=15, stdin=subprocess.DEVNULL).stdout
     except Exception:
         return ""
 
@@ -183,7 +184,7 @@ def last_restart():
     """When restart_herdr.py last restarted herdr (unix), or None."""
     try:
         import groovespaces
-        with open(os.path.join(groovespaces.state_dir(), "last-restart.json")) as f:
+        with open(os.path.join(groovespaces.state_dir(), "last-restart.json"), encoding="utf-8") as f:
             return float(json.load(f).get("restarted_unix") or 0) or None
     except Exception:
         return None

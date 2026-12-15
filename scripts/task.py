@@ -53,6 +53,7 @@ def cli() -> bool:
 
 def run_cli(root: str, args: List[str]) -> str:
     p = subprocess.run(["backlog"] + args + ["--plain"], cwd=root, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace",
                        stdin=subprocess.DEVNULL, timeout=60)
     if p.returncode != 0:
         sys.exit("task: backlog {} failed: {}".format(args[1] if len(args) > 1 else "", (p.stderr or p.stdout).strip()))
@@ -138,7 +139,7 @@ def set_fields(path: str, fields: Dict[str, Any]) -> None:
                 else:
                     break
             lines[idx:end] = [new]
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(m.group(1) + "\n".join(lines) + "\n" + m.group(3) + text[m.end():])
 
 
@@ -153,7 +154,7 @@ def set_section(path: str, name: str, heading: str, body: str, append: bool = Fa
     else:
         text = text.rstrip("\n") + "\n\n## {}\n\n<!-- SECTION:{}:BEGIN -->\n{}\n<!-- SECTION:{}:END -->\n".format(
             heading, name, body, name)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
 
@@ -169,7 +170,7 @@ def write_ac(path: str, items: List[str]) -> None:
         text = re.sub(r"<!-- AC:BEGIN -->.*?<!-- AC:END -->", lambda _: block, text, flags=re.S)
     else:
         text = text.rstrip("\n") + "\n\n## Acceptance Criteria\n" + block + "\n"
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
 
@@ -206,7 +207,7 @@ def file_create(root: str, a: argparse.Namespace) -> str:
         fm["priority"] = a.priority
     if a.parent:
         fm["parent_task_id"] = a.parent
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write("---\n" + "".join("{}: {}\n".format(k, fm_value(v)) for k, v in fm.items()) + "---\n")
     if a.desc:
         set_section(path, "DESCRIPTION", "Description", a.desc)

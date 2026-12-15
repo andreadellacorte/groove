@@ -88,7 +88,8 @@ MARKETPLACE = {"source": {"source": "github", "repo": "andreadellacorte/groove"}
 
 
 def repo_name(root):
-    r = subprocess.run(["git", "-C", root, "remote", "get-url", "origin"], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", root, "remote", "get-url", "origin"], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
     url = r.stdout.strip() if r.returncode == 0 else ""
     name = re.sub(r"\.git$", "", url.rstrip("/").split("/")[-1].split(":")[-1]) if url else ""
     return name or os.path.basename(os.path.abspath(root))
@@ -298,7 +299,7 @@ def main():
         done.append(what)
         if not a.dry_run:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write(text)
 
     def mkdirs(paths, what):

@@ -11,7 +11,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from helpers import ROOT, frontmatter
+from helpers import ROOT, frontmatter, locale_encoded
 
 # grooveherdr's scripts keep state (the registry, the board's seen marks, the watch) in a state folder: point every
 # script these tests run at a throwaway one, so a local test run never writes into the real one.
@@ -547,6 +547,12 @@ class NoConsoleWindows(unittest.TestCase):
             text = f.read_text(encoding="utf-8")
             for call in re.findall(r"subprocess\.(?:run|Popen)\((?:[^()]|\([^()]*\))*\)", text):
                 self.assertRegex(call, r"creationflags|procs\.detached\(\)", "{}: {}".format(f.name, call))
+
+    def test_utf8_not_the_locale(self):
+        """#91: command output and text files are UTF-8, not the Windows code page."""
+        for f in sorted(SCRIPTS.glob("*.py")) + sorted((HERDR / "hooks").glob("*.py")):
+            with self.subTest(file=f.name):
+                self.assertEqual(locale_encoded(f.read_text(encoding="utf-8")), [])
 
     def test_config_dir_asks_herdr_once(self):
         sys.path.insert(0, str(SCRIPTS))

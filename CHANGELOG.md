@@ -18,6 +18,7 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 ### 🐞 Fixes
 
 - **No console window per git call on Windows (#91).** `lib/groove.py` runs git and other commands with `CREATE_NO_WINDOW`, so one started from a process without a visible console no longer flashes a window. Nothing changes on Linux and macOS.
+- **UTF-8, not the Windows code page (#91).** groove's hooks and scripts read command output as UTF-8 and open every file as UTF-8, whatever `PYTHONUTF8` says. The worklog gate reads a transcript with non-ASCII text again instead of failing open.
 
 ### 🔧 Changes
 

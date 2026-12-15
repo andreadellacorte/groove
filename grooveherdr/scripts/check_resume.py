@@ -67,7 +67,8 @@ def main():
     if a.agents:
         data = load_json(read(a.agents))
     else:
-        p = subprocess.run(["herdr", "agent", "list"], capture_output=True, text=True)
+        p = subprocess.run(["herdr", "agent", "list"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
         data = load_json(p.stdout) if p.returncode == 0 else None
     agents = [x for x in herdr_list(data, "agents") if x.get("agent") == "claude"]
     by_space = {}

@@ -82,7 +82,7 @@ def ratings(learned, since):
 
 def commits(root, since):
     r = subprocess.run(["git", "-C", root, "log", "--oneline", "--since=" + since.isoformat()],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode == 0:
         return str(len(r.stdout.splitlines()))
     inside = subprocess.run(["git", "-C", root, "rev-parse", "--git-dir"], capture_output=True)

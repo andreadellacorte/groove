@@ -70,7 +70,7 @@ def session_record(transcript: str) -> Tuple[int, Optional[float], Set[str], str
     files: Set[str] = set()
     said: List[str] = []
     commands: Dict[Any, str] = {}
-    with open(transcript) as f:
+    with open(transcript, encoding="utf-8") as f:
         for line in f:
             calls += line.count('"type":"tool_use"')
             if started is None and '"timestamp"' in line:
@@ -132,7 +132,8 @@ def main() -> None:
     gate = worklog_gate(cfg)
     if gate not in ("on", "strict"):
         return
-    inside = subprocess.run(["git", "-C", root, "rev-parse", "--git-dir"], capture_output=True, text=True)
+    inside = subprocess.run(["git", "-C", root, "rev-parse", "--git-dir"], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace")
     if inside.returncode != 0:
         return
     strict = gate == "strict"

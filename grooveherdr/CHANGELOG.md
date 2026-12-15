@@ -15,6 +15,7 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 - **Reading a session's input line no longer crashes, and knows a placeholder when it sees one (#91).** `relay.unsent()` raised `IndexError` when the `❯` itself was drawn dim, which stopped `relay`, `restart_herdr`'s check and the board's tick before it woke the grooveherdr. A dim run ended by `22` reached the end of the line, and a grey placeholder (`90`, `38;5;8`, a `38;5` or `38;2` grey) read as typed text, so relays and restarts refused and the wake waited forever.
   - The input line is read code by code: faint (`2`, ended by `22`, `0` or `m`) and grey text is left out, and a line with no `❯` left has nothing typed.
   - `watch.deliver` and `relay.drafts` catch an error reading a screen: the wake waits for the next tick, and the other sessions are still checked.
+- **UTF-8 everywhere, not the Windows code page (#91).** Every command's output is read as UTF-8 (`errors="replace"`), and every file is opened as UTF-8. Before, on Windows without `PYTHONUTF8=1`, reading a screen with `❯` or `⏺` in it failed and quietly gave `""`, and `setup.py` rewrote herdr's `config.toml` in cp1252. `run.py` is written as UTF-8, so a user name with non-ASCII letters no longer breaks the board's start with a `SyntaxError`.
 ## [0.16.1] - 2026-12-15
 
 ### 🔧 Changes

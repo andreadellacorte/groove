@@ -43,7 +43,8 @@ TEMPLATE = "# {day}\n\n## Plan for today\n\n- \n\n## Work log\n\n"
 
 def git(root, *args, timeout=20):
     try:
-        p = subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True, timeout=timeout,
+        p = subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout,
                            stdin=subprocess.DEVNULL)
         return p.returncode, p.stdout
     except Exception as e:

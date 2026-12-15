@@ -48,7 +48,7 @@ def config_path():
 
 def load_config():
     try:
-        with open(config_path()) as f:
+        with open(config_path(), encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return {}
@@ -57,7 +57,7 @@ def load_config():
 def save_config(cfg):
     p = config_path()
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w") as f:
+    with open(p, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
         f.write("\n")
     return p
@@ -164,7 +164,7 @@ def board_modal():
     crashed with one open) doesn't count, so it can't hold reloads off for good."""
     import groovespaces
     try:
-        with open(os.path.join(groovespaces.state_dir(), "board-modal")) as f:
+        with open(os.path.join(groovespaces.state_dir(), "board-modal"), encoding="utf-8") as f:
             pid = int(f.read().strip())
         return pid if procs.pid_alive(pid) else None
     except Exception:
@@ -224,7 +224,7 @@ def ensure_home_settings(home):
     the file are kept; a file that isn't valid JSON is left alone. Returns a line to report, or ""."""
     path = os.path.join(home, ".claude", "settings.local.json")
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except FileNotFoundError:
         data = {}
@@ -237,7 +237,7 @@ def ensure_home_settings(home):
         return ""
     env.update(HOME_ENV)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
         f.write("\n")
     return "worklog gate off for the home's sessions ({})".format(path)
