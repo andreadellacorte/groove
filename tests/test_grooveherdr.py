@@ -2003,7 +2003,9 @@ class KeepAlive(unittest.TestCase):
         self.assertEqual(self.k.decide(self.entry, self.idle, 5 * 60, "", {}, 1000.0)[0], [], "fresh heartbeat")
         for status in ("working", "blocked"):
             busy = dict(self.idle, agent_status=status)
-            self.assertEqual(self.k.decide(self.entry, busy, 90 * 60, "", {}, 1000.0)[0], [], status)
+            self.assertEqual(self.k.decide(self.entry, busy, 45 * 60, "", {}, 1000.0)[0], [], status)
+            self.assertNotIn("prompt", [a[0] for a in self.k.decide(self.entry, busy, 300 * 60, "", {}, 1000.0)[0]],
+                             "never typed into, however old the heartbeat")
         self.assertEqual([a[0] for a in self.k.decide(self.entry, self.idle, None, "", {}, 1000.0)[0]], ["prompt"],
                          "no heartbeat file at all counts as stale")
 
@@ -2017,6 +2019,32 @@ class KeepAlive(unittest.TestCase):
         self.assertEqual([a[0] for a in self.k.decide(self.entry, later, 90 * 60, out, st, 2000.0)[0]], ["notify"],
                          "a new occurrence, after another turn")
 
+    def test_a_drop_holds_the_resume_for_one_limit_only(self):
+        """#104: the line stayed on screen, and keep-alive stayed silent for as long as it did."""
+        out = "⏺ Checked 12 profiles.\n  Browser extension is not connected, so I can't open the next page.\n❯ "
+        _, st = self.k.decide(self.entry, self.idle, 90 * 60, out, {}, 1000.0)
+        self.assertEqual(self.k.decide(self.entry, self.idle, 100 * 60, out, st, 1000.0 + 29 * 60)[0], [])
+        actions, _ = self.k.decide(self.entry, self.idle, 125 * 60, out, st, 1000.0 + 31 * 60)
+        self.assertEqual([a[0] for a in actions], ["prompt"], "told a limit ago: the heartbeat decides again")
+        old = {"extension": "4:" + out.splitlines()[1].strip()}  # state from before 0.17.1: no time of the notice
+        self.assertEqual([a[0] for a in self.k.decide(self.entry, self.idle, 90 * 60, out, old, 100000.0)[0]],
+                         ["prompt"])
+
+    def test_working_with_a_long_stale_heartbeat_is_told_once_per_stall(self):
+        """#103: a background job hung for hours, the session showed as working, and nobody heard."""
+        working = dict(self.idle, agent_status="working")
+        now = 100000.0
+        self.assertEqual(self.k.decide(self.entry, working, 50 * 60, "", {}, now)[0], [], "under two limits")
+        actions, st = self.k.decide(self.entry, working, 61 * 60, "", {}, now)
+        self.assertEqual([a[0] for a in actions], ["notify"])
+        self.assertIn("working for over 61 min with no heartbeat since", actions[0][1])
+        self.assertEqual(self.k.decide(self.entry, working, 90 * 60, "", st, now + 29 * 60)[0], [], "same stall")
+        _, st = self.k.decide(self.entry, working, 60, "", st, now + 40 * 60)  # it beat again
+        self.assertEqual([a[0] for a in self.k.decide(self.entry, working, 65 * 60, "", st, now + 110 * 60)[0]],
+                         ["notify"], "a new stall")
+        blocked = dict(self.idle, agent_status="blocked")
+        self.assertEqual(self.k.decide(self.entry, blocked, 300 * 60, "", {}, now)[0], [], "asking: the watch says so")
+
     def test_no_session_is_told_once(self):
         actions, st = self.k.decide(self.entry, None, None, "", {}, 1000.0)
         self.assertEqual([a[0] for a in actions], ["notify"])
@@ -2027,7 +2055,9 @@ class KeepAlive(unittest.TestCase):
         for line in ("Browser extension is not connected", "The Chrome extension disconnected.",
                      "Claude in Chrome isn't connected right now", "browser lost the connection to the extension"):
             self.assertTrue(self.k.extension_problem(line), line)
-        for line in ("I connected the two notes", "Opened the browser and read the page"):
+        for line in ("I connected the two notes", "Opened the browser and read the page",
+                     "This evening had two stalls. The 17:35 scan hung when the Chrome extension disconnected.",
+                     "The browser extension disconnected earlier; it's reconnected now"):
             self.assertEqual(self.k.extension_problem(line), "", line)
 
     def test_finds_by_tab_label_agent_name_or_session(self):

@@ -8,9 +8,14 @@ is its tab label, its herdr agent name or its Claude session id; the session tou
   - its heartbeat file is older than the limit (or missing) and the session is idle: it gets a resume message, at
     most once per limit while the heartbeat stays old;
   - its last output says the browser extension isn't connected: the user is notified with how to reconnect, once
-    per occurrence, and no resume message goes out (it would hit the same wall);
+    per occurrence, and for one limit no resume message goes out (it would hit the same wall); after that the
+    heartbeat decides again, even with the line still on screen. A line telling of a past drop (a clock time,
+    "had", "when", "is back", "reconnected" ...) doesn't count (#104);
+  - it shows as working and its heartbeat is over STUCK_AFTER limits old: the user is told once per stall that it
+    may be stuck (a background job that hangs, a turn the computer's sleep cut off). Nothing is typed into it or
+    interrupted: that's the user's call (#103);
   - it has no session: the user is notified once, until it's back.
-A working session, or one asking something, is left alone.
+Otherwise a working session, or one asking something, is left alone.
 
 When is a heartbeat stale? A heartbeat that is JSON can say so itself: `stale_after` (an ISO time) wins, else
 `next_wake_at` plus GRACE_AFTER_WAKE; otherwise it's the file's age against --stale. After a herdr restart (the time
@@ -39,6 +44,12 @@ RESUME = ("Carry on with what you were running. Your heartbeat ({file}) hasn't c
           "your loop seems to have stopped, perhaps with a restart. If its schedule was lost, set it up again.")
 EXTENSION = re.compile(r"(browser|chrome)[^\n]{0,60}?(extension|connection)?[^\n]{0,40}?"
                        r"(disconnected|not connected|isn't connected|lost (the )?connection|no longer connected)", re.I)
+PAST = re.compile(r"\b([01]?\d|2[0-3]):[0-5]\d\b|\b(had|was|were|when|earlier|yesterday|is back|"
+                  r"came back|reconnected|reconnecting)\b", re.I)  # a line telling of a drop that's over (#104)
+STUCK_AFTER = 2  # limits: a working session whose heartbeat is older than this many may be stuck (#103)
+STUCK = ("{name} has been working for over {minutes} min with no heartbeat since {since}: it may be stuck, on a "
+         "background job that hangs or a turn the computer's sleep cut off. Have a look; if it's stuck, interrupt it "
+         "(Esc) and tell it to carry on.")
 RECONNECT = ("{name}: the browser extension isn't connected. Reconnect it (open the browser, click the Claude "
              "extension and connect it), then tell {name} to carry on.")
 
@@ -46,7 +57,7 @@ RECONNECT = ("{name}: the browser extension isn't connected. Reconnect it (open 
 def extension_problem(text):
     """The last line of a session's output that says the browser extension isn't connected, or ""."""
     for line in reversed((text or "").splitlines()):
-        if EXTENSION.search(line):
+        if EXTENSION.search(line) and not PAST.search(line):
             return line.strip()[:200]
     return ""
 
@@ -138,9 +149,11 @@ def decide(entry, agent, age, output, st, now, typed="", alive=None, restarted=N
     if problem:
         occurrence = "{}:{}".format(agent.get("completion_seq") or 0, problem)
         if st.get("extension") != occurrence:
-            st["extension"] = occurrence
+            st["extension"], st["extension_at"] = occurrence, now
             return [("notify", RECONNECT.format(name=name))], st
-        return [], st
+        if now - float(st.get("extension_at") or 0) < stale:
+            return [], st  # the user was told: a limit's time to reconnect before any resume
+        # told over a limit ago and still on screen: the heartbeat decides, so the line can't silence keep-alive (#104)
     ready = agent.get("interactive_ready") and agent.get("agent_status") in ("idle", "done")
     beat = now - age if age is not None else None  # when the heartbeat last changed
     if restarted and now - float(restarted) < RESTART_WINDOW and float(restarted) > float(st.get("restart_seen") or 0):
@@ -154,7 +167,15 @@ def decide(entry, agent, age, output, st, now, typed="", alive=None, restarted=N
         else:
             return [], st
     if alive:
-        st["prompted"] = 0  # alive: the next stop gets a resume message straight away
+        st["prompted"], st["stuck"] = 0, ""  # alive: the next stop gets a resume message straight away
+        return [], st
+    if agent.get("agent_status") == "working" and (age is None or age > STUCK_AFTER * stale):
+        stall = "{:.0f}".format(beat) if beat is not None else "no heartbeat"
+        if st.get("stuck") != stall:  # once per stall: a heartbeat that moves again starts a new one
+            st["stuck"] = stall
+            return [("notify", STUCK.format(
+                name=name, minutes="{:.0f}".format((age if age is not None else stale * STUCK_AFTER) / 60),
+                since=time.strftime("%H:%M", time.localtime(beat)) if beat is not None else "it started"))], st
         return [], st
     last = st.get("prompted")  # unset or 0: never resumed since it was last alive
     if not ready or (last and now - float(last) < stale):
