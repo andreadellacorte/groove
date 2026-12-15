@@ -4,6 +4,21 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-15
+
+### 🔧 Changes
+
+- **Sessions and the grooveherdr talk through Claude Code's session messaging, not by typing into each other's input.** Replies from sessions were pasted into the grooveherdr's chat, in your chat box (23 in a week), and one was refused while you were typing there. Claude Code already delivers a message from one local session to another as a labelled turn, never typed into the input.
+  - Every message `relay.py send` delivers now ends with: send a message to the session named `grooveherdr` with session messaging (SendMessage), and only if that isn't possible, the `relay.py reply` command.
+  - The watch skill sends the grooveherdr's own words (follow-ups, questions to a coordinator) the same way, and answers by session messaging. It treats an answer as that session's words, never yours.
+  - Your own words (`relay.py send`), timed prompts and the board's wakes are still typed in by herdr.
+
+### 🐞 Fixes
+
+- **A screen read cut off mid-escape isn't taken for a draft (#95).** A line ending `❯ \x1b[` read as unsent text `\x1b[`, which held relays, wakes and restarts for nothing.
+
+Nothing to migrate.
+
 ## [0.18.4] - 2026-12-15
 
 ### ✨ New
