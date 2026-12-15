@@ -19,7 +19,9 @@ A new groovespace, ready to work in:
 - the folder, a git repository with a git identity the user picked;
 - groove installed for it and set up by groove's own install, then committed locally;
 - listed on the board;
-- a herdr space labelled after it, with a Claude session started there.
+- a herdr space labelled after it, with a Claude session started there;
+- the default shape, unless the user asks for a bare one (`--bare`): that session is the groovespace's **coordinator**. Its tab is named after the groovespace, its first turn introduces it (what it's for and what to ask it), `.groove/IDENTITY.md` has a Coordinator section, and `roles: coordinator` records it.
+  - **Loops and desks come later, by request.** "This session should run all the time" sets keep-alive and the `loops` role. "Every Friday at 15:00, plan next week" sets a timed prompt (`--days fri`) and the `desks` role.
 
 Anything the user has to answer themselves, such as Claude's question whether to trust the folder, is left to them, and they're told where.
 
@@ -34,7 +36,7 @@ Anything the user has to answer themselves, such as Claude's question whether to
    - A listed one: run the script again with `--identity-from <that repo>`. It goes into this repo's own git config, never the global one.
    - Another one: ask for the name and email, run `git -C <folder> config user.name "<name>"` and `git -C <folder> config user.email "<email>"`, then run the script again.
    - None for now: run it again with `--no-identity`. groove's files stay staged and nothing is committed. Running `/groove:admin-install` in that folder after an identity is set makes the commit.
-4. **Report** in a few lines: where the folder is, what it commits as, the groove version it got, and the space and session.
+4. **Report** in a few lines: where the folder is, what it commits as, the groove version it got, and the space and its coordinator session (which will introduce itself once Claude's trust question is answered).
    - When the output has an `ℹ trust:` line, tell the user plainly: Claude in the new space is asking whether to trust the folder; that's their call; answer it in that space. Never answer it for them: no `herdr agent send-keys`, `pane send-keys` or `agent prompt` into that session.
    - Offer to switch to the space (`herdr workspace focus <id>`, the id from `herdr workspace list`), but don't switch on your own.
 

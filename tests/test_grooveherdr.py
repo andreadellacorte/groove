@@ -3792,7 +3792,9 @@ class NewSpace(unittest.TestCase):
         self.assertIn("commits as Sam Example <sam@example.com>", r.stdout)
         out = subprocess.run(["git", "-C", str(self.folder), "log", "--format=%an <%ae>|%s"], capture_output=True,
                              text=True, env=self.env).stdout.strip()
-        self.assertEqual(out, "Sam Example <sam@example.com>|groove: set up this repo (admin-install)")
+        self.assertEqual(out.splitlines(), ["Sam Example <sam@example.com>|groove: new is the coordinator",
+                                            "Sam Example <sam@example.com>|groove: the coordinator's role (grooveherdr new)",
+                                            "Sam Example <sam@example.com>|groove: set up this repo (admin-install)"])
         self.assertIn("plugin install groove@groove --scope project", (self.bin / "claude.log").read_text())
         registry = json.loads((self.t / "state" / "groovespaces.json").read_text())
         self.assertIn(str(self.folder.resolve()), registry["groovespaces"])
@@ -3809,6 +3811,41 @@ class NewSpace(unittest.TestCase):
         r = self.new()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("no second one", r.stdout, "a re-run finishes, and makes no second space")
+
+    def test_the_first_session_is_the_coordinator_unless_bare(self):
+        """#120: a new groovespace starts with a default shape: its first session is its coordinator."""
+        notes = self.work / "notes"
+        notes.mkdir()
+        git(notes, "init", "-q")
+        git(notes, "config", "user.name", "Sam Example")
+        git(notes, "config", "user.email", "sam@example.com")
+        r = self.new("--identity-from", str(notes))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        calls = self.calls()
+        self.assertIn(["tab", "rename", "w9:t1", "new"], calls, "its tab is named after the groovespace")
+        start = next(c for c in calls if c[:3] == ["agent", "start", "new"])
+        hello = start[start.index("--") + 1]
+        self.assertIn("You're this groovespace's coordinator (new)", hello)
+        self.assertIn("introduce yourself", hello, "its first turn says what it's for and what to ask it")
+        identity = (self.folder / ".groove" / "IDENTITY.md").read_text()
+        self.assertIn("## Coordinator\n\nThis groovespace's coordinator is the session in the `new` tab", identity)
+        self.assertIn("session messaging", identity)
+        log = subprocess.run(["git", "-C", str(self.folder), "log", "--format=%s"], capture_output=True, text=True,
+                             env=self.env).stdout
+        self.assertIn("groove: the coordinator's role (grooveherdr new)", log)
+        self.assertIn("✓ roles: new is the coordinator", r.stdout)
+        sys.path.insert(0, str(SCRIPTS))
+        import common
+        self.assertEqual(common.roles_of(str(self.folder))["coordinator"], ["new"], "recorded in .groove/index.md (#119)")
+
+    def test_bare_keeps_todays_behaviour(self):
+        r = self.new("--no-identity", "--bare")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        calls = self.calls()
+        self.assertFalse([c for c in calls if c[:2] == ["tab", "rename"]])
+        start = next(c for c in calls if c[:2] == ["agent", "start"])
+        self.assertNotIn("--", start, "no opening prompt")
+        self.assertNotIn("## Coordinator", (self.folder / ".groove" / "IDENTITY.md").read_text())
 
     def test_no_identity_goes_on_without_committing(self):
         r = self.new("--no-identity", "--no-space")
