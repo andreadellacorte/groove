@@ -491,7 +491,11 @@ def deliver(text):
     if not agent.get("interactive_ready") or agent.get("agent_status") not in ("idle", "done"):
         return False, BUSY + (agent.get("agent_status") or "not ready")
     import relay
-    if relay.unsent(relay.screen_of(pane)):
+    try:
+        typed = relay.unsent(relay.screen_of(pane))
+    except Exception as e:  # the tick goes on; the wake waits for the next one (#91)
+        return False, "couldn't read the grooveherdr chat's input ({}); the wake waits".format(e)
+    if typed:
         return False, "the grooveherdr chat's input holds text not sent yet; the wake waits rather than type over it"
     code, data = herdr("agent", "prompt", pane, text)
     return (code == 0 and "error" not in data), json.dumps(data)[:200]

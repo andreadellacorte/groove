@@ -44,7 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import herdr_call, herdr_json  # noqa: E402
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
-DIM = re.compile(r"\x1b\[2m.*?(?=\x1b\[0m|$)")  # Claude Code draws its suggestion ('Try "…"') dim
+SGR = re.compile(r"\x1b\[([0-9;]*)m")
 ADDS = "the grooveherdr adds: "
 
 
@@ -128,15 +128,66 @@ def reply(text, dry_run=False):
     print("sent to the grooveherdr ({})".format(target["pane_id"]))
 
 
+def _grey(params, i):
+    """Whether the colour at params[i] (38;5;n or 38;2;r;g;b) is a grey, and how many params it takes."""
+    try:
+        if params[i + 1] == 5:
+            n = params[i + 2]
+            return n == 8 or 237 <= n <= 250, 3
+        if params[i + 1] == 2:
+            rgb = params[i + 2:i + 5]
+            return len(rgb) == 3 and max(rgb) - min(rgb) <= 24 and 64 <= sum(rgb) / 3 <= 192, 5
+    except IndexError:
+        pass
+    return False, 1
+
+
+def undimmed(line):
+    """The text of a line, its ANSI codes gone, without what's drawn faint (SGR 2, until 22, 0 or `m`) or in a grey
+    foreground (90, 38;5;8, a 38;5 or 38;2 grey, until another foreground, 39 or 0): Claude Code's placeholder."""
+    out, faint, grey, at = [], False, False, 0
+    for m in ANSI.finditer(line):
+        if not (faint or grey):
+            out.append(line[at:m.start()])
+        at = m.end()
+        sgr = SGR.fullmatch(m.group())
+        if not sgr:
+            continue
+        params = [int(p) if p.isdigit() else 0 for p in sgr.group(1).split(";")]
+        i = 0
+        while i < len(params):
+            p, step = params[i], 1
+            if p == 0:
+                faint = grey = False
+            elif p == 2:
+                faint = True
+            elif p == 22:
+                faint = False
+            elif p == 90:
+                grey = True
+            elif p in (38, 48):
+                is_grey, step = _grey(params, i)
+                if p == 38:
+                    grey = is_grey
+            elif 30 <= p <= 37 or 91 <= p <= 97 or p == 39:
+                grey = False
+            i += step
+    if not (faint or grey):
+        out.append(line[at:])
+    return "".join(out)
+
+
 def unsent(screen):
     """Text typed into a Claude Code input line and not sent yet, from `herdr agent read --source visible --ansi`.
-    The input line is the last `❯` line on screen. Claude Code's own suggestion there is drawn dim, and isn't text
-    anyone typed."""
+    The input line is the last `❯` line on screen. Claude Code's own suggestion there is drawn dim or grey, and isn't
+    text anyone typed. Never raises (#91): a `❯` that is itself dim leaves nothing typed."""
     lines = [l for l in (screen or "").splitlines() if "❯" in ANSI.sub("", l)]
     if not lines:
         return ""
-    text = ANSI.sub("", DIM.sub("", lines[-1]))
-    return text.split("❯", 1)[1].replace("\xa0", " ").strip()
+    parts = undimmed(lines[-1]).split("❯", 1)
+    if len(parts) < 2:
+        return ""
+    return parts[1].replace("\xa0", " ").strip()
 
 
 def matches(target, agents, tabs, spaces=None):
@@ -205,7 +256,10 @@ def drafts():
     for a in herdr_json("agent", "list").get("agents", []):
         if (a.get("agent") or "claude") != "claude" or not a.get("pane_id"):
             continue
-        text = unsent(screen_of(a["pane_id"]))
+        try:
+            text = unsent(screen_of(a["pane_id"]))
+        except Exception:  # one unreadable screen doesn't stop the others being checked (#91)
+            continue
         if text:
             tab = tabs.get(a.get("tab_id"), "")
             found.append({"pane_id": a["pane_id"], "name": a.get("name") or "", "space": spaces.get(a.get("workspace_id"), ""),

@@ -1841,6 +1841,27 @@ class Relay(unittest.TestCase):
         self.assertEqual(self.r.unsent("❯ an earlier message\n⏺ reply\n───\n❯\xa0\n───"), "",
                          "the input line is the last one; earlier messages don't count")
 
+    def test_unsent_never_raises_and_knows_every_dim(self):
+        """#91: a ❯ the dim code removes raised IndexError; a dim run ended by 22, and a grey placeholder, read as
+        typed text."""
+        cases = {
+            '\x1b[2m❯\x1b[22m Try "hello"\n': "",  # the ❯ itself dim: nothing typed
+            '\x1b[2mx ❯ Try "x"\x1b[0m\n': "",
+            '❯ \x1b[90mTry "edit foo"\x1b[39m\n': "",  # grey, not dim
+            '❯ \x1b[38;5;8mTry "edit foo"\x1b[0m': "",
+            '❯ \x1b[38;5;244mTry "edit foo"\x1b[0m': "",
+            '❯ \x1b[38;2;128;128;128mTry "edit foo"\x1b[0m': "",
+            '❯ \x1b[2mTry "x"\x1b[22m': "",
+            '❯ \x1b[1;2mTry "x"\x1b[m': "",
+            '❯ \x1b[2mTry "x"\x1b[22mtyped': "typed",  # what comes after the dim run counts
+            '❯ \x1b[90mTry\x1b[39m \x1b[32mgreen text\x1b[0m': "green text",
+            '❯ \x1b[38;2;200;100;50mcoloured\x1b[0m': "coloured",
+            '❯ \x1b[2': "\x1b[2",  # a cut-off code is no code
+            "\x1b[2m❯": "",
+        }
+        for screen, typed in cases.items():
+            self.assertEqual(self.r.unsent(screen), typed, repr(screen))
+
     def send(self, *args, screens=None, status="idle"):
         t = Path(tempfile.mkdtemp())
         (t / "bin").mkdir()

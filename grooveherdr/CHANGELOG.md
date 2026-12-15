@@ -12,6 +12,9 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
   - Every command run through `common.py`, and each one `restart_herdr.py` and `run.py` run, passes `procs.NO_WINDOW` too: no window of its own even from a process with no console. It changes nothing on Linux and macOS.
   - `runner.config_dir()` asks `herdr plugin config-dir` once per process instead of on every call, about ten times a tick.
 - **The watch keeps its state on Windows (#91).** 0.15.1 moved the Windows state folder from `~/.local/state/grooveherdr` to `%LOCALAPPDATA%\grooveherdr` with no migration, so the watch started from scratch: a new baseline, maybe the daily brief again, and lost snoozes and pending wakes. `dirs.state_dir()` now moves the old folder to the new place the first time, while the new one doesn't exist yet. With `XDG_STATE_HOME` or `HERDR_PLUGIN_STATE_DIR` set, nothing moves.
+- **Reading a session's input line no longer crashes, and knows a placeholder when it sees one (#91).** `relay.unsent()` raised `IndexError` when the `❯` itself was drawn dim, which stopped `relay`, `restart_herdr`'s check and the board's tick before it woke the grooveherdr. A dim run ended by `22` reached the end of the line, and a grey placeholder (`90`, `38;5;8`, a `38;5` or `38;2` grey) read as typed text, so relays and restarts refused and the wake waited forever.
+  - The input line is read code by code: faint (`2`, ended by `22`, `0` or `m`) and grey text is left out, and a line with no `❯` left has nothing typed.
+  - `watch.deliver` and `relay.drafts` catch an error reading a screen: the wake waits for the next tick, and the other sessions are still checked.
 ## [0.16.1] - 2026-12-15
 
 ### 🔧 Changes
