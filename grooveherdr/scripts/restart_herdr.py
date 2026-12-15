@@ -195,7 +195,7 @@ def main():
         args = [sys.executable, os.path.abspath(__file__), "--detached", "--delay", str(a.delay)]
         args += ["--no-board"] * a.no_board + ["--no-watch"] * a.no_watch
         log = open(log_path, "a", encoding="utf-8")
-        subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True, **procs.detached())
+        procs.start_detached(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True)
         return
     if not a.detached:
         if os.fork() > 0:
@@ -226,7 +226,7 @@ def main():
     with open(os.path.join(dirs.state_dir(create=True), "last-restart.json"), "w", encoding="utf-8") as f:
         json.dump({"restarted_unix": started, "session": name or "default"}, f)
     say("starting: " + " ".join(prefix + ["server"]))
-    subprocess.Popen(prefix + ["server"], env=env, stdout=log, stderr=log, stdin=devnull, **procs.detached())
+    procs.start_detached(prefix + ["server"], env=env, stdout=log, stderr=log, stdin=devnull)
     for _ in range(60):
         if running(name, env):
             say("server running again")

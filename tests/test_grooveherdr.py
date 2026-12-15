@@ -550,6 +550,10 @@ class Procs(unittest.TestCase):
         finally:
             self.p.WINDOWS = windows
 
+    def test_start_detached(self):
+        p = self.p.start_detached([sys.executable, "-c", "print(1)"], stdout=subprocess.PIPE)
+        self.assertEqual(p.communicate(timeout=30)[0].strip(), b"1")
+
     def test_kill_tree_takes_the_children_too(self):
         """#91: on a timeout, a command started with detached() goes with everything it started; on Windows,
         killpg didn't exist and git under claude or gh was left running."""

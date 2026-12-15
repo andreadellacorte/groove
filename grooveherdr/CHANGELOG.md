@@ -13,6 +13,7 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 - **PowerShell (#91).** `/grooveherdr:upgrade` runs `claude plugin update` after changing folder in a command of its own, not `cd … && …`: Windows PowerShell 5.1 has no `&&`. The chat's `claude_args` keep their backslashes on Windows: they went through `shlex.split`, which read `C:\Users\me` as `C:Usersme`.
 - **The home guard runs again.** 0.15.0 put `coordination.py` in `hooks.json` in place of `home-guard.py` rather than next to it, so a session opening in the grooveherdr's home was no longer told that only the grooveherdr writes there. It's registered again, and a test fails when a hook script isn't.
 - `hooks/py` runs `GROOVE_PYTHON` with no version check, as groove's does.
+- **`restart_herdr.py` leaves the caller's job object on Windows (#91).** Its detached copy and the herdr server it starts ask for `CREATE_BREAKAWAY_FROM_JOB`, so a job that kills its processes when the old server stops can't take them along. Where the job doesn't allow it, they start as before. herdr 0.9.5 runs its panes in no job: this guards against one that does.
 ## [0.16.2] - 2026-12-15
 
 ### 🐞 Fixes

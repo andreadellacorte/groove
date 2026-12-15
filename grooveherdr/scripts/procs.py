@@ -5,6 +5,7 @@
   resolve(argv)             argv with a Windows .cmd or .bat shim (npm's claude.cmd, backlog.cmd) as a full path.
   pid_alive(pid)            whether a process runs. Not os.kill(pid, 0): on Windows that terminates the process.
   detached()                Popen keyword arguments for a process that outlives its caller's session or console.
+  start_detached(argv, ...) Popen with detached(), out of the caller's Windows job when it may leave one.
   kill_tree(pid)            kill a process started with detached() and everything it started.
   split_line(text)          a line of arguments as a list: shell quoting, but backslashes stay on Windows.
   command_line(argv, shell) argv as one line for a shell to run: "sh" (POSIX quoting), "powershell" or "cmd".
@@ -82,6 +83,20 @@ def detached() -> dict[str, Any]:
     if sys.platform == "win32":
         return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | NO_WINDOW}
     return {"start_new_session": True}
+
+
+def start_detached(argv: Sequence[str], **kwargs: Any) -> "subprocess.Popen[bytes]":
+    """subprocess.Popen(argv, **detached(), **kwargs). On Windows it asks to leave the caller's job object too
+    (CREATE_BREAKAWAY_FROM_JOB), so a job that kills its processes when herdr's server stops can't take this one
+    with it; where the job doesn't allow that, Windows refuses, and it starts without (#91). herdr 0.9.5 runs its
+    panes in no job: this is for one that does."""
+    flags = detached()
+    if sys.platform == "win32":
+        try:
+            return subprocess.Popen(list(argv), creationflags=flags["creationflags"] | 0x01000000, **kwargs)
+        except OSError:
+            pass
+    return subprocess.Popen(list(argv), **flags, **kwargs)
 
 
 def kill_tree(pid: int) -> bool:
