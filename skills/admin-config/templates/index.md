@@ -18,6 +18,7 @@ groove-version: <installed plugin version>
 | `graph.path` | blank (off) | folder path | Relationship graph folder; set by `/groove:graph-install` |
 | `herdr.enabled` | `off` | `on \| off` | The herdr session component: `/groove:session-start`, `-park`, `-list` |
 | `herdr.max_active` | `3` | positive integer | Cap on open task tabs (the WIP limit) |
+| `roles.coordinator`, `roles.loops`, `roles.desks` | blank (none) | a session's agent name or tab label; lists for loops and desks | Who does what in this groovespace: its lead session, sessions that run all the time, sessions with standing jobs. Written and read by grooveherdr (`/grooveherdr:roles`); groove itself doesn't read them |
 
 **Hardcoded paths** (not configurable):
 

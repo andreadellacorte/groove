@@ -145,7 +145,7 @@ def agents_of(report, follow, own_pane=None):
         out[a["pane_id"]] = {"seq": int(a.get("completion_seq") or 0), "state": a.get("state") or "unknown",
                              "where": " · ".join(x for x in (gs, a.get("workspace")) if x),
                              "title": (a.get("title") or a.get("agent") or "").strip(), "name": a.get("name") or "",
-                             "followed": gs is None}
+                             "followed": gs is None, "role": a.get("role") or ""}
     return out
 
 
@@ -244,7 +244,7 @@ def diff(old, new):
     for pane, a in na.items():
         before = oa.get(pane)
         label = {"pane": pane, "where": a["where"], "title": a["title"], "followed": a["followed"],
-                 "name": a.get("name", "")}
+                 "name": a.get("name", ""), "role": a.get("role", "")}
         if a["state"] == "blocked" and (before is None or before["state"] != "blocked"):
             events.append(dict(label, kind="asking"))
         elif before is not None and a["seq"] > before["seq"]:
@@ -252,7 +252,7 @@ def diff(old, new):
     for pane, a in oa.items():
         if pane not in na:
             events.append({"kind": "gone", "pane": pane, "where": a["where"], "title": a["title"],
-                           "followed": a["followed"], "name": a.get("name", "")})
+                           "followed": a["followed"], "name": a.get("name", ""), "role": a.get("role", "")})
     for gs, lines in new.get("behind", {}).items():
         for l in lines:
             if l not in old.get("behind", {}).get(gs, []):
@@ -439,8 +439,8 @@ def worker_test(report, pending):
 
     def is_worker(e):
         name = (e.get("name") or "").strip()
-        if not TASK_AGENT.match(name):
-            return False
+        if e.get("role") or not TASK_AGENT.match(name):
+            return False  # a coordinator, a loop or a desk (#119) is never a task's worker, whatever its name
         if {name.lower(), str(e.get("pane") or "").lower(), str(e.get("title") or "").strip().lower()} & withs:
             return True
         gs = (e.get("where") or "").split(" · ")[0] if not e.get("followed") else None

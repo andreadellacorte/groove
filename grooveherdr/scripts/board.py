@@ -199,7 +199,10 @@ def build_model(report, recaps=None):
         tab = groovespaces.tab_name(a.get("tab"))
         return {"kind": "session", "pane_id": pane, "tab_id": a.get("tab_id"), "workspace_id": a.get("workspace_id"),
                 "space": a.get("workspace") or "?", "name": tab or title or pane,
-                "detail": title if tab and title and per_tab.get(a.get("tab_id"), 0) > 1 else "",
+                "detail": " · ".join(x for x in (a.get("role") or "",  # coordinator, loop or desk (#119)
+                                                 title if tab and title and per_tab.get(a.get("tab_id"), 0) > 1 else "")
+                                     if x),
+                "role": a.get("role") or "",
                 "tab": tab, "mark": mark(state, recap), "state": state, "seq": seq, "recap": recap,
                 "groovespace": gs_of.get(pane), "agent_name": a.get("name") or "", "cwd": a.get("cwd") or ""}
 
