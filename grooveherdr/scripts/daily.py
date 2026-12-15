@@ -3,8 +3,10 @@
 grooveherdr in its home's daily log. groove's own /groove:daily-start and -end still work per repo.
 
   gather start|end [--day YYYY-MM-DD] [--json]
-        start: for each groovespace, the last day it logged (its Work log headings), what's In Progress, the next
-        few ready tasks, what's blocked, agents asking or unread, and whether it's behind.
+        start: for each groovespace, what needs the user (open tasks labelled `needs-you`: one action only they
+        can do, such as a slash command in a session's tab), the last day it logged (its Work log headings), what's
+        In Progress, the next few ready tasks, what's blocked, agents asking or unread, and whether it's behind.
+        end lists the open `needs-you` tasks too (#112).
         end: for each groovespace, today's commits, the tasks Done today with their Final Summaries, today's Work
         log headings, what's still In Progress, and uncommitted files.
   fill [--day YYYY-MM-DD]
@@ -37,6 +39,7 @@ from common import commit_message, read, weekdays_of  # noqa: E402
 
 BRIEF, CLOSE = "<!-- grooveherdr:brief -->", "<!-- grooveherdr:close -->"
 FILL = "### Day summary — from the grooveherdr"
+NEEDS_YOU = "needs-you"  # a task label: blocked on one action only the user can do (#112)
 PRIORITY = {"critical": 0, "high": 1, "normal": 2, "": 2, "low": 3, "deferred": 4}
 MEMORY_TITLES = {"Groove Memory", "Promises", "Mistakes"}
 TEMPLATE = "# {day}\n\n## Plan for today\n\n- \n\n## Work log\n\n"
@@ -133,6 +136,12 @@ def board(root):
     return ts, by_id, in_progress, ready, blocked
 
 
+def needs_you(ts):
+    """Open tasks labelled needs-you, oldest first: each is one action only the user can do (#112)."""
+    return [short(t) for t in sorted((t for t in ts if NEEDS_YOU in [l.lower() for l in t["labels"]]
+                                      and t["status"].lower() != "done" and not t["archived"]), key=lambda t: t["id"])]
+
+
 def log_path(root, day):
     return os.path.join(root, ".groove", "memory", "daily", day + ".md")
 
@@ -186,6 +195,7 @@ def gather(kind, day):
         agents = g.get("agents_detail", [])
         row = {"name": g["name"], "path": root, "home": os.path.realpath(root) == home,
                "groove": g.get("groove_version", ""),
+               "needs_you": needs_you(ts),
                "in_progress": [short(t) for t in in_progress],
                "behind": g.get("needs_upgrade", []),
                "asking": [a.get("name") or a.get("title") or a["pane_id"] for a in agents if a.get("state") == "blocked"],
@@ -214,6 +224,8 @@ def text(report):
     for g in report["groovespaces"]:
         lines.append("\n## {}{}{}".format(g["name"], " (home)" if g["home"] else "",
                                            " · groove " + g["groove"] if g.get("groove") else ""))
+        if g.get("needs_you"):
+            lines.append("needs you: " + "; ".join(g["needs_you"]))
         if report["kind"] == "start":
             if g["last_day"]:
                 lines.append("last logged {}: {}".format(g["last_day"], threads(g["last_day_log"])))
