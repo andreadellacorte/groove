@@ -34,6 +34,7 @@ To try a change in Claude Code without installing it, start a session in any tes
 ## Hooks and session context
 
 - Hooks are registered in `hooks/hooks.json` and written in Python 3.9 (stock macOS python3), standard library only: no bash, so they run on Windows too. Every command goes through the launcher, `sh "${CLAUDE_PLUGIN_ROOT}/hooks/py" "${CLAUDE_PLUGIN_ROOT}/hooks/<hook>.py"`, which finds a real Python (`python3`, `python` or `py -3`) and turns on UTF-8 mode. Claude Code runs hook commands with `sh -c` on Linux and macOS and in Git Bash on Windows. grooveherdr ships its own copy of the launcher (`grooveherdr/hooks/py`); a test keeps the two the same.
+- grooveherdr's scripts read files and JSON, run commands and call herdr's CLI through `grooveherdr/scripts/common.py`, never their own copy (a test checks); groove's scripts use `lib/groove.py` the same way (`read`, `capture`, `legacy_setup`). The two can't share code, since each plugin installs on its own.
 - grooveherdr's scripts get their config, state, cache and temp folders from `grooveherdr/scripts/dirs.py` (XDG variables, else `~/.config` and friends on Linux and macOS, `%APPDATA%` and `%LOCALAPPDATA%` on Windows), never from a hard-coded path.
 - Every hook must exit silently in a repo without `.groove/index.md`, and must never block a session by failing: catch errors and exit 0.
 - Use `CLAUDE_PROJECT_DIR`, not the working directory, to find the repo.
@@ -47,7 +48,7 @@ To try a change in Claude Code without installing it, start a session in any tes
 
 ## Types
 
-groove's Python is typed gradually, a file at a time. A typed file is listed in `tests/mypy.ini` and passes `mypy --strict` for Linux and for Windows; CI checks it, and `tests/run.sh` does when mypy is installed (`pip install mypy`). So far: `lib/groove.py`, `scripts/task.py`, groove's four hooks, and grooveherdr's `dirs.py`, `procs.py` and `runner.py`.
+groove's Python is typed gradually, a file at a time. A typed file is listed in `tests/mypy.ini` and passes `mypy --strict` for Linux and for Windows; CI checks it, and `tests/run.sh` does when mypy is installed (`pip install mypy`). So far: `lib/groove.py`, `scripts/task.py`, groove's four hooks, and grooveherdr's `common.py`, `dirs.py`, `procs.py` and `runner.py`.
 
 Next, in this order: what runs in every session or is imported most, and changes most often, comes first, and migrations, which run once, come last. A file's score adds the files importing it ×3, its commits in the last 120 days ×2, and 12 for a hook, divided by 1 + lines/300.
 1. `grooveherdr/scripts/groovespaces.py` (imported by 10 files), then grooveherdr's hooks `coordination.py` and `home-guard.py`, which import it

@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-15
+
+### 🔧 Changes
+
+- **One copy of each helper.** `scripts/common.py` holds the helpers grooveherdr's scripts used to copy, with small differences between the copies: reading files and JSON, running commands, and the five ways of calling herdr's CLI. It's typed. Scripts import them under their old names, and a test fails if a script defines one again.
+- Every herdr call now gets no stdin, and a herdr call from `space.py` that fails to run returns an error instead of crashing it.
+- `dirs.state_dir(create=True)` makes the state folder, so `restart_herdr.py` no longer has its own copy.
+
 ## [0.16.0] - 2026-12-15
 
 ### ✨ New

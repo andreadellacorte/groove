@@ -46,6 +46,7 @@ from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dirs  # noqa: E402
+from common import load_json, read, run, version_tuple  # noqa: E402,F401  (other scripts use them from here too)
 
 STATES = ("working", "blocked", "done", "idle", "unknown")  # herdr's own states, as the JSON report keeps them
 # The words grooveherdr and groove show for a session's state (`done` is for tasks only): herdr's blocked is asking,
@@ -58,21 +59,6 @@ def word(state):
 # macOS keeps per-user temp folders under /var/folders even when $TMPDIR points elsewhere; dirs.temp_dir() adds
 # the one Python uses ($TMPDIR, %TEMP% on Windows...).
 TEMP_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
-
-
-def read(path, default=""):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return f.read()
-    except Exception:
-        return default
-
-
-def load_json(text):
-    try:
-        return json.loads(text)
-    except Exception:
-        return None
 
 
 def herdr_list(data, key):
@@ -115,14 +101,6 @@ def stop(p, signal):
         p.communicate(timeout=2)
     except Exception:
         pass
-
-
-def run(cmd, cwd=None, timeout=10):
-    try:
-        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-        return p.returncode, p.stdout
-    except Exception:
-        return 1, ""
 
 
 # ---------------------------------------------------------------- resolving a folder to its groovespace
@@ -300,13 +278,6 @@ def register(path, registry=None):
 
 
 # ---------------------------------------------------------------- status of one groovespace
-
-def version_tuple(v):
-    try:
-        return tuple(int(x) for x in v.split(".")[:3])
-    except Exception:
-        return (0, 0, 0)
-
 
 def plugin_versions(plugins_dir, root):
     """(installed for this repo, newest available, path of the newest cached copy) for groove@groove."""

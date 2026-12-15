@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
 WINDOWS = os.name == "nt"
 WINDOWS_RULE = ('On Windows, run the `python3 ...` commands skills give as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/py" ...`: '
                 '`python3` may be the Microsoft Store placeholder.')
-from groove import Frontmatter, config, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
+from groove import Frontmatter, config, legacy_setup, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
 
 
 def rules(cfg: Frontmatter) -> str:
@@ -51,14 +51,6 @@ def rules(cfg: Frontmatter) -> str:
     return "\n\n".join(out)
 
 
-def legacy_setup() -> bool:
-    """True when the repo still carries the 0.x install (copied skills or hook scripts)."""
-    skills = os.path.join(ROOT, ".agents", "skills")
-    if os.path.isdir(skills) and any(n.startswith("groove") for n in os.listdir(skills)):
-        return True
-    return ".groove/hooks/claude/" in read(os.path.join(ROOT, ".claude", "settings.json"))
-
-
 def status_lines(cfg: Frontmatter) -> str:
     lines: List[str] = []
 
@@ -72,7 +64,7 @@ def status_lines(cfg: Frontmatter) -> str:
 
     def version() -> str:
         installed, repo = plugin_version(), get(cfg, "groove-version", "0.0.0")
-        if legacy_setup() or version_tuple(repo) < (1, 0, 0):
+        if legacy_setup(ROOT) or version_tuple(repo) < (1, 0, 0):
             return "This repo still has the groove 0.x setup. Run `/groove:admin-update` to move it to the plugin."
         if installed and version_tuple(repo) < version_tuple(installed):
             return "groove {} is installed but this repo is at {}. Run `/groove:admin-update` to apply its migrations.".format(installed, repo)

@@ -1,0 +1,109 @@
+"""Helpers grooveherdr's scripts share: reading files and JSON, running commands, and calling herdr's CLI.
+
+Each used to be copied into several scripts with small differences. Scripts import them under their old local names
+(`from common import herdr_call`), so `relay.herdr_call` and the like still name them. grooveherdr can't import
+groove's lib/groove.py (it installs as its own plugin), so read() and version_tuple() have twins there.
+
+  read(path)              a text file, or "" (or `default`) when it can't be read
+  load_json(text)         parsed JSON, or None
+  load_file(path, dflt)   a JSON file, or `dflt`
+  load_dict(path)         a JSON file that holds an object, or {}
+  version_tuple(v)        "0.9.4" -> (0, 9, 4); (0, 0, 0) when it isn't a version
+  run(cmd)                (exit code, stdout); (1, "") when it can't run
+  run_all(cmd)            (exit code, stdout and stderr, stripped); (127, the error) when it can't run
+  herdr_text(*args)       (exit code, herdr's stdout, or its stderr)
+  herdr(*args)            (exit code, herdr's JSON answer, or {"raw": text} when it isn't JSON)
+  herdr_call(*args)       (ok, the answer's `result`): ok when herdr exits 0 and reports no error
+  herdr_json(*args)       the answer's `result`, {} when it failed
+
+Every command gets no stdin, so a hook or the board can't hang on one waiting for input. Python 3.9, standard
+library only.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+from typing import Any, Dict, Optional, Sequence, Tuple
+
+
+def read(path: str, default: str = "") -> str:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except Exception:
+        return default
+
+
+def load_json(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except Exception:
+        return None
+
+
+def load_file(path: str, default: Any = None) -> Any:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def load_dict(path: str) -> Dict[str, Any]:
+    data = load_file(path, {})
+    return data if isinstance(data, dict) else {}
+
+
+def version_tuple(v: object) -> Tuple[int, ...]:
+    try:
+        return tuple(int(x) for x in str(v).split(".")[:3])
+    except Exception:
+        return (0, 0, 0)
+
+
+def run(cmd: Sequence[str], cwd: Optional[str] = None, timeout: float = 10) -> Tuple[int, str]:
+    try:
+        p = subprocess.run(list(cmd), cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=timeout)
+        return p.returncode, p.stdout
+    except Exception:
+        return 1, ""
+
+
+def run_all(cmd: Sequence[str], cwd: Optional[str] = None, env: Optional[Dict[str, str]] = None,
+            timeout: float = 60) -> Tuple[int, str]:
+    try:
+        p = subprocess.run(list(cmd), cwd=cwd, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=timeout)
+        return p.returncode, ((p.stdout or "") + (p.stderr or "")).strip()
+    except Exception as e:
+        return 127, str(e)
+
+
+def herdr_text(*args: str, timeout: float = 15) -> Tuple[int, str]:
+    try:
+        p = subprocess.run(["herdr", *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=timeout)
+        return p.returncode, p.stdout if (p.stdout or "").strip() else p.stderr
+    except Exception as e:
+        return 1, str(e)
+
+
+def herdr(*args: str, timeout: float = 30) -> Tuple[int, Dict[str, Any]]:
+    code, text = herdr_text(*args, timeout=timeout)
+    out = (text or "").strip()
+    if not out:
+        return code, {}
+    data = load_json(out) if out.startswith("{") else None
+    return code, data if isinstance(data, dict) else {"raw": out}
+
+
+def herdr_call(*args: str, timeout: float = 15) -> Tuple[bool, Dict[str, Any]]:
+    code, data = herdr(*args, timeout=timeout)
+    ok = code == 0 and "error" not in data
+    result = data.get("result") if ok else None
+    return ok, result if isinstance(result, dict) else {}
+
+
+def herdr_json(*args: str, timeout: float = 15) -> Dict[str, Any]:
+    return herdr_call(*args, timeout=timeout)[1]

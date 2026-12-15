@@ -30,7 +30,6 @@ import json
 import os
 import shlex
 import socket
-import subprocess
 import sys
 import time
 
@@ -38,6 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import procs  # noqa: E402
 import runner  # noqa: E402
+from common import herdr  # noqa: E402
 
 AGENT = "grooveherdr"
 
@@ -61,16 +61,6 @@ def save_config(cfg):
         json.dump(cfg, f, indent=2)
         f.write("\n")
     return p
-
-
-def herdr(*args, timeout=30):
-    p = subprocess.run(["herdr"] + list(args), capture_output=True, text=True, timeout=timeout)
-    out = (p.stdout or "").strip() or (p.stderr or "").strip()
-    try:
-        data = json.loads(out) if out else {}
-    except ValueError:
-        data = {"raw": out}
-    return p.returncode, data
 
 
 def socket_path():

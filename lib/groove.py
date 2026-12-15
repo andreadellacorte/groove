@@ -8,6 +8,7 @@ Import it from a hook or script with:
 """
 from __future__ import annotations
 
+import glob
 import io
 import json
 import os
@@ -56,6 +57,15 @@ def project_root(start: Optional[str] = None) -> str:
     except Exception:
         pass
     return start
+
+
+def capture(cmd: List[str], cwd: Optional[str] = None, timeout: float = 60) -> Tuple[int, str]:
+    """(exit code, stdout and stderr, stripped) of a command with no stdin; (127, the error) when it can't run."""
+    try:
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=timeout)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except Exception as e:
+        return 127, str(e)
 
 
 def plugin_version() -> str:
@@ -231,6 +241,19 @@ def git_identity(root: Optional[str] = None) -> Tuple[str, str]:
     email = env("GIT_COMMITTER_EMAIL") or env("GIT_AUTHOR_EMAIL") or conf("user.email") or env("EMAIL") or ""
     name = env("GIT_COMMITTER_NAME") or env("GIT_AUTHOR_NAME") or conf("user.name") or ""
     return name.strip(), email.strip()
+
+
+def legacy_setup(root: str) -> List[str]:
+    """What's left of a groove 0.x install (copied skills, hook scripts and their settings): admin-doctor lists it, and
+    session start says to run /groove:admin-update while there's any."""
+    found = [pattern for pattern in (".agents/skills/groove*", ".claude/skills/groove*")
+             if glob.glob(os.path.join(root, pattern))]
+    settings = read(os.path.join(root, ".claude", "settings.json"))
+    if ".groove/hooks/claude/" in settings or ".agents/skills/groove" in settings:
+        found.append("hook commands in .claude/settings.json")
+    if glob.glob(os.path.join(root, ".groove", "hooks", "claude", "*")):
+        found.append(".groove/hooks/claude/")
+    return found
 
 
 def dropped_keys(cfg: Frontmatter) -> List[str]:

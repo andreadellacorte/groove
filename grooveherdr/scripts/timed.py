@@ -39,6 +39,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from common import herdr_call  # noqa: E402
 
 GRACE = 3 * 3600  # seconds after its time that a prompt may still go out
 
@@ -106,11 +107,6 @@ def decide(entry, agent, typed, st, now):
         return ("hold", "{} has unsent text in its input".format(name)), st
     st["done"] = today
     return ("send", text_of(entry)), st
-
-
-def herdr_call(*args):
-    import relay
-    return relay.herdr_call(*args)
 
 
 def run(entries, state, now=None, dry_run=False):

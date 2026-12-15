@@ -73,6 +73,11 @@ class SessionStart(unittest.TestCase):
         repo = make_repo()
         (repo / ".agents" / "skills" / "groove-daily-start").mkdir(parents=True)
         self.assertIn("/groove:admin-update", context(repo))
+        repo = make_repo()  # the leftovers admin-doctor lists count too (lib/groove.py legacy_setup)
+        (repo / ".groove" / "hooks" / "claude").mkdir(parents=True)
+        (repo / ".groove" / "hooks" / "claude" / "worklog-gate.sh").write_text("#!/bin/sh\n")
+        self.assertIn("still has the groove 0.x setup", context(repo))
+        self.assertNotIn("0.x setup", context(make_repo()), "a 2.x repo without leftovers")
 
     def test_task_counts_come_from_the_files(self):
         repo = make_repo()

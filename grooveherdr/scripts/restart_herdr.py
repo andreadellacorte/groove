@@ -38,12 +38,6 @@ import dirs  # noqa: E402
 import procs  # noqa: E402
 
 
-def state_dir():
-    d = dirs.state_dir()
-    os.makedirs(d, exist_ok=True)
-    return d
-
-
 def clean_env():
     """The environment for the new server: none of this pane's herdr or Claude Code variables."""
     return {k: v for k, v in os.environ.items()
@@ -179,7 +173,7 @@ def main():
     env = clean_env()
     name = session_name(env)
     prefix = ["herdr"] + (["--session", name] if name else [])
-    log_path = os.path.join(state_dir(), "restart.log")
+    log_path = os.path.join(dirs.state_dir(create=True), "restart.log")
     plan = "stop {0} and start it again with `{1} server`{3}; log: {2}".format(
         "session " + name if name else "the default session", " ".join(prefix), log_path,
         "".join(x for x, skip in ((", then start the grooveherdr board again", a.no_board),
@@ -224,7 +218,7 @@ def main():
         say("the server didn't stop within 60s; not starting a second one")
         os._exit(1)
     started = time.time()
-    with open(os.path.join(state_dir(), "last-restart.json"), "w") as f:
+    with open(os.path.join(dirs.state_dir(create=True), "last-restart.json"), "w") as f:
         json.dump({"restarted_unix": started, "session": name or "default"}, f)
     say("starting: " + " ".join(prefix + ["server"]))
     subprocess.Popen(prefix + ["server"], env=env, stdout=log, stderr=log, stdin=devnull, **procs.detached())

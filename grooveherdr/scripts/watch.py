@@ -64,6 +64,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import groovespaces  # noqa: E402
+from common import herdr, load_file as load  # noqa: E402
 import runner  # noqa: E402
 
 COORDINATOR = "grooveherdr"
@@ -82,14 +83,6 @@ def snapshot_path():
 
 def settings_path():
     return os.path.join(runner.config_dir(), "watch.json")
-
-
-def load(path, default):
-    try:
-        with open(path) as f:
-            return json.load(f)
-    except Exception:
-        return default
 
 
 def save(path, data):
@@ -116,15 +109,6 @@ def beat(now):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
         f.write("\n".join("{:.0f}".format(t) for t in ticks) + "\n")
-
-
-def herdr(*args, timeout=15):
-    try:
-        p = subprocess.run(["herdr"] + list(args), capture_output=True, text=True, timeout=timeout)
-        out = (p.stdout or "").strip() or (p.stderr or "").strip()
-        return p.returncode, (json.loads(out) if out.startswith("{") else {"raw": out})
-    except Exception as e:
-        return 1, {"raw": str(e)}
 
 
 # ---------------------------------------------------------------- the snapshot

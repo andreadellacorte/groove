@@ -17,6 +17,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ### 🔧 Changes
 
+- **The 0.x leftovers check is one check.** Session start and `/groove:admin-doctor` both use `legacy_setup()` from `lib/groove.py`, so session start now also suggests `/groove:admin-update` for the leftovers only doctor used to find: `.claude/skills/groove*`, hook commands that name `.agents/skills/groove`, and files in `.groove/hooks/claude/`.
+- **One command runner for groove's scripts.** `capture()` in `lib/groove.py` replaces the identical copies in `admin-install` and `admin-doctor`.
 - **The hooks need Python only.** `session-capture` and `daily-end-reminder` are now Python (`hooks/session-capture.py`, `hooks/daily-end-reminder.py`), with the same behaviour. The bash versions are gone.
 
 ## [2.6.2] - 2026-12-08
