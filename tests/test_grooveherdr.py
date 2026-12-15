@@ -1706,7 +1706,7 @@ class WatchTick(unittest.TestCase):
     """watch.py tick: the board's token-free watch. It wakes the grooveherdr session only for what it acts on, and
     never types into a busy or unready session: the wake waits for the next tick."""
 
-    def tick(self, agents=("idle",), ready=True, before=(), after=(), enabled=True, pending=None):
+    def tick(self, agents=("idle",), ready=True, before=(), after=(), enabled=True, pending=None, away=False):
         t = Path(tempfile.mkdtemp())
         (t / "bin").mkdir()
         stub = t / "bin" / "herdr"
@@ -1723,8 +1723,10 @@ class WatchTick(unittest.TestCase):
         env.pop("HERDR_PANE_ID", None)
         report = t / "report.json"
         out = []
-        for i, agents_now in enumerate((before, after)):
+        for i, agents_now in enumerate((before, after) + ((after,) if away else ())):
             report.write_text(json.dumps(watch_report(agents_now)))
+            if i == 1 and away:  # the computer slept since the first tick
+                (state / "tick-at").write_text("{:.0f}\n".format(time.time() - 17 * 60))
             if i == 1 and pending is not None:
                 st = json.loads((state / "watch.json").read_text())
                 st["pending_wake"] = pending
@@ -1757,6 +1759,54 @@ class WatchTick(unittest.TestCase):
         out, prompts, _ = self.tick(ready=False, before=[("w2:p1", "working", 3, "gt-0001")],
                                     after=[("w2:p1", "idle", 4, "gt-0001")])
         self.assertEqual(prompts, [], "not ready: nothing typed")
+
+    def test_a_tick_after_a_sleep_only_records_and_the_next_one_acts(self):
+        """#99: on a sleeping Mac the board ticked in each dark wake, a second or two every quarter of an hour, and
+        the wake it sent started a turn the next sleep cut off."""
+        out, prompts, _ = self.tick(before=[("w2:p1", "working", 3, "gt-0001")], after=[("w2:p1", "idle", 4, "gt-0001")],
+                                    away=True)
+        self.assertEqual(out[0], "baseline")
+        self.assertTrue(out[1].startswith("back after 17 min with no tick"), out[1])
+        self.assertEqual(len(prompts), 1, "nothing sent by the tick after the gap, the wake by the one after it")
+        self.assertTrue(prompts[0].startswith("w1:p1 /grooveherdr:watch act worker-finished GT-0001"), prompts)
+
+    def test_a_tick_records_its_time_with_the_watch_off_too(self):
+        out, prompts, _ = self.tick(enabled=False)
+        self.assertEqual(out, ["watch off", "watch off"], "not taken for a gap: each tick recorded its time")
+
+    def test_keep_awake_holds_off_sleep_only_when_asked_and_renews_late(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        t = Path(tempfile.mkdtemp())
+        (t / "bin").mkdir()
+        (t / "cfg").mkdir()
+        saved = {k: os.environ.get(k) for k in ("HERDR_PLUGIN_STATE_DIR", "HERDR_PLUGIN_CONFIG_DIR", "PATH")}
+        os.environ.update(HERDR_PLUGIN_STATE_DIR=str(t / "state"), HERDR_PLUGIN_CONFIG_DIR=str(t / "cfg"),
+                          PATH=str(t / "bin"))
+        started = []
+        popen = lambda cmd, **kw: started.append(cmd)  # noqa: E731
+        try:
+            cfg = t / "cfg" / "watch.json"
+            cfg.write_text(json.dumps({"keep_awake": True}))
+            self.assertEqual(watch.keep_awake(1000.0, popen), "", "no session kept going: nothing to hold")
+            cfg.write_text(json.dumps({"keep_awake": True, "keep_alive": [{"target": "loop", "heartbeat": "hb"}]}))
+            self.assertIn("no caffeinate here", watch.keep_awake(1000.0, popen))
+            caffeinate = t / "bin" / "caffeinate"
+            caffeinate.write_text("#!/bin/sh\n")
+            caffeinate.chmod(0o755)
+            self.assertIn("held for 10 min", watch.keep_awake(1000.0, popen))
+            self.assertEqual(started, [[str(caffeinate), "-i", "-t", "600"]])
+            self.assertEqual(watch.keep_awake(1000.0 + 300, popen), "", "plenty left: not started again")
+            self.assertIn("held", watch.keep_awake(1000.0 + 400, popen), "under two ticks left: renewed")
+            self.assertEqual(len(started), 2)
+            cfg.write_text(json.dumps({"keep_alive": [{"target": "loop", "heartbeat": "hb"}]}))
+            self.assertEqual(watch.keep_awake(5000.0, popen), "", "off unless asked")
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
     def test_a_pending_wake_goes_out_with_the_next_tick(self):
         out, prompts, st = self.tick(before=[("w2:p1", "idle", 3)], after=[("w2:p1", "idle", 3)],
@@ -2302,6 +2352,10 @@ class Timed(unittest.TestCase):
         just_now = datetime.now() - timedelta(minutes=1)
         settings["timed"][0]["at"] = (just_now if just_now.date() == datetime.now().date() else datetime.now()).strftime("%H:%M")
         cfg.write_text(json.dumps(settings))
+        (Path(env["HERDR_PLUGIN_STATE_DIR"]) / "tick-at").write_text("{:.0f}\n".format(time.time() - 3600))
+        p = subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "tick"], capture_output=True, text=True, env=env)
+        self.assertNotIn("timed t1", p.stdout, "the first tick after a sleep sends nothing (#99)")
+        self.assertIn("back after 60 min", p.stdout)
         p = subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "tick"], capture_output=True, text=True, env=env)
         self.assertIn("timed t1: sent to outreach", p.stdout)
         self.assertIn("watch off", p.stdout)
