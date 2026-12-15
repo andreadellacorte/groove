@@ -21,10 +21,11 @@ from its own, so the receiving session can tell what the user said from what the
        Prints the target's unsent input text and exits 1 if there is some, 0 when the input line is empty. Use it
        before sending a session anything else, so nobody's half-written message gets mixed in.
   reply <text> [--dry-run]
-       From any session: an answer to the grooveherdr, such as "ready for the upgrade now". It reaches the
-       grooveherdr's chat headed "From the session in <tab> (<space>), <when>, not from the user", so it isn't taken
-       for the user's words. Refuses (exit 2) when the grooveherdr is asking the user something, or someone is typing
-       in its input. Every message `send` delivers ends with the command for this, so a session knows how to answer.
+       From any session: an answer to the grooveherdr, such as "ready for the upgrade now", typed into its chat headed
+       "From the session in <tab> (<space>), <when>, not from the user". The fallback: a session answers with Claude
+       Code's own session messaging (SendMessage to the session named `grooveherdr`), which doesn't type into the
+       user's chat. Every message `send` delivers ends with both. Refuses (exit 2) when the grooveherdr is asking the
+       user something, or someone is typing in its input.
   drafts [--json]
        Every Claude session whose input line holds text not sent yet, one per line ("<where>: <text>"), and exits 1
        if there is any. A herdr restart, or closing the pane, loses that text: restart_herdr.py and the board check
@@ -44,6 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import herdr_call, herdr_json  # noqa: E402
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+CUT_OFF = re.compile(r"\x1b(\[[0-9;?]*[ -/]*)?$")  # an escape sequence the screen read cut off at the end of a line
 SGR = re.compile(r"\x1b\[([0-9;]*)m")
 ADDS = "the grooveherdr adds: "
 
@@ -88,6 +90,16 @@ def reply_command():
         return '{} relay.py reply "<your answer>"'.format(command) if os.path.isfile(path) else ""
     except Exception:
         return ""
+
+
+def reply_hint():
+    """How a session answers the grooveherdr: Claude Code's own session messaging first, which reaches it as a
+    labelled message from another session rather than typed into the user's chat; the reply command when that isn't
+    there."""
+    hint = ("To answer the grooveherdr, send a message to the session named `{}` with Claude Code's session messaging "
+            "(SendMessage).".format(COORDINATOR))
+    command = reply_command()
+    return hint + (" If you can't, run: " + command if command else "")
 
 
 def caller():
@@ -184,7 +196,8 @@ def unsent(screen):
     lines = [l for l in (screen or "").splitlines() if "❯" in ANSI.sub("", l)]
     if not lines:
         return ""
-    parts = undimmed(lines[-1]).split("❯", 1)
+    # a screen read can end mid-escape (`❯ \x1b[`): that's not text anyone typed (#95)
+    parts = undimmed(CUT_OFF.sub("", lines[-1])).split("❯", 1)
     if len(parts) < 2:
         return ""
     return parts[1].replace("\xa0", " ").strip()
@@ -342,9 +355,7 @@ def main():
             a.said, a.said_at, a.who = d["said"], d["date"], d["by"] or a.who
             a.record = a.record or "{} in {}".format(d["id"], records.path_of(root))
         text = compose(a.said, a.said_at, a.who, a.adds, a.record)
-        hint = reply_command()
-        if hint:
-            text += "\n\nTo answer the grooveherdr, run: " + hint
+        text += "\n\n" + reply_hint()
         agent = ready(a.to)
         if a.dry_run:
             print("would send to {} ({}):\n{}".format(a.to, agent["pane_id"], text))

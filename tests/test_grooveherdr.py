@@ -2251,7 +2251,9 @@ class Relay(unittest.TestCase):
             '❯ \x1b[2mTry "x"\x1b[22mtyped': "typed",  # what comes after the dim run counts
             '❯ \x1b[90mTry\x1b[39m \x1b[32mgreen text\x1b[0m': "green text",
             '❯ \x1b[38;2;200;100;50mcoloured\x1b[0m': "coloured",
-            '❯ \x1b[2': "\x1b[2",  # a cut-off code is no code
+            '❯ \x1b[2': "",  # a screen read cut off mid-code: no text typed (#95)
+            '❯ \x1b[': "",
+            '❯ hi\x1b[0': "hi",
             "\x1b[2m❯": "",
         }
         for screen, typed in cases.items():
@@ -2276,8 +2278,11 @@ class Relay(unittest.TestCase):
         p, prompts = self.send("--said", "Ship it.", "--said-at", "2026-12-08 12:00", "--adds", "Tests pass.",
                                "--record", "daily log 2026-12-08")
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(prompts, [["w1:p1", "From the user, 2026-12-08 12:00:\n> Ship it.\n\nthe grooveherdr adds: "
-                                             "Tests pass.\n\nRecorded: daily log 2026-12-08"]])
+        (pane, text), = prompts
+        message, hint = text.split("\n\nTo answer the grooveherdr, ", 1)
+        self.assertEqual((pane, message), ("w1:p1", "From the user, 2026-12-08 12:00:\n> Ship it.\n\nthe grooveherdr "
+                                                    "adds: Tests pass.\n\nRecorded: daily log 2026-12-08"))
+        self.assertTrue(hint.startswith("send a message to the session named `grooveherdr`"), hint)
 
     def test_refusals_send_nothing(self):
         cases = [(["--record", "none"], {}, "idle", "no words from the user"),
@@ -2299,7 +2304,8 @@ class Relay(unittest.TestCase):
             "> Keep it running.\n> All the time.\n")
         p, prompts = self.send("--decision", "d-0004", "--in", str(repo), "--adds", "Starting now.")
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(prompts[0][1], "From Sam, 2026-12-08 12:00:\n> Keep it running.\n> All the time.\n\n"
+        self.assertEqual(prompts[0][1].split("\n\nTo answer the grooveherdr, ")[0],
+                         "From Sam, 2026-12-08 12:00:\n> Keep it running.\n> All the time.\n\n"
                                         "the grooveherdr adds: Starting now.\n\nRecorded: D-0004 in {}".format(
                                             os.path.realpath(repo / ".groove" / "memory" / "decisions.md")))
         for args, why in ((["--decision", "D-0009", "--in", str(repo)], "no decision D-0009"),
@@ -3316,8 +3322,14 @@ class Coordination(unittest.TestCase):
         r = self.script("relay.py", "send", "--to", "Area two/coordinator", "--said", "Stop at ten.", "--record", "none")
         self.assertEqual(r.returncode, 0, r.stderr)
         text = self.prompts()[0][1]
-        self.assertTrue(text.endswith('To answer the grooveherdr, run: "{}" relay.py reply "<your answer>"'.format(
-            self.t / "cfg" / "run")), text)
+        self.assertTrue(text.endswith(
+            "To answer the grooveherdr, send a message to the session named `grooveherdr` with Claude Code's session "
+            'messaging (SendMessage). If you can\'t, run: "{}" relay.py reply "<your answer>"'.format(self.t / "cfg" / "run")),
+            text)
+        (self.t / "cfg" / "run").unlink()
+        self.script("relay.py", "send", "--to", "Area two/coordinator", "--said", "Again.", "--record", "none")
+        self.assertTrue(self.prompts()[1][1].endswith("session messaging (SendMessage)."),
+                        "without grooveherdr's runner, session messaging alone")
 
     def test_a_prompt_for_when_a_session_is_idle(self):
         import timed
