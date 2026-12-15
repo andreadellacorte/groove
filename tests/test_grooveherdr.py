@@ -352,6 +352,32 @@ class PlatformDirs(unittest.TestCase):
         os.environ.pop("APPDATA")
         self.assertEqual(self.d.config_home(), os.path.join(os.path.expanduser("~"), "AppData", "Roaming"))
 
+    def test_windows_moves_the_old_state_folder_once(self):
+        """#91: 0.15.1 moved the Windows state folder to %LOCALAPPDATA%; the state still in ~/.local/state moves
+        there the first time, and never over a folder that exists."""
+        self.d.WINDOWS = True
+        home = Path(tempfile.mkdtemp())
+        for k in ("HOME", "USERPROFILE"):  # a throwaway home: never the real ~/.local/state
+            self.addCleanup(os.environ.__setitem__ if k in os.environ else os.environ.pop, k, *(
+                [os.environ[k]] if k in os.environ else [None]))
+        os.environ.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "AppData" / "Local"))
+        old = home / ".local" / "state" / "grooveherdr"
+        old.mkdir(parents=True)
+        (old / "watch.json").write_text('{"daily_woken": "2026-12-15"}')
+        new = Path(self.d.state_dir())
+        self.assertEqual(new, home / "AppData" / "Local" / "grooveherdr")
+        self.assertEqual((new / "watch.json").read_text(), '{"daily_woken": "2026-12-15"}')
+        self.assertFalse(old.exists())
+        old.mkdir(parents=True)  # an old folder back again doesn't overwrite the new one
+        (old / "watch.json").write_text("{}")
+        self.d.state_dir()
+        self.assertEqual((new / "watch.json").read_text(), '{"daily_woken": "2026-12-15"}')
+        self.assertTrue((old / "watch.json").exists())
+        self.d.WINDOWS = False  # and Linux and macOS never move it
+        os.environ["XDG_STATE_HOME"] = str(home / "xdg")
+        self.d.state_dir()
+        self.assertFalse((home / "xdg" / "grooveherdr").exists())
+
     def test_xdg_and_herdr_variables_win(self):
         for windows in (False, True):
             self.d.WINDOWS = windows

@@ -11,6 +11,7 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 - **No more console windows flashing on Windows (#91).** The board's tick ran with no console at all (`DETACHED_PROCESS`), so each herdr, git or gh call it made, some 30 to 40 a tick, opened a console window for a moment. Background processes now start in their own process group with a hidden console (`CREATE_NO_WINDOW`), which the commands they run share, and they still outlive the pane. The same goes for `restart_herdr.py`'s detached copy and the herdr server it starts.
   - Every command run through `common.py`, and each one `restart_herdr.py` and `run.py` run, passes `procs.NO_WINDOW` too: no window of its own even from a process with no console. It changes nothing on Linux and macOS.
   - `runner.config_dir()` asks `herdr plugin config-dir` once per process instead of on every call, about ten times a tick.
+- **The watch keeps its state on Windows (#91).** 0.15.1 moved the Windows state folder from `~/.local/state/grooveherdr` to `%LOCALAPPDATA%\grooveherdr` with no migration, so the watch started from scratch: a new baseline, maybe the daily brief again, and lost snoozes and pending wakes. `dirs.state_dir()` now moves the old folder to the new place the first time, while the new one doesn't exist yet. With `XDG_STATE_HOME` or `HERDR_PLUGIN_STATE_DIR` set, nothing moves.
 ## [0.16.1] - 2026-12-15
 
 ### 🔧 Changes

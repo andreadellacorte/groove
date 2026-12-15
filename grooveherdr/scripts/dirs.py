@@ -9,6 +9,7 @@ Python 3.9, standard library only.
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 
 WINDOWS = os.name == "nt"
@@ -64,10 +65,27 @@ def plugin_config_dir() -> str:
     return os.environ.get("HERDR_PLUGIN_CONFIG_DIR") or herdr("plugins", "config", "grooveherdr")
 
 
+def _move_old_state(new: str) -> None:
+    """Windows: move ~/.local/state/grooveherdr, where 0.15.0 and earlier kept the watch, the registry and the
+    heartbeat, to `new`, once: only while `new` doesn't exist. A failed move leaves both as they are."""
+    old = _home(".local", "state", "grooveherdr")
+    if not WINDOWS or os.path.exists(new) or not os.path.isdir(old) or os.path.normcase(
+            os.path.abspath(old)) == os.path.normcase(os.path.abspath(new)):
+        return
+    try:
+        os.makedirs(os.path.dirname(new), exist_ok=True)
+        shutil.move(old, new)
+    except OSError:
+        pass
+
+
 def state_dir(create: bool = False) -> str:
     """grooveherdr's state folder: $HERDR_PLUGIN_STATE_DIR when herdr runs us, else <state home>/grooveherdr. With
-    create, it's made if it doesn't exist."""
+    create, it's made if it doesn't exist. On Windows, state kept in ~/.local/state/grooveherdr before 0.15.1 moves
+    to the new folder the first time it's asked for (#91)."""
     d = os.environ.get("HERDR_PLUGIN_STATE_DIR") or os.path.join(state_home(), "grooveherdr")
+    if not os.environ.get("HERDR_PLUGIN_STATE_DIR") and not os.environ.get("XDG_STATE_HOME"):
+        _move_old_state(d)
     if create:
         os.makedirs(d, exist_ok=True)
     return d
