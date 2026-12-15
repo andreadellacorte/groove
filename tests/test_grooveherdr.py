@@ -902,6 +902,55 @@ class CheckResume(unittest.TestCase):
                          "after a restart, an old context with no turn since is the resumed session's: not known yet")
         self.assertEqual(result["fresh"], 1)
 
+class UpgradePane(unittest.TestCase):
+    """#85: herdr's `pane split --cwd <repo>` opened the home folder on Windows, so step 6's admin-update ran in the
+    wrong place. upgrade.py pane checks the folder, changes to it in the pane's shell, and says when it couldn't."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import space
+        import upgrade
+        self.u, self.space = upgrade, space
+        self.saved = upgrade.herdr_call, space.foreground_names, upgrade.procs.WINDOWS
+        self.calls, self.cwd = [], "/home/me"
+        self.repo = tempfile.mkdtemp()
+
+        def herdr_call(*args, **kw):
+            self.calls.append(list(args))
+            if args[:2] == ("pane", "split"):
+                return True, {"pane": {"pane_id": "w1:p9"}}
+            if args[:2] == ("pane", "get"):
+                return True, {"pane": {"foreground_cwd": self.cwd}}
+            if args[:2] == ("pane", "run") and self.fixable:
+                self.cwd = self.repo
+            return True, {}
+        upgrade.herdr_call = herdr_call
+        space.foreground_names = lambda pane: {"powershell"}
+        self.fixable = True
+
+    def tearDown(self):
+        self.u.herdr_call, self.space.foreground_names, self.u.procs.WINDOWS = self.saved
+
+    def test_already_there(self):
+        self.cwd = self.repo
+        self.assertEqual(self.u.pane_in(self.repo), ("w1:p9", True))
+        self.assertFalse([c for c in self.calls if c[:2] == ["pane", "run"]], "nothing typed when it's right")
+
+    def test_changes_folder_in_the_panes_shell(self):
+        self.assertEqual(self.u.pane_in(self.repo, wait=1), ("w1:p9", True))
+        run = [c for c in self.calls if c[:2] == ["pane", "run"]]
+        self.assertEqual(run, [["pane", "run", "w1:p9", "Set-Location -LiteralPath '{}'".format(self.repo)]])
+
+    def test_says_when_it_cant(self):
+        self.fixable = False
+        self.assertEqual(self.u.pane_in(self.repo, wait=0.6), ("w1:p9", False))
+
+    def test_cd_lines(self):
+        self.assertEqual(self.u.cd_line("C:\\Users\\it's", "powershell"), "Set-Location -LiteralPath 'C:\\Users\\it''s'")
+        self.assertEqual(self.u.cd_line("C:\\x y", "cmd"), 'cd /d "C:\\x y"')
+        self.assertEqual(self.u.cd_line("/home/x y", "sh"), "cd '/home/x y'")
+
+
 class RestartHerdr(unittest.TestCase):
     def test_dry_run_names_the_session_and_changes_nothing(self):
         t = Path(tempfile.mkdtemp())

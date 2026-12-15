@@ -9,6 +9,13 @@ changes repo state, so it stays with /grooveherdr:upgrade, its idle gate and the
   apply <groovespace> [--dry-run]
                                  the no-migration upgrade. Refuses (exit 3) when a migration is pending, and
                                  (exit 2) when the tree isn't clean, so the commit holds nothing but the upgrade
+  pane <groovespace> [--near PANE]
+                                 a pane below this one (or PANE) that really is in the groovespace: herdr's
+                                 `pane split --cwd` opened the home folder on Windows (#85), so it checks the pane's
+                                 folder and, if it's wrong, changes to it in the pane's own shell. Prints
+                                 {"pane", "cwd_ok"}; exit 0 when it's there, 4 when it isn't (the pane is closed)
+  migrate <groovespace>          /groove:admin-update without a pane: `claude -p` run in the groovespace, the
+                                 fallback when `pane` can't put one there
 
 <groovespace> is a path, or the name of a groovespace in the registry. Exit 0 done or up to date; 1 a step failed;
 2 not a clean tree, or no such groovespace; 3 a migration is pending (use /grooveherdr:upgrade).
@@ -18,12 +25,15 @@ import argparse
 import json
 import os
 import re
+import shlex
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import groovespaces  # noqa: E402
-from common import run_all as run  # noqa: E402
+import procs  # noqa: E402
+from common import herdr_call, run_all as run  # noqa: E402
 
 VERSION_LINE = re.compile(r"^(groove-version:[ \t]*)(['\"]?)([0-9][0-9A-Za-z.+-]*)\2[ \t]*$", re.M)
 
@@ -144,6 +154,46 @@ def apply(root, dry_run=False):
     return 0
 
 
+def pane_cwd(pane):
+    ok, result = herdr_call("pane", "get", pane)
+    info = result.get("pane") or {}
+    return info.get("foreground_cwd") or info.get("cwd") or ""
+
+
+def same_folder(a, b):
+    norm = lambda p: os.path.normcase(os.path.realpath(p)) if p else ""  # noqa: E731
+    return bool(a) and norm(a) == norm(b)
+
+
+def cd_line(path, shell):
+    """The command that changes to `path` in a pane's shell."""
+    if shell == "powershell":
+        return "Set-Location -LiteralPath '{}'".format(path.replace("'", "''"))
+    if shell == "cmd":
+        return 'cd /d "{}"'.format(path)
+    return "cd " + shlex.quote(path)
+
+
+def pane_in(root, near=None, wait=5.0):
+    """(pane id, whether it's in `root`) for a new pane below `near` (this pane by default), changed to `root` in its
+    shell when herdr opened it elsewhere."""
+    where = [near] if near else ["--current"]
+    ok, result = herdr_call("pane", "split", *where, "--direction", "down", "--cwd", root, "--no-focus")
+    pane = (result.get("pane") or {}).get("pane_id")
+    if not pane:
+        return None, False
+    if same_folder(pane_cwd(pane), root):
+        return pane, True
+    import space
+    herdr_call("pane", "run", pane, cd_line(root, procs.pane_shell(space.foreground_names(pane))))
+    end = time.time() + wait
+    while time.time() < end:
+        if same_folder(pane_cwd(pane), root):
+            return pane, True
+        time.sleep(0.5)
+    return pane, False
+
+
 def main():
     ap = argparse.ArgumentParser(description="A groovespace's upgrade when no migration is needed.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -155,11 +205,28 @@ def main():
     p.add_argument("--dry-run", action="store_true")
     for s in (c, p):
         s.add_argument("--registry", help=argparse.SUPPRESS)
+    n = sub.add_parser("pane")
+    n.add_argument("groovespace")
+    n.add_argument("--near")
+    m = sub.add_parser("migrate")
+    m.add_argument("groovespace")
+    for s in (n, m):
+        s.add_argument("--registry", help=argparse.SUPPRESS)
     a = ap.parse_args()
     root = resolve(a.groovespace, a.registry)
     if not root:
         print("✗ no groovespace {} (a path with .groove/index.md, or a name in the registry)".format(a.groovespace))
         sys.exit(2)
+    if a.cmd == "pane":
+        pane, ok = pane_in(root, a.near)
+        if pane and not ok:
+            herdr_call("pane", "close", pane)
+        print(json.dumps({"pane": pane, "cwd_ok": ok}))
+        sys.exit(0 if ok else (4 if pane else 1))
+    if a.cmd == "migrate":
+        code, out = run(["claude", "-p", "/groove:admin-update"], cwd=root, timeout=900)
+        print(out)
+        sys.exit(0 if code == 0 else 1)
     if a.cmd == "check":
         c = check(root)
         print(json.dumps(c, indent=2) if a.json else describe(c))
