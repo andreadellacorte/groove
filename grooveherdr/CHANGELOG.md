@@ -4,6 +4,12 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.18.4] - 2026-12-15
+
+### ✨ New
+
+- **The brief and the close start with what needs you (#112).** `daily.py gather` lists each groovespace's open tasks labelled `needs-you`: one action only the user can do, such as a slash command in a session's tab, a sign-in or a permission. groove's session rules now ask sessions to create these. The text puts them first under each groovespace, and `/grooveherdr:daily` opens the page with **Needs you**, one line each with the action, where, the task and what waits on it. Before, one such ask stayed in a session's own notes for four days.
+
 ## [0.18.3] - 2026-12-15
 
 ### ✨ New

@@ -2734,6 +2734,23 @@ class DailyAcross(unittest.TestCase):
         self.assertEqual((api["asking"], api["behind"]), (["ap-0004"], ["plugin 2.3.1 → 2.4.0"]))
         self.assertIn("## api", self.d.text(r))
 
+    def test_what_needs_the_user_comes_first(self):
+        """#112: a one-action unblock (a slash command in a session's tab) stayed in that session's notes for days."""
+        tasks = self.repo / ".groove" / "tasks" / "tasks"
+        (tasks / "ap-0007 - x.md").write_text(self.TASK.format(
+            id="AP-0007", title="Run /add-dir ~/data in the loop tab", status="To Do", prio="high", deps="",
+            day=self.day, summary="", extra="").replace("labels: []", "labels:\n  - needs-you"))
+        (tasks / "ap-0008 - x.md").write_text(self.TASK.format(
+            id="AP-0008", title="Sign in again", status="Done", prio="high", deps="", day=self.day, summary="Signed in",
+            extra="").replace("labels: []", "labels: [needs-you]"))
+        for kind in ("start", "end"):
+            r = self.d.gather(kind, self.day)
+            api = r["groovespaces"][1]
+            self.assertEqual(api["needs_you"], ["AP-0007 Run /add-dir ~/data in the loop tab"], "open ones only")
+            text = self.d.text(r).split("## api")[1].splitlines()
+            self.assertEqual(text[1], "needs you: AP-0007 Run /add-dir ~/data in the loop tab", "first, under its name")
+        self.assertEqual(self.d.gather("start", self.day)["groovespaces"][0]["needs_you"], [])
+
     def test_the_brief_has_new_decisions_and_deviations_due(self):
         (self.repo / ".groove" / "memory").mkdir(parents=True, exist_ok=True)
         (self.repo / ".groove" / "memory" / "decisions.md").write_text(
