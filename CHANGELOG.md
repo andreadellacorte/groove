@@ -6,6 +6,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-15
+
 **Upgrading:** nothing to migrate. The hooks change with the plugin.
 
 ### 🐞 Fixes
