@@ -14,6 +14,7 @@ entry: /groove:session-start names them after their task. A groovespace with no 
 
   show [--json]                                  every groovespace's roles; a name no live session has is flagged,
                                                  and so is a loop no keep-alive entry keeps going
+  <groovespace> is its name, or its folder (no herdr needed, for a groovespace just made)
   set <groovespace> coordinator <session>        the coordinator (one; replaces any)
   add <groovespace> loop|desk <session>          one more loop or desk
   remove <groovespace> <session>                 that session's role, whatever it is
@@ -163,8 +164,13 @@ def main():
         p.add_argument("session")
         p.add_argument("--report", help=argparse.SUPPRESS)
     a = ap.parse_args()
-    if a.report:
-        report = json.load(open(a.report, encoding="utf-8"))
+    folder = os.path.realpath(os.path.expanduser(getattr(a, "groovespace", "") or ""))
+    if a.cmd != "show" and os.path.isfile(os.path.join(folder, ".groove", "index.md")):
+        report = {"groovespaces": [{"name": folder, "path": folder, "agents_detail": []}]}  # a folder: no herdr
+        a.groovespace = folder
+    elif a.report:
+        with open(a.report, encoding="utf-8") as f:
+            report = json.load(f)
     else:
         import groovespaces
         report = groovespaces.collect(history=False)

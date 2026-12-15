@@ -2776,7 +2776,8 @@ class Roles(unittest.TestCase):
         self.roles("set", "notes", "coordinator", "outreach")  # one role per session: it stops being a loop
         self.assertEqual(self.c.roles_of(str(self.root)), {"coordinator": ["outreach"], "loops": [], "desks": ["week-prep"]})
         self.roles("remove", "notes", "outreach")
-        self.roles("remove", "notes", "week-prep")
+        out = self.roles("remove", str(self.root), "week-prep")  # by folder, as /grooveherdr:new does (no herdr)
+        self.assertIn("written and committed", out)
         self.assertNotIn("roles:", (self.root / ".groove" / "index.md").read_text(), "no roles: no block")
 
     def test_not_committed_without_an_identity_or_over_local_changes(self):
