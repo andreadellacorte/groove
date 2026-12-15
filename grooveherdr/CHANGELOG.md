@@ -4,6 +4,16 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-12-15
+
+### ✨ New
+
+- **Timed prompts every week on set days (#110).** `timed.py add --at 15:00 --days fri` (or `mon,thu`, `weekends`) goes out every week on those days, and is kept after it goes out, like `--daily`. A weekly job used to be added as a one-off for the coming Friday, and stopped unless someone added it again. `timed.py list` shows "every fri".
+
+### 🐞 Fixes
+
+- **A tab named like a task ID no longer wakes the grooveherdr for every turn (#109).** The watch took any session named like `<letters>-<number>` for a task's worker, so a tab named `goals-2027` woke the grooveherdr with `worker-finished GOALS-2027` five times in 90 minutes, four of them with nothing to do. Now a finished or gone session wakes it only when its groovespace has that task (`<ID> - <title>.md` under `.groove/tasks/`), or when the grooveherdr has a pending item open with it (by pane, name or tab title). Outside a groovespace, or in one with no Backlog.md folder, the name alone still decides.
+
 ## [0.18.2] - 2026-12-15
 
 ### 🔧 Changes

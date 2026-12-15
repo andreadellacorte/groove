@@ -1765,6 +1765,32 @@ class WatchTick(unittest.TestCase):
         self.assertEqual(len(prompts), 1)
         self.assertTrue(prompts[0].startswith("w1:p1 /grooveherdr:watch act worker-finished GT-0001"), prompts)
 
+    def test_only_real_task_workers_or_pending_sessions_wake_it(self):
+        """#109: a tab named `goals-2027` woke the grooveherdr with `worker-finished GOALS-2027` for every turn."""
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        root = Path(tempfile.mkdtemp())
+        (root / ".groove" / "tasks" / "tasks").mkdir(parents=True)
+        (root / ".groove" / "tasks" / "tasks" / "GT-0001 - Do-the-thing.md").write_text("---\nid: GT-0001\n---\n")
+        (root / ".groove" / "tasks" / "completed").mkdir()
+        (root / ".groove" / "tasks" / "completed" / "gt-0002.1 - Done-one.md").write_text("x")
+        report = {"groovespaces": [{"name": "hub", "path": str(root)}, {"name": "old", "path": str(root / "nothing")}]}
+        ev = lambda name, pane="w2:p1", where="hub · Area one", followed=False: {  # noqa: E731
+            "kind": "finished", "name": name, "pane": pane, "where": where, "title": name, "followed": followed}
+        is_worker = watch.worker_test(report, [])
+        self.assertTrue(is_worker(ev("gt-0001")))
+        self.assertTrue(is_worker(ev("gt-0002.1")), "a task in completed/ still counts")
+        self.assertFalse(is_worker(ev("goals-2027")), "named like a task, but no such task")
+        self.assertFalse(is_worker(ev("notes")))
+        self.assertTrue(is_worker(ev("goals-2027", where="old · Area")), "no Backlog.md folder: the name decides")
+        self.assertTrue(is_worker(ev("goals-2027", where="", followed=True)), "outside groovespaces: the name decides")
+        pending = watch.worker_test(report, [{"id": "p1", "what": "the outline", "with": "w2:p6"}])
+        self.assertTrue(pending(ev("goals-2027", pane="w2:p6")), "the grooveherdr is waiting on it")
+        self.assertFalse(pending(ev("goals-2027", pane="w2:p7")))
+        lines = watch.wake_lines([ev("goals-2027"), ev("gt-0001")], [], is_worker)
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("worker-finished GT-0001"), lines)
+
     def test_an_ordinary_session_finishing_doesnt(self):
         out, prompts, _ = self.tick(before=[("w2:p1", "working", 3, "notes")], after=[("w2:p1", "idle", 4, "notes")])
         self.assertEqual(prompts, [])
@@ -2340,6 +2366,9 @@ class Timed(unittest.TestCase):
         self.assertEqual(decide("2026-12-10 09:50", st)[0][0], "send", "and again the next day")
         weekdays = dict(self.entry, when="weekdays")
         self.assertEqual(decide("2026-12-12 09:50", e=weekdays)[0][0], None, "a Saturday")
+        fridays = dict(self.entry, when="days", days="fri")  # #110: a weekly job
+        self.assertEqual(decide("2026-12-11 09:50", e=fridays)[0][0], "send", "a Friday")
+        self.assertEqual(decide("2026-12-14 09:50", e=fridays)[0][0], None, "a Monday")
         once = dict(self.entry, when="2026-12-09")
         self.assertEqual(decide("2026-12-09 09:50", e=once)[0][0], "send")
         self.assertEqual(decide("2026-12-10 09:50", e=once)[0][0], None, "not the next day")
@@ -2428,6 +2457,19 @@ class Timed(unittest.TestCase):
         self.assertEqual([e["id"] for e in json.loads(self.timed(env, "list", "--json").stdout)["timed"]], ["t2"],
                          "the one-off is gone once it went out; the daily one stays")
         self.assertIn("nothing due", self.timed(env, "check", "--now", "2026-12-09 09:10").stdout.replace("timed t2: waiting", "nothing due"))
+
+    def test_every_week_on_set_days(self):
+        """#110: a weekly job had to be added again as a one-off each week."""
+        t, env = self.stub({"w1:p1": self.EMPTY})
+        p = self.timed(env, "add", "--at", "15:00", "--days", "fri", "--to", "outreach", "--said", "Plan next week.",
+                       "--record", "none")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("t1: every fri at 15:00, to outreach", p.stdout)
+        self.assertNotEqual(self.timed(env, "add", "--at", "15:00", "--days", "someday", "--to", "outreach", "--said",
+                                       "x", "--record", "none").returncode, 0)
+        self.assertIn("nothing due", self.timed(env, "check", "--now", "2026-12-10 15:05").stdout, "a Thursday")
+        self.assertIn("timed t1: sent to outreach", self.timed(env, "check", "--now", "2026-12-11 15:05").stdout)
+        self.assertIn("every fri", self.timed(env, "list").stdout, "kept after it went out")
 
     def test_paused_and_the_watch_off(self):
         t, env = self.stub({"w1:p1": self.EMPTY})

@@ -48,7 +48,7 @@ The watch costs no Claude turns while nothing needs acting on: the board checks 
 ## Timed prompts
 
 When the user wants something sent to a session at a time ("at 9:43 tomorrow tell the outreach tab to …", "every weekday at 9 remind the notes session to …"), set it up so the board sends it, not a scheduled job of yours: those die with this session.
-- `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/timed.py" add --at HH:MM [--daily | --weekdays | --on YYYY-MM-DD] --to <tab label, or space/tab label when two spaces have that label> --said "<the user's words, verbatim>" [--from "<their name>"] [--adds "<what you add>"] --record <where it's recorded, or none>`. With no `--daily`, `--weekdays` or `--on`, it goes out once, at the next HH:MM.
+- `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/timed.py" add --at HH:MM [--daily | --weekdays | --days <fri, mon,thu or weekends> | --on YYYY-MM-DD] --to <tab label, or space/tab label when two spaces have that label> --said "<the user's words, verbatim>" [--from "<their name>"] [--adds "<what you add>"] --record <where it's recorded, or none>`. With no `--daily`, `--weekdays`, `--days` or `--on`, it goes out once, at the next HH:MM. A weekly job ("every Friday at 15:00") is `--days fri`, not a one-off for the coming Friday.
 - If it carries a decision of the user's, record it first (`/groove:decision`), then use `--decision D-x --in <groovespace>` in place of `--said` and `--record`.
 - `timed.py list` shows them, `remove <id>` drops one, `off` / `on` pause and resume them all. Say back what you set up in one line: when, to whom, what.
 
