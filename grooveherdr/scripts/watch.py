@@ -35,7 +35,8 @@
                groovespaces are always watched). --repo OWNER/NAME / --no-repo OWNER/NAME: repositories whose
                pull requests to watch (needs `gh`). --on / --off: the watch as a whole. --auto-upgrade on|off (on by default):
                let the grooveherdr upgrade groovespaces and itself on its own. --daily on|off, --day-start HH:MM,
-               --day-end HH:MM: the brief and the close across groovespaces. --keep-alive TARGET --heartbeat FILE
+               --day-end HH:MM, --daily-days weekdays|every|mon,tue,...: the brief and the close across
+               groovespaces, on weekdays unless set otherwise. --keep-alive TARGET --heartbeat FILE
                [--stale MINUTES] [--resume-message TEXT] / --no-keep-alive TARGET: sessions to keep going
                (keepalive.py). --keep-awake on|off (off by default): on a Mac, hold off idle sleep while a
                session is kept going (caffeinate). Timed prompts have their own script: timed.py.
@@ -72,7 +73,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import groovespaces  # noqa: E402
 import procs  # noqa: E402
-from common import herdr, load_file as load  # noqa: E402
+from common import herdr, load_file as load, weekdays_of  # noqa: E402
 import runner  # noqa: E402
 
 COORDINATOR = "grooveherdr"
@@ -82,6 +83,8 @@ POLL = 5.0  # seconds between looks at a busy or not yet resumed grooveherdr ses
 NOTIFY = ("asking", "behind", "in-home", "pr-ready", "pr-failing", "board")
 UPGRADE_EVERY = 3600  # seconds between automatic upgrade attempts for the same target
 AWAY = 2.5 * groovespaces.WATCH_EVERY  # a tick this long after the last one follows a sleep: it only records (#99)
+DAILY_RETRY = 45 * 60  # seconds before a brief or close still not written is asked for again (#106)
+DAILY_TRIES = 3  # asks a day, at most
 AWAKE_FOR = 600  # seconds each `caffeinate -i -t` lasts; renewed by the tick, so it lapses soon after the board stops
 
 
@@ -110,7 +113,7 @@ def settings():
             "auto_upgrade": s.get("auto_upgrade", True),  # on unless turned off (0.6.0)
             "daily": s.get("daily", True), "day_start": s.get("day_start", "08:00"), "day_end": s.get("day_end", "18:00"),
             "keep_alive": s.get("keep_alive", []), "timed": s.get("timed", []), "timed_off": s.get("timed_off", False),
-            "keep_awake": s.get("keep_awake", False)}
+            "keep_awake": s.get("keep_awake", False), "daily_days": s.get("daily_days", "weekdays")}
 
 
 def beat(now):
@@ -476,16 +479,31 @@ def run_check(report_file=None, notify=False):
 
 
 def daily_lines(stored, now=None):
-    """`daily-start-due` / `daily-end-due`, each at most once a day: the brief and close across groovespaces."""
+    """`daily-start-due` / `daily-end-due`: the brief and the close across groovespaces, once it's due, and again
+    DAILY_RETRY after the last ask while it's still due (no marker in the log: the turn may have died on a usage
+    limit or a sleep), at most DAILY_TRIES times a day (#106). `daily_woken` keeps {day, at, n} for each."""
     import datetime
     import daily
     now = now or datetime.datetime.now()
-    today = now.date().isoformat()
-    woken = stored.get("daily_woken") or {}
-    out = ["daily-{}-due".format(k) for k in daily.due(now, settings()) if woken.get(k) != today]
-    if out:
+    today, t = now.date().isoformat(), now.timestamp()
+    woken = dict(stored.get("daily_woken") or {})
+    out, changed = [], False
+    for k in daily.due(now, settings()):
+        w = woken.get(k)
+        if isinstance(w, str):  # from an older grooveherdr: the day only, so count it as asked just now
+            w = {"day": w, "at": t, "n": 1}
+            woken[k], changed = w, True
+        if not isinstance(w, dict) or w.get("day") != today:
+            woken[k] = {"day": today, "at": t, "n": 1}
+        elif int(w.get("n") or 1) < DAILY_TRIES and t - float(w.get("at") or 0) >= DAILY_RETRY:
+            woken[k] = dict(w, at=t, n=int(w.get("n") or 1) + 1)
+        else:
+            continue
+        out.append("daily-{}-due".format(k))
+        changed = True
+    if changed:
         state = load(snapshot_path(), {})
-        state["daily_woken"] = dict(woken, **{l.split("-")[1]: today for l in out})
+        state["daily_woken"] = woken
         save(snapshot_path(), state)
     return out
 
@@ -759,6 +777,10 @@ def cmd_config(a):
         s["keep_alive"] = [e for e in s.get("keep_alive", []) if e.get("target") != a.no_keep_alive]
     if a.keep_awake:
         s["keep_awake"] = a.keep_awake == "on"
+    if a.daily_days:
+        if not weekdays_of(a.daily_days):
+            sys.exit("watch: --daily-days takes weekdays, weekends, every, or day names like mon,tue,wed")
+        s["daily_days"] = a.daily_days.strip().lower()
     save(settings_path(), s)
     print(json.dumps(settings(), indent=2))
 
@@ -811,6 +833,8 @@ def main():
     g.add_argument("--no-keep-alive", metavar="TARGET", help="stop keeping a session going")
     g.add_argument("--keep-awake", choices=("on", "off"),
                    help="on a Mac, hold off idle sleep while a session is kept going (off by default)")
+    g.add_argument("--daily-days", metavar="DAYS",
+                   help="the days the brief and close are due: weekdays (default), every, or names like mon,thu")
     g.add_argument("--day-start", help="HH:MM: the brief is due from then (default 08:00)")
     g.add_argument("--day-end", help="HH:MM: the close is due from then (default 18:00)")
     a = ap.parse_args()

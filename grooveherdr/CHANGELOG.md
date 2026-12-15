@@ -4,6 +4,16 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-15
+
+### 🔧 Changes
+
+- **The brief and the close come on weekdays (#106).** `watch.py config --daily-days weekdays|weekends|every|mon,tue,…` sets the days; the default is weekdays, so weekends no longer get a brief that says nothing has run. Monday's brief starts from the last day each groovespace logged, so the weekend isn't lost. `--daily-days every` brings back a brief and a close every day. `common.weekdays_of()` reads the setting.
+
+### 🐞 Fixes
+
+- **A brief or a close whose turn died is asked for again (#106).** The watch marked a day's brief or close as asked when it sent the wake, so a turn that died (on the weekly usage limit, or cut off by sleep) wasn't asked again that day. One close was written two days late, and one day had no brief and no close at all. `daily_woken` now keeps when each was asked and how often. While the marker isn't in the log, the wake goes out again 45 minutes after the last one, up to three times a day. The tick only delivers to an idle grooveherdr, and drops a wake that's no longer due. A day recorded by an older grooveherdr counts as asked just now.
+
 ## [0.18.1] - 2026-12-15
 
 ### 🐞 Fixes

@@ -1853,6 +1853,46 @@ class WatchTick(unittest.TestCase):
             else:
                 os.environ["HERDR_PLUGIN_STATE_DIR"] = saved_env
 
+    def test_the_day_is_asked_again_while_still_due(self):
+        """#106: a close's turn died on the weekly usage limit, a brief's on a sleep, and nothing asked again."""
+        sys.path.insert(0, str(SCRIPTS))
+        import daily
+        import watch
+        state = Path(tempfile.mkdtemp())
+        saved_env, saved_due = os.environ.get("HERDR_PLUGIN_STATE_DIR"), daily.due
+        os.environ["HERDR_PLUGIN_STATE_DIR"] = str(state)
+        daily.due = lambda now, s: ["end"]
+        at = lambda minutes: datetime(2026, 12, 11, 18, 5) + timedelta(minutes=minutes)  # noqa: E731
+        stored = lambda: json.loads((state / "watch.json").read_text())  # noqa: E731
+        try:
+            self.assertEqual(watch.daily_lines({}, at(0)), ["daily-end-due"])
+            self.assertEqual(watch.daily_lines(stored(), at(10)), [], "asked ten minutes ago: its turn may be running")
+            self.assertEqual(watch.daily_lines(stored(), at(46)), ["daily-end-due"], "still due 45 minutes on")
+            self.assertEqual(watch.daily_lines(stored(), at(92)), ["daily-end-due"])
+            self.assertEqual(watch.daily_lines(stored(), at(200)), [], "three asks a day at most")
+            self.assertEqual(watch.daily_lines(stored(), at(24 * 60)), ["daily-end-due"], "a new day")
+            old = {"daily_woken": {"end": "2026-12-11"}}  # an older grooveherdr kept the day only
+            (state / "watch.json").write_text(json.dumps(old))
+            self.assertEqual(watch.daily_lines(old, at(0)), [], "counted as asked just now")
+            self.assertEqual(watch.daily_lines(stored(), at(46)), ["daily-end-due"])
+        finally:
+            daily.due = saved_due
+            if saved_env is None:
+                os.environ.pop("HERDR_PLUGIN_STATE_DIR", None)
+            else:
+                os.environ["HERDR_PLUGIN_STATE_DIR"] = saved_env
+
+    def test_weekdays_of(self):
+        sys.path.insert(0, str(SCRIPTS))
+        from common import weekdays_of
+        self.assertEqual(weekdays_of(None), frozenset(range(5)))
+        self.assertEqual(weekdays_of("every"), frozenset(range(7)))
+        self.assertEqual(weekdays_of("weekends"), frozenset((5, 6)))
+        self.assertEqual(weekdays_of("Mon, thursday"), frozenset((0, 3)))
+        self.assertEqual(weekdays_of(["fri"]), frozenset((4,)))
+        self.assertIsNone(weekdays_of("mon,someday"))
+        self.assertIsNone(weekdays_of(7))
+
     def test_the_day_wakes_once_across_checks(self):
         """8 Dec: run_check saved the state with four keys only, dropping daily_woken on every other check, so the
         morning brief was asked for again and again."""
@@ -2693,16 +2733,26 @@ class DailyAcross(unittest.TestCase):
 
     def test_due(self):
         at = lambda hm: datetime.combine(datetime.now().date(), datetime.strptime(hm, "%H:%M").time())  # noqa: E731
-        self.assertEqual(self.d.due(at("07:00"), {}), [])
-        self.assertEqual(self.d.due(at("09:00"), {}), ["start"])
-        self.assertEqual(self.d.due(at("19:00"), {}), ["start", "end"])
-        self.assertEqual(self.d.due(at("19:00"), {"daily": False}), [])
-        self.assertEqual(self.d.due(at("09:00"), {"day_start": "10:00"}), [])
+        every = {"daily_days": "every"}  # today may be a Saturday
+        self.assertEqual(self.d.due(at("07:00"), every), [])
+        self.assertEqual(self.d.due(at("09:00"), every), ["start"])
+        self.assertEqual(self.d.due(at("19:00"), every), ["start", "end"])
+        self.assertEqual(self.d.due(at("19:00"), dict(every, daily=False)), [])
+        self.assertEqual(self.d.due(at("09:00"), dict(every, day_start="10:00")), [])
         log = self.home / ".groove" / "memory" / "daily" / (datetime.now().date().isoformat() + ".md")
         log.write_text("# today\n\n## Work log\n\n### Across groovespaces\n{}\nthe brief\n".format(self.d.BRIEF))
-        self.assertEqual(self.d.due(at("09:00"), {}), [], "the brief is in the home's log already")
+        self.assertEqual(self.d.due(at("09:00"), every), [], "the brief is in the home's log already")
         log.write_text(log.read_text() + "\n## Day close across groovespaces\n{}\nthe close\n".format(self.d.CLOSE))
-        self.assertEqual(self.d.due(at("19:00"), {}), [], "and the close")
+        self.assertEqual(self.d.due(at("19:00"), every), [], "and the close")
+
+    def test_due_on_the_days_set(self):
+        """#106: a Sunday brief said nothing had run since Friday."""
+        saturday, monday = datetime(2026, 12, 12, 9, 0), datetime(2026, 12, 14, 9, 0)
+        self.assertEqual(self.d.due(saturday, {}), [], "weekdays by default")
+        self.assertEqual(self.d.due(monday, {}), ["start"])
+        self.assertEqual(self.d.due(saturday, {"daily_days": "every"}), ["start"])
+        self.assertEqual(self.d.due(monday, {"daily_days": "tue,thu"}), [])
+        self.assertEqual(self.d.due(monday, {"daily_days": "nonsense"}), ["start"], "an unreadable setting: weekdays")
 
 
 class Runner(unittest.TestCase):

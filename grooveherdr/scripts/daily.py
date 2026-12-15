@@ -16,7 +16,8 @@ grooveherdr in its home's daily log. groove's own /groove:daily-start and -end s
         says it's there), and commit that log alone.
   due [--now HH:MM] [--json]
         which of start and end is due in the home: start after the day starts (default 08:00) until a brief is
-        written, end after the day ends (default 18:00) until a close is written. The watch's tick uses it.
+        written, end after the day ends (default 18:00) until a close is written, on the days `daily_days` names
+        (weekdays by default; `watch.py config --daily-days`). The watch's tick uses it.
 
 The home is the grooveherdr session's home (`space.py config --home`). Python 3.9, standard library only.
 """
@@ -32,7 +33,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import groovespaces  # noqa: E402
-from common import commit_message, read  # noqa: E402
+from common import commit_message, read, weekdays_of  # noqa: E402
 
 BRIEF, CLOSE = "<!-- grooveherdr:brief -->", "<!-- grooveherdr:close -->"
 FILL = "### Day summary — from the grooveherdr"
@@ -315,6 +316,8 @@ def due(now=None, settings=None):
     if not home:
         return []
     now = now or datetime.datetime.now()
+    if now.weekday() not in (weekdays_of(s.get("daily_days")) or frozenset(range(5))):
+        return []  # not a day for a brief and a close (#106): Monday's brief starts from each one's last log
     day = now.date().isoformat()
     log = read(log_path(home, day))
     clock = now.strftime("%H:%M")
