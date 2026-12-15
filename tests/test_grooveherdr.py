@@ -902,6 +902,52 @@ class CheckResume(unittest.TestCase):
                          "after a restart, an old context with no turn since is the resumed session's: not known yet")
         self.assertEqual(result["fresh"], 1)
 
+    def test_reload_sends_reload_plugins_to_idle_stale_sessions_only(self):
+        """Sessions kept a week-old groove: nothing acted on check_resume's stale list. /reload-plugins costs no turn
+        and moves hooks and skills to the installed version."""
+        t = Path(tempfile.mkdtemp())
+        make_repo(t / "hub", "---\ngroove-version: 2.7.1\n---\n")
+        hub = str((t / "hub").resolve())
+        (t / "claude" / "plugins").mkdir(parents=True)
+        (t / "claude" / "plugins" / "installed_plugins.json").write_text(json.dumps(
+            {"plugins": {"groove@groove": [{"scope": "user", "version": "2.7.1"}]}}))
+        proj = t / "claude" / "projects" / "-hub"
+        proj.mkdir(parents=True)
+        ts = datetime.fromtimestamp(time.time() - 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        for name in ("idle", "busy", "typing"):
+            (proj / (name + ".jsonl")).write_text(json.dumps({"type": "attachment", "timestamp": ts, "attachment": {
+                "hookName": "SessionStart:startup", "content": "<!-- groove 2.6.0 -->\nThis repo uses groove"}}) + "\n")
+        status = {"idle": "idle", "busy": "working", "typing": "idle"}
+        data = {"result": {"agents": [{"agent": "claude", "name": n, "pane_id": "p-" + n, "cwd": hub,
+                                       "agent_status": status[n], "interactive_ready": True,
+                                       "agent_session": {"value": n}} for n in status]}}
+        sys.path.insert(0, str(SCRIPTS))
+        import check_resume
+        import relay
+        state = Path(tempfile.mkdtemp())
+        saved = (relay.herdr_call, relay.screen_of, os.environ.get("HERDR_PLUGIN_STATE_DIR"))
+        sent = []
+        try:
+            os.environ["HERDR_PLUGIN_STATE_DIR"] = str(state)
+            relay.herdr_call = lambda *a: (sent.append(a), (True, {}))[1]
+            relay.screen_of = lambda pane: "\u276f\xa0half typed" if pane == "p-typing" else "\u276f\xa0"
+            found = check_resume.collect(None, str(t / "claude"), data)[hub]
+            self.assertEqual(sorted(found["stale"]), ["busy (groove 2.6.0)", "idle (groove 2.6.0)", "typing (groove 2.6.0)"])
+            lines = check_resume.reload_stale({hub: found})
+            self.assertEqual(sent, [("agent", "prompt", "p-idle", "/reload-plugins")], "only the idle one, with no draft")
+            self.assertIn("reloaded idle (groove 2.6.0 → 2.7.1)", lines)
+            self.assertIn("left busy: it's working", lines)
+            self.assertIn("left typing: it has text typed and not sent yet", lines)
+            after = check_resume.collect(None, str(t / "claude"), data)[hub]
+            self.assertEqual(after["reloaded"], ["idle"], "listed as reloaded, not stale, until the next upgrade")
+            self.assertEqual(sorted(after["stale"]), ["busy (groove 2.6.0)", "typing (groove 2.6.0)"])
+        finally:
+            relay.herdr_call, relay.screen_of = saved[0], saved[1]
+            if saved[2] is None:
+                os.environ.pop("HERDR_PLUGIN_STATE_DIR", None)
+            else:
+                os.environ["HERDR_PLUGIN_STATE_DIR"] = saved[2]
+
 class UpgradePane(unittest.TestCase):
     """#85: herdr's `pane split --cwd <repo>` opened the home folder on Windows, so step 6's admin-update ran in the
     wrong place. upgrade.py pane checks the folder, changes to it in the pane's shell, and says when it couldn't."""
@@ -2756,6 +2802,17 @@ class DailyAcross(unittest.TestCase):
             text = self.d.text(r).split("## api")[1].splitlines()
             self.assertEqual(text[1], "needs you: AP-0007 Run /add-dir ~/data in the loop tab", "first, under its name")
         self.assertEqual(self.d.gather("start", self.day)["groovespaces"][0]["needs_you"], [])
+
+    def test_the_brief_names_sessions_on_an_older_groove(self):
+        saved = self.d.stale_sessions
+        try:
+            self.d.stale_sessions = lambda: {os.path.realpath(str(self.repo)): ["coordinator (groove 2.6.0)"]}
+            r = self.d.gather("start", self.day)
+            api = next(g for g in r["groovespaces"] if g["name"] == "api")
+            self.assertEqual(api["stale"], ["coordinator (groove 2.6.0)"])
+            self.assertIn("sessions on an older groove: coordinator (groove 2.6.0)", self.d.text(r))
+        finally:
+            self.d.stale_sessions = saved
 
     def test_the_brief_has_new_decisions_and_deviations_due(self):
         (self.repo / ".groove" / "memory").mkdir(parents=True, exist_ok=True)

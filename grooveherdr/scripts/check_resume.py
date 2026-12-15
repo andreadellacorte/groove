@@ -10,9 +10,16 @@ and sorts the agent into one of three groups, per groovespace:
   stale       the last groove context it got is older than the groove installed for its groovespace (after an
               upgrade without a restart, #91), or it had a turn since the restart without groove's context:
               /clear it, or restart herdr
+  reloaded    stale by its context, but sent `/reload-plugins` since the upgrade (--reload): its hooks and skills
+              are the installed groove's; groove's session context arrives with /clear or a restart
 Stale agents are listed with the version they have and the one installed.
 
-Usage: check_resume.py [--since UNIX_TIME] [--agents FILE] [--json]
+--reload sends `/reload-plugins` to every stale agent that's idle and ready, with no text typed in its input. It
+costs no turn: Claude Code reloads the plugins, hooks and skills included (from the installed version's folder), and
+the session stays idle. It doesn't re-run SessionStart, so groove's context in the conversation stays the old one
+until /clear or a restart. A working agent, one asking something, or one with a draft is left alone and listed.
+
+Usage: check_resume.py [--since UNIX_TIME] [--agents FILE] [--json] [--reload]
 --since defaults to the time restart_herdr.py recorded, else when the herdr server started (its socket's time), else
 the comparison is by version alone (#85). --agents reads saved `herdr agent list` output.
 Python 3.9, standard library only.
@@ -89,11 +96,73 @@ def classify(path, since, installed=""):
     return "fresh"
 
 
+def reloaded_path():
+    return os.path.join(dirs.state_dir(), "reloaded.json")
+
+
+def collect(since, claude_dir, data):
+    """{groovespace root: {fresh, no_turn_yet, stale, reloaded, installed, stale_agents}} for `herdr agent list` data.
+    `stale_agents`: [{name, pane_id, session, have, status, ready}], for --reload and the daily brief."""
+    plugins = os.path.join(claude_dir, "plugins")
+    reloaded = load_json(read(reloaded_path())) or {}
+    by_space = {}
+    for ag in [x for x in herdr_list(data, "agents") if x.get("agent") == "claude"]:
+        root = groovespace_of(ag.get("foreground_cwd") or ag.get("cwd")) or "(no groovespace)"
+        sid = (ag.get("agent_session") or {}).get("value")
+        path = transcript(claude_dir, sid) if sid else None
+        installed = plugin_versions(plugins, root)[0] if root != "(no groovespace)" else ""
+        state = classify(path, since, installed) if path else "no turn yet"
+        entry = by_space.setdefault(root, {"fresh": 0, "no_turn_yet": [], "stale": [], "reloaded": [],
+                                           "installed": installed, "stale_agents": []})
+        name = ag.get("name") or ag.get("pane_id")
+        have = last_version(path) if path else ""
+        if state == "stale" and sid and installed and reloaded.get(sid) == installed:
+            entry["reloaded"].append(name)  # its hooks and skills are the installed groove's already
+        elif state == "fresh":
+            entry["fresh"] += 1
+        elif state == "stale":
+            entry["stale"].append("{} (groove {})".format(name, have) if have and installed else name)
+            entry["stale_agents"].append({"name": name, "pane_id": ag.get("pane_id"), "session": sid, "have": have,
+                                          "status": ag.get("agent_status"), "ready": bool(ag.get("interactive_ready"))})
+        else:
+            entry["no_turn_yet"].append(name)
+    return by_space
+
+
+def reload_stale(by_space):
+    """Send /reload-plugins to each stale agent that's idle, ready and has nothing typed. Lines saying what was done."""
+    import relay
+    reloaded = load_json(read(reloaded_path())) or {}
+    lines = []
+    for root, e in sorted(by_space.items()):
+        for ag in e["stale_agents"]:
+            why = ("it's " + str(ag["status"])) if ag["status"] not in ("idle", "done") else \
+                "not ready" if not ag["ready"] else \
+                "it has text typed and not sent yet" if relay.unsent(relay.screen_of(ag["pane_id"])) else ""
+            if why:
+                lines.append("left {}: {}".format(ag["name"], why))
+                continue
+            if not relay.herdr_call("agent", "prompt", ag["pane_id"], "/reload-plugins")[0]:
+                lines.append("couldn't reach {}".format(ag["name"]))
+                continue
+            if ag["session"]:
+                reloaded[ag["session"]] = e["installed"]
+            lines.append("reloaded {} (groove {} → {})".format(ag["name"], ag["have"] or "?", e["installed"]))
+    try:
+        with open(reloaded_path(), "w", encoding="utf-8") as f:
+            json.dump(reloaded, f, indent=2)
+    except OSError:
+        pass
+    return lines
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check resumed agents got groove's context again.")
     ap.add_argument("--since", type=float)
     ap.add_argument("--agents")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--reload", action="store_true",
+                    help="send /reload-plugins to stale agents that are idle, ready and have nothing typed")
     ap.add_argument("--claude-dir", default=os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))
     a = ap.parse_args()
     since = a.since
@@ -102,30 +171,16 @@ def main():
         since = (load_json(read(os.path.join(state, "last-restart.json"))) or {}).get("restarted_unix")
     if since is None:
         since = server_started()  # a restart done by hand, not by restart_herdr.py (#85)
-    plugins = os.path.join(a.claude_dir, "plugins")
     if a.agents:
         data = load_json(read(a.agents))
     else:
         p = subprocess.run(["herdr", "agent", "list"], capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
         data = load_json(p.stdout) if p.returncode == 0 else None
-    agents = [x for x in herdr_list(data, "agents") if x.get("agent") == "claude"]
-    by_space = {}
-    for ag in agents:
-        root = groovespace_of(ag.get("foreground_cwd") or ag.get("cwd")) or "(no groovespace)"
-        sid = (ag.get("agent_session") or {}).get("value")
-        path = transcript(a.claude_dir, sid) if sid else None
-        installed = plugin_versions(plugins, root)[0] if root != "(no groovespace)" else ""
-        state = classify(path, since, installed) if path else "no turn yet"
-        entry = by_space.setdefault(root, {"fresh": 0, "no_turn_yet": [], "stale": [], "installed": installed})
-        name = ag.get("name") or ag.get("pane_id")
-        if state == "fresh":
-            entry["fresh"] += 1
-        elif state == "stale":
-            have = last_version(path) if path else ""
-            entry["stale"].append("{} (groove {})".format(name, have) if have and installed else name)
-        else:
-            entry["no_turn_yet"].append(name)
+    by_space = collect(since, a.claude_dir, data)
+    if a.reload:
+        print("\n".join(reload_stale(by_space)) or "no stale agents")
+        return
     if a.json:
         print(json.dumps({"since": since, "groovespaces": by_space}, indent=2))
         return
@@ -134,6 +189,8 @@ def main():
     for root, e in sorted(by_space.items()):
         name = os.path.basename(root) if root.startswith("/") else root
         line = "  {}: {} fresh, {} no turn yet".format(name, e["fresh"], len(e["no_turn_yet"]))
+        if e["reloaded"]:
+            line += ", {} reloaded ({})".format(len(e["reloaded"]), ", ".join(e["reloaded"][:8]))
         if e["stale"]:
             line += ", {} STALE ({}){}".format(len(e["stale"]), ", ".join(e["stale"][:8]),
                                                "; installed: groove " + e["installed"] if e["installed"] else "")

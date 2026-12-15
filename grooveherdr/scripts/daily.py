@@ -186,8 +186,22 @@ def spaces(include_home=True):
     return [g for g in report.get("groovespaces", []) if include_home or os.path.realpath(g["path"]) != home], home
 
 
+def stale_sessions():
+    """{groovespace root: ["name (groove X)", ...]}: sessions whose groove is older than the one installed for their
+    groovespace, by version alone (check_resume.py's rule), so the brief can name them rather than say it can wait."""
+    try:
+        import check_resume
+        from common import herdr_json
+        claude = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+        found = check_resume.collect(None, claude, {"result": herdr_json("agent", "list")})
+        return {os.path.realpath(r): e["stale"] for r, e in found.items() if e["stale"] and r != "(no groovespace)"}
+    except Exception:
+        return {}
+
+
 def gather(kind, day):
     gs, home = spaces()
+    stale = stale_sessions() if kind == "start" else {}
     out = []
     for g in gs:
         root = g["path"]
@@ -203,7 +217,8 @@ def gather(kind, day):
         if kind == "start":
             import records
             last = last_logged(root, day)
-            row.update(decisions_new=records.since(root, last or day), deviations_due=records.due(root, day))
+            row.update(decisions_new=records.since(root, last or day), deviations_due=records.due(root, day),
+                       stale=stale.get(os.path.realpath(root), []))
             row.update(last_day=last, last_day_log=work_log(root, last) if last else [],
                        ready=[short(t) for t in ready[:3]], more_ready=max(0, len(ready) - 3),
                        blocked=["{} (waits on {})".format(short(t), ", ".join(t["waits_on"])) for t in blocked])
@@ -238,6 +253,10 @@ def text(report):
                 lines.append("decisions recorded: " + "; ".join(g["decisions_new"]))
             if g.get("deviations_due"):
                 lines.append("deviations due for review: " + "; ".join(g["deviations_due"]))
+            if g.get("stale"):
+                lines.append("sessions on an older groove: {} (`check_resume.py --reload` moves the idle ones to the "
+                             "installed one's hooks and skills; a restart or /clear brings the new context)".format(
+                                 ", ".join(g["stale"])))
         else:
             lines.append("{} commit{} today; Work log: {}".format(len(g["commits"]), "" if len(g["commits"]) == 1 else "s",
                                                                  "; ".join(g["work_log"]) or "none"))
