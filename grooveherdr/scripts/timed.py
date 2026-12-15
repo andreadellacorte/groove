@@ -10,9 +10,11 @@ Every prompt goes out in the relay format (relay.py): the user's words, verbatim
 grooveherdr adds, then where it's recorded, under a "Scheduled for 09:43" line. A recorded decision can be the
 words (--decision D-x).
 
-  add --at HH:MM [--daily | --weekdays | --on YYYY-MM-DD] --to <tab label | space/tab label | agent name | pane | session id>
+  add --at HH:MM [--daily | --weekdays | --days DAYS | --on YYYY-MM-DD] --to <tab label | space/tab label | agent name | pane | session id>
       (--said "<the user's words>" --record <link | none> | --decision D-x [--in <groovespace>]) [--adds TEXT]
-      [--from WHO]                              without --daily/--weekdays/--on: once, at the next HH:MM
+      [--from WHO]                              without --daily/--weekdays/--days/--on: once, at the next HH:MM.
+                                                --days takes day names (fri, mon,thu) or weekends: every
+                                                week on those days, for a weekly job
   add --when-idle [--at HH:MM] [--expires HOURS] --to <target> (...the same words and record...)
                                                 once, as soon as the target is idle (and not before --at, when
                                                 given): "when it has finished its run, after 22:00, send it this".
@@ -39,7 +41,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from common import herdr_call  # noqa: E402
+from common import herdr_call, weekdays_of  # noqa: E402
 
 GRACE = 3 * 3600  # seconds after its time that a prompt may still go out
 
@@ -57,6 +59,8 @@ def matches(entry, day):
         return True
     if when == "weekdays":
         return day.weekday() < 5
+    if when == "days":
+        return day.weekday() in (weekdays_of(entry.get("days")) or frozenset())
     return when == day.isoformat()
 
 
@@ -146,7 +150,7 @@ def run(entries, state, now=None, dry_run=False):
             lines.append("timed {}: told the user: {}".format(eid, detail[:120]))
         elif action == "hold":
             lines.append("timed {}: waiting ({})".format(eid, detail))
-        if new_state[eid].get("done") == now.date().isoformat() and entry.get("when") not in ("daily", "weekdays"):
+        if new_state[eid].get("done") == now.date().isoformat() and entry.get("when") not in ("daily", "weekdays", "days"):
             gone.append(eid)  # a one-off that went out, or was given up
     return lines, new_state, gone
 
@@ -219,6 +223,10 @@ def cmd_add(a):
         entry["when"] = "daily"
     elif a.weekdays:
         entry["when"] = "weekdays"
+    elif a.days:
+        if not weekdays_of(a.days):
+            sys.exit("timed: --days takes day names (fri, mon,thu), weekends or weekdays, got {}".format(a.days))
+        entry["when"], entry["days"] = "days", a.days.strip().lower()
     elif a.on:
         try:
             datetime.date.fromisoformat(a.on)
@@ -257,7 +265,8 @@ def cmd_add(a):
     if entry["when"] == "idle":
         print("{}: once, when {} is idle{}".format(entry["id"], a.to, ", after " + at if at else ""))
     else:
-        print("{}: {} at {}, to {}".format(entry["id"], {"daily": "every day", "weekdays": "on weekdays"}.get(
+        print("{}: {} at {}, to {}".format(entry["id"], {"daily": "every day", "weekdays": "on weekdays",
+                                                          "days": "every " + entry.get("days", "")}.get(
             entry["when"], "once on " + entry["when"]), at, a.to))
 
 
@@ -271,8 +280,9 @@ def cmd_list(a):
     if cfg.get("timed_off"):
         print("(paused: timed.py on resumes them)")
     for e in entries:
-        print("{}  {:<5}  {:<10}  to {}  — {}".format(e["id"], e.get("at") or "-", "when idle" if e["when"] == "idle"
-                                                       else e["when"], e["to"], e["said"].splitlines()[0][:60]))
+        when = {"idle": "when idle", "days": "every " + e.get("days", "")}.get(e["when"], e["when"])
+        print("{}  {:<5}  {:<10}  to {}  — {}".format(e["id"], e.get("at") or "-", when, e["to"],
+                                                       e["said"].splitlines()[0][:60]))
     if not entries:
         print("no timed prompts")
 
@@ -305,6 +315,7 @@ def main():
     g.add_argument("--when-idle", action="store_true", help="once, as soon as the target is idle (after --at)")
     g.add_argument("--daily", action="store_true")
     g.add_argument("--weekdays", action="store_true")
+    g.add_argument("--days", help="every week on these days: fri, mon,thu, weekends")
     g.add_argument("--on")
     p.add_argument("--to", required=True)
     p.add_argument("--said", default="")

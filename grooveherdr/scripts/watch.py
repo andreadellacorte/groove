@@ -410,14 +410,55 @@ def loop_note(now):
 
 # ---------------------------------------------------------------- commands
 
-def wake_lines(events, due):
+def task_ids(root):
+    """The task IDs (lower case) in a groovespace's Backlog.md folders, or None when it has none (groove 1.x)."""
+    folder = os.path.join(root or "", ".groove", "tasks")
+    if not root or not os.path.isdir(folder):
+        return None
+    ids = set()
+    for sub in ("tasks", "completed", "drafts", "archive"):
+        try:
+            names = os.listdir(os.path.join(folder, sub))
+        except OSError:
+            continue
+        for n in names:
+            m = re.match(r"^([A-Za-z]+-\d+(?:\.\d+)*) - ", n)
+            if m:
+                ids.add(m.group(1).lower())
+    return ids
+
+
+def worker_test(report, pending):
+    """is_worker(event) for wake_lines: a session named like a task (session-start names a worker after its task)
+    whose groovespace has that task, or one the grooveherdr has a pending item open with. A tab that only looks
+    like a task ID ("goals-2027") woke the grooveherdr for every turn it finished, with nothing to act on (#109).
+    Outside a groovespace, or in one with no Backlog.md folder, the name alone still decides."""
+    roots = {g.get("name"): g.get("path") for g in report.get("groovespaces", [])}
+    withs = {str(p.get("with") or "").strip().lower() for p in pending or []} - {""}
+    known = {}
+
+    def is_worker(e):
+        name = (e.get("name") or "").strip()
+        if not TASK_AGENT.match(name):
+            return False
+        if {name.lower(), str(e.get("pane") or "").lower(), str(e.get("title") or "").strip().lower()} & withs:
+            return True
+        gs = (e.get("where") or "").split(" · ")[0] if not e.get("followed") else None
+        root = roots.get(gs) if gs else None
+        if root not in known:
+            known[root] = task_ids(root)
+        return known[root] is None or name.lower() in known[root]
+    return is_worker
+
+
+def wake_lines(events, due, is_worker=None):
     """The lines that wake the grooveherdr session: what it acts on, not everything the watch saw."""
     lines = []
     for e in events:
         k, name = e["kind"], ""
         if k in ("finished", "gone"):
             name = (e.get("name") or "").strip()
-            if not TASK_AGENT.match(name):
+            if not (is_worker or (lambda x: TASK_AGENT.match((x.get("name") or "").strip())))(e):
                 continue  # an ordinary session's turn: the user's own business
             lines.append("{} {}: {}".format("worker-finished" if k == "finished" else "worker-gone", name.upper(),
                                             describe(e)))
@@ -586,7 +627,8 @@ def cmd_tick(a):
     if r["old"] is None:
         print("baseline")
         return
-    lines = [l for l in (r["stored"] or {}).get("pending_wake", []) if l] + wake_lines(r["events"], r["due"])
+    is_worker = worker_test(r["report"], load(snapshot_path(), {}).get("pending") or [])
+    lines = [l for l in (r["stored"] or {}).get("pending_wake", []) if l] + wake_lines(r["events"], r["due"], is_worker)
     lines += daily_lines(r["stored"] or {})
     lines += pending_due()
     import daily
