@@ -15,6 +15,7 @@ groove's lib/groove.py (it installs as its own plugin), so read() and version_tu
   herdr(*args)            (exit code, herdr's JSON answer, or {"raw": text} when it isn't JSON)
   herdr_call(*args)       (ok, the answer's `result`): ok when herdr exits 0 and reports no error
   herdr_json(*args)       the answer's `result`, {} when it failed
+  weekdays_of(value)      the weekdays (0 = Monday) a setting names: weekdays, every, or names like mon,thu
 
 Every command gets no stdin, so a hook or the board can't hang on one waiting for input, and on Windows no console
 window of its own (procs.NO_WINDOW, #91). Python 3.9, standard
@@ -24,9 +25,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from procs import NO_WINDOW, resolve  # noqa: E402
@@ -136,3 +138,33 @@ def commit_message(root: str, subject: str) -> str:
         return subject
     return template.replace("{subject}", subject) if "{subject}" in template else "{} {}".format(subject, template)
 
+
+DAY_NAMES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def weekdays_of(value: object, default: str = "weekdays") -> Optional[FrozenSet[int]]:
+    """The weekdays (0 = Monday) a setting names: "weekdays" (Monday to Friday), "weekends", "every" (all seven), or
+    day names such as "mon,thu" or ["fri"] (three letters or more). An empty value means `default`. None when the
+    value names no day, or something that isn't one."""
+    if value is None or value == "" or value == []:
+        value = default
+    names: List[str]
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v in ("weekdays", "weekday"):
+            return frozenset(range(5))
+        if v in ("weekends", "weekend"):
+            return frozenset((5, 6))
+        if v in ("every", "everyday", "every day", "daily", "all"):
+            return frozenset(range(7))
+        names = [n for n in re.split(r"[\s,]+", v) if n]
+    elif isinstance(value, (list, tuple)):
+        names = [str(n).strip().lower() for n in value]
+    else:
+        return None
+    days: Set[int] = set()
+    for n in names:
+        if len(n) < 3 or n[:3] not in DAY_NAMES:
+            return None
+        days.add(DAY_NAMES.index(n[:3]))
+    return frozenset(days) or None
