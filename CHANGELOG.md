@@ -6,6 +6,10 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-15
+
+**Upgrading:** nothing to migrate. The session rules change with the plugin.
+
 ### 🔧 Changes
 
 - **A session blocked on something only the user can do records it (#112).** groove's session rules ask it to tell the user, and to create a task labelled `needs-you` titled with the action and where ("Run /add-dir ~/data in the loop tab"), so it's seen beyond that session. The task is Done once unblocked. Before, such an ask stayed in one session's notes: one waited four days. grooveherdr's brief lists these first.
