@@ -37,7 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import procs  # noqa: E402
 import runner  # noqa: E402
-from common import herdr  # noqa: E402
+from common import herdr, herdr_text  # noqa: E402
 
 AGENT = "grooveherdr"
 
@@ -139,10 +139,22 @@ def run_board(pane_id):
     return herdr("pane", "run", pane_id, procs.command_line(argv, procs.pane_shell(foreground_names(pane_id))))
 
 
+BOARD_HEADER = "grooveherdr board ·"  # the first line the board draws, curses or plain text
+
+
 def board_running(pane_id):
+    """Whether the board runs in the pane: board.py in its foreground processes, or else, unless only a shell runs
+    there, the board's header on its screen. On Windows process-info can come back without argv, and the launch
+    command typed into a live board went to a session as a message (#91)."""
     code, data = herdr("pane", "process-info", "--pane", pane_id)
-    procs = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
-    return any("board.py" in " ".join(p.get("argv") or [p.get("name", "")]) for p in procs)
+    found = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
+    if any("board.py" in " ".join(p.get("argv") or [p.get("name", "")]) for p in found):
+        return True
+    names = {shell_name((p.get("argv") or [p.get("name", "")])[0] or p.get("name", "")) for p in found}
+    if names and names <= SHELLS:
+        return False
+    code, screen = herdr_text("pane", "read", pane_id, "--source", "visible")
+    return code == 0 and BOARD_HEADER in screen
 
 
 def ensure_board(workspace_id):

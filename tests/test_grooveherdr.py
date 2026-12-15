@@ -505,6 +505,37 @@ class Procs(unittest.TestCase):
         self.assertEqual(self.p.pane_shell({"cmd"}), "cmd")
         self.assertEqual(self.p.pane_shell({"bash"}), "sh")
         self.assertEqual(self.p.pane_shell(set()), "powershell" if os.name == "nt" else "sh", "nothing to go on")
+        windows = self.p.WINDOWS
+        try:  # #91: a name that's no shell (python, herdr's own) is no reason for sh quoting, which PowerShell ignores
+            self.p.WINDOWS = True
+            self.assertEqual(self.p.pane_shell({"python"}), "powershell")
+            self.assertEqual(self.p.pane_shell({"bash", "python"}), "sh", "Git Bash")
+            self.p.WINDOWS = False
+            self.assertEqual(self.p.pane_shell({"python"}), "sh")
+        finally:
+            self.p.WINDOWS = windows
+
+    def test_resolve_finds_cmd_shims_on_windows(self):
+        """#91: subprocess finds only .exe files on PATH, so npm's backlog.cmd or claude.cmd raised FileNotFoundError.
+        Its full path goes in argv[0], unless an argument holds something cmd.exe would read."""
+        t = Path(tempfile.mkdtemp())
+        (t / "shim.cmd").write_text("@echo %*\r\n")
+        saved = os.environ["PATH"]
+        os.environ["PATH"] = "{}{}{}".format(t, os.pathsep, saved)
+        try:
+            if sys.platform == "win32":
+                argv = self.p.resolve(["shim", "task", "list"])
+                self.assertEqual(os.path.normcase(argv[0]), os.path.normcase(str(t / "shim.cmd")))
+                self.assertEqual(argv[1:], ["task", "list"])
+                self.assertEqual(subprocess.run(argv, capture_output=True, text=True).stdout.strip(), "task list")
+                for risky in ("a & del x", "100%", "say \"hi\"", "x | y", "line\nbreak"):
+                    self.assertEqual(self.p.resolve(["shim", risky]), ["shim", risky], risky)
+                self.assertEqual(self.p.resolve(["git", "--version"])[0], "git", ".exe files are left as they are")
+            else:
+                self.assertEqual(self.p.resolve(["shim", "task"]), ["shim", "task"])
+            self.assertEqual(self.p.resolve([]), [])
+        finally:
+            os.environ["PATH"] = saved
 
     def test_pid_alive_never_kills(self):
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
@@ -1057,7 +1088,9 @@ elif args[:2] == ["pane", "list"]:
     out({{"panes": panes}})
 elif args[:2] == ["pane", "process-info"]:
     argv = ["python3", "/x/scripts/board.py"] if st["running"] else ["zsh"]
-    out({{"process_info": {{"foreground_processes": [{{"argv": argv}}]}}}})
+    out({{"process_info": {{"foreground_processes": [] if st.get("no_argv") else [{{"argv": argv}}]}}}})
+elif args[:2] == ["pane", "read"]:
+    print("grooveherdr board · 1 spaces · 2 sessions · 0 need you" if st["running"] else "PS C:\\> ")
 elif args[:2] == ["pane", "run"]:
     st["running"] = True
     st["starts"] = st.get("starts", 0) + 1
@@ -1100,6 +1133,17 @@ class SpaceBoard(unittest.TestCase):
         result, calls = self.board({"space": True, "running": True})
         self.assertEqual(result["board"], "running")
         self.assertFalse(any(c.startswith("pane run") for c in calls))
+
+    def test_a_board_herdr_shows_no_process_for_is_known_by_its_screen(self):
+        """#91: on Windows process-info can come back empty; the launch command typed into a live board went to a
+        session as a message. The board's header on screen says it runs."""
+        result, calls = self.board({"space": True, "running": True, "no_argv": True})
+        self.assertEqual(result["board"], "running")
+        self.assertFalse(any(c.startswith("pane run") for c in calls), calls)
+        result, calls = self.board({"space": True, "running": False, "no_argv": True})
+        self.assertEqual(result["board"], "restarted", "no header: a bare shell gets the board")
+        result, calls = self.board({"space": True, "running": False})
+        self.assertFalse(any(c.startswith("pane read") for c in calls), "a shell in the foreground needs no screen")
 
     def test_no_space_creates_nothing(self):
         result, _ = self.board({"space": False, "running": False})

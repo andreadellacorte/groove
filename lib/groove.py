@@ -13,6 +13,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Tuple
@@ -41,6 +42,21 @@ DROPPED_KEYS = ["tasks.storage", "tasks.backend", "tasks.list_limit", "tasks.ana
 # visible console would otherwise flash on screen for each git call; 0 (no flags) on Linux and macOS. grooveherdr's
 # twin is procs.NO_WINDOW.
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+# What cmd.exe, which runs a .cmd or .bat file, reads in its arguments however they're quoted
+CMD_SPECIAL = re.compile(r'["&|<>^%!()\r\n]')
+
+
+def resolve(argv: List[str]) -> List[str]:
+    """argv, with its program as the full path of a .cmd or .bat file when that's what it is on Windows (npm's
+    backlog.cmd, claude.cmd): subprocess finds only .exe files on PATH (#91). Only when no argument has a character
+    cmd.exe would read: otherwise argv as it is. grooveherdr's twin is procs.resolve."""
+    cmd = list(argv)
+    if sys.platform != "win32" or not cmd:
+        return cmd
+    found = shutil.which(cmd[0])
+    if found and found.lower().endswith((".cmd", ".bat")) and not any(CMD_SPECIAL.search(a) for a in cmd[1:]):
+        cmd[0] = found
+    return cmd
 
 
 def read(path: str, default: str = "") -> str:
@@ -70,7 +86,7 @@ def project_root(start: Optional[str] = None) -> str:
 def capture(cmd: List[str], cwd: Optional[str] = None, timeout: float = 60) -> Tuple[int, str]:
     """(exit code, stdout and stderr, stripped) of a command with no stdin; (127, the error) when it can't run."""
     try:
-        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
+        r = subprocess.run(resolve(cmd), cwd=cwd, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
                            creationflags=NO_WINDOW, timeout=timeout)
         return r.returncode, (r.stdout + r.stderr).strip()

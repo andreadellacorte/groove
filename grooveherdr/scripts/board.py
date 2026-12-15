@@ -430,9 +430,10 @@ def start_tick():
     grooveherdr session only when there's something for it to act on. Its last output goes to tick.log."""
     try:
         os.makedirs(groovespaces.state_dir(), exist_ok=True)
-        log = open(os.path.join(groovespaces.state_dir(), "tick.log"), "w", encoding="utf-8")
-        subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.py"), "tick"],
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, **procs.detached())
+        # the tick gets its own copy of the handle: close ours, or every tick leaves one open
+        with open(os.path.join(groovespaces.state_dir(), "tick.log"), "w", encoding="utf-8") as log:
+            subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.py"),
+                              "tick"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, **procs.detached())
     except Exception:
         pass
 

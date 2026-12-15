@@ -35,7 +35,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import Task, is_done, project_root, read, task as read_task, tasks  # noqa: E402
+from groove import Task, is_done, project_root, read, resolve, task as read_task, tasks  # noqa: E402
 
 PRIORITY = {"critical": 0, "high": 1, "normal": 2, "": 2, "low": 3, "deferred": 4}
 GROOVE_FIELDS = ("kind", "repo", "worktree", "link", "session", "decisions")
@@ -52,9 +52,8 @@ def cli() -> bool:
 
 
 def run_cli(root: str, args: List[str]) -> str:
-    p = subprocess.run(["backlog"] + args + ["--plain"], cwd=root, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace",
-                       stdin=subprocess.DEVNULL, timeout=60)
+    p = subprocess.run(resolve(["backlog"] + args + ["--plain"]), cwd=root, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=60)
     if p.returncode != 0:
         sys.exit("task: backlog {} failed: {}".format(args[1] if len(args) > 1 else "", (p.stderr or p.stdout).strip()))
     return p.stdout

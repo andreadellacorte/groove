@@ -16,6 +16,11 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
   - The input line is read code by code: faint (`2`, ended by `22`, `0` or `m`) and grey text is left out, and a line with no `❯` left has nothing typed.
   - `watch.deliver` and `relay.drafts` catch an error reading a screen: the wake waits for the next tick, and the other sessions are still checked.
 - **UTF-8 everywhere, not the Windows code page (#91).** Every command's output is read as UTF-8 (`errors="replace"`), and every file is opened as UTF-8. Before, on Windows without `PYTHONUTF8=1`, reading a screen with `❯` or `⏺` in it failed and quietly gave `""`, and `setup.py` rewrote herdr's `config.toml` in cp1252. `run.py` is written as UTF-8, so a user name with non-ASCII letters no longer breaks the board's start with a `SyntaxError`.
+- **`space.py board` no longer types into a running board (#91).** When herdr's `process-info` gave no command line on Windows, `board_running()` said no, and the launch command went into the live board: the `m` in its path opened the message prompt, and the rest went to a session as a message. When no shell is in the pane's foreground, the board's header on screen (`herdr pane read`) now counts as running too.
+- **Windows odds and ends (#91).**
+  - Commands installed by npm (`claude.cmd`, `backlog.cmd`) run: `procs.resolve()` puts the `.cmd` file's full path first, since `subprocess` finds only `.exe` files on PATH. It does that only when no argument holds a character `cmd.exe` would read (`& | < > ^ % ! " ( )`); otherwise the command is left as it is.
+  - A pane whose foreground program isn't a shell gets PowerShell quoting on Windows, not `sh` quoting, which PowerShell ignores.
+  - The board closes its handle on `tick.log` after starting each tick, instead of leaving one open per tick.
 ## [0.16.1] - 2026-12-15
 
 ### 🔧 Changes

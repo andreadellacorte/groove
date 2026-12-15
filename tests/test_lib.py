@@ -175,6 +175,15 @@ class Syntax(unittest.TestCase):
             with self.subTest(file=f.relative_to(ROOT).as_posix()):
                 ast.parse(f.read_text(), feature_version=(3, 9))
 
+    def test_resolve_twins_procs(self):
+        """lib/groove.py's resolve() is grooveherdr's procs.resolve(): the same code (#91)."""
+        import inspect
+        sys.path.insert(0, str(ROOT / "grooveherdr" / "scripts"))
+        import procs
+        body = lambda f: inspect.getsource(f).split('"""')[-1]  # noqa: E731  past the docstring
+        self.assertEqual(body(groove.resolve), body(procs.resolve))
+        self.assertEqual(groove.CMD_SPECIAL.pattern, procs.CMD_SPECIAL.pattern)
+
     def test_utf8_not_the_locale(self):
         """#91: command output and text files are UTF-8, not the Windows code page."""
         for f in [ROOT / "lib" / "groove.py"] + sorted((ROOT / "hooks").glob("*.py")) + \
