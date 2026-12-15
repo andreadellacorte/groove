@@ -141,10 +141,12 @@ graph:
 herdr:                     # written when herdr is installed
   enabled: on              # on | off
   max_active: 3            # open task tabs allowed
+commits:                   # only when the repo has a commit convention
+  template: "{subject} (NOTES-1)"
 ---
 ```
 
-a key that's missing means off, so a repo set up before 2.3 keeps what it had.
+a key that's missing means off, so a repo set up before 2.3 keeps what it had. `commits.template` is for a repo whose commit messages follow a convention groove can't see, such as an issue key in every message: the commits groove and grooveherdr make use it, with `{subject}` standing for the message they'd have written (without `{subject}` it's added as a suffix), and sessions are told to follow it.
 
 memory lives in `.groove/memory/` and specs in `.groove/memory/specs/` (not configurable). the user's decisions live in `.groove/memory/decisions.md`, in their own words (`/groove:decision`), created the first time one is recorded. tasks live in `.groove/tasks/` as backlog.md files, configured by `backlog.config.yml` at the repo root (backlog.md reads a custom folder only from there). that's all the config there is: groove picks sensible conventions over settings.
 

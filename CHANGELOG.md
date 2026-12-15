@@ -6,6 +6,17 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-15
+
+**Upgrading:** nothing to migrate. The new key is optional; without it, nothing changes.
+
+### ✨ New
+
+- **A repo's commit convention, for the commits groove makes (#101).** Some repos want, say, an issue key in every commit message. The rule often comes from outside the repo, so groove couldn't see it.
+  - **The setting:** an optional `commits.template` in `.groove/index.md`, such as `"{subject} (NOTES-1)"`. `{subject}` stands for the message groove would have written; a template without it is added as a suffix.
+  - **What uses it:** admin-install's setup commit follows it. When the worklog gate is on, the session's guidance and the gate's commit step name it, so a session's own commits follow it too.
+  - `/groove:admin-config` asks about it. grooveherdr's commits (upgrades, the day's log) follow it from grooveherdr 0.18.0.
+
 ## [2.7.2] - 2026-12-15
 
 **Upgrading:** nothing to migrate. The hook changes with the plugin.

@@ -84,7 +84,9 @@ def rules(cfg: Frontmatter) -> str:
             graph = get(cfg, "graph.path")
             graph_line = ("\n- When a new person, team, product or resource comes up, add or update its node in {} with `/groove:graph-node`.".format(graph)
                           if graph else "")
-            text = text.replace("{mode}", mode).replace("{graph}", graph_line)
+            template = get(cfg, "commits.template")
+            commits = " Messages follow this repo's convention: `{}` ({{subject}} is yours).".format(template) if template else ""
+            text = text.replace("{mode}", mode).replace("{graph}", graph_line).replace("{commits}", commits)
         out.append(text)
     if WINDOWS and not python3_for_bash():
         out.append(WINDOWS_RULE.replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN_ROOT.replace("\\", "/")))

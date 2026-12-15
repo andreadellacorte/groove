@@ -14,6 +14,9 @@ changes repo state, so it stays with /grooveherdr:upgrade, its idle gate and the
                                  `pane split --cwd` opened the home folder on Windows (#85), so it checks the pane's
                                  folder and, if it's wrong, changes to it in the pane's own shell. Prints
                                  {"pane", "cwd_ok"}; exit 0 when it's there, 4 when it isn't (the pane is closed)
+  message <groovespace> <subject>
+                                 the commit message for that subject in the groovespace's convention: its
+                                 `commits.template` in .groove/index.md, or the subject as it is
   migrate <groovespace>          /groove:admin-update without a pane: `claude -p` run in the groovespace, the
                                  fallback when `pane` can't put one there
 
@@ -37,7 +40,7 @@ import groovespaces  # noqa: E402
 # upgrade commit and the grooveherdr's own log, and the gate would send it back to log and commit in the groovespace.
 NO_GATE = {"GROOVE_WORKLOG_GATE": "off"}
 import procs  # noqa: E402
-from common import herdr_call, run_all as run  # noqa: E402
+from common import commit_message, herdr_call, run_all as run  # noqa: E402
 
 VERSION_LINE = re.compile(r"^(groove-version:[ \t]*)(['\"]?)([0-9][0-9A-Za-z.+-]*)\2[ \t]*$", re.M)
 
@@ -146,7 +149,8 @@ def apply(root, dry_run=False):
             return 1
         with open(index, "w", encoding="utf-8") as f:
             f.write(VERSION_LINE.sub(lambda m: m.group(1) + m.group(2) + new + m.group(2), text, count=1))
-        code, out = run(["git", "-C", root, "commit", "-q", "-m", "chore: groove {} → {} (no migration)".format(old, new),
+        message = commit_message(root, "chore: groove {} → {} (no migration)".format(old, new))
+        code, out = run(["git", "-C", root, "commit", "-q", "-m", message,
                          "--", ".groove/index.md"], timeout=30)
         if code != 0:
             print("\n".join(lines + ["✗ groove-version is {} but the commit failed: {}".format(
@@ -215,7 +219,10 @@ def main():
     n.add_argument("--near")
     m = sub.add_parser("migrate")
     m.add_argument("groovespace")
-    for s in (n, m):
+    g = sub.add_parser("message", help="a commit message in the groovespace's convention (commits.template)")
+    g.add_argument("groovespace")
+    g.add_argument("subject")
+    for s in (n, m, g):
         s.add_argument("--registry", help=argparse.SUPPRESS)
     a = ap.parse_args()
     root = resolve(a.groovespace, a.registry)
@@ -228,6 +235,9 @@ def main():
             herdr_call("pane", "close", pane)
         print(json.dumps({"pane": pane, "cwd_ok": ok}))
         sys.exit(0 if ok else (4 if pane else 1))
+    if a.cmd == "message":
+        print(commit_message(root, a.subject))
+        return
     if a.cmd == "migrate":
         # with the worklog gate off: `claude -p` prints only the last message, and with the gate on that was Claude's
         # answer to the gate, not admin-update's report (#97). The upgrade's record is its commit and the grooveherdr's log.

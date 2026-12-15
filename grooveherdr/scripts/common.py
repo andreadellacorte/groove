@@ -116,3 +116,23 @@ def herdr_call(*args: str, timeout: float = 15) -> Tuple[bool, Dict[str, Any]]:
 
 def herdr_json(*args: str, timeout: float = 15) -> Dict[str, Any]:
     return herdr_call(*args, timeout=timeout)[1]
+
+
+def commit_message(root: str, subject: str) -> str:
+    """A commit message in a groovespace's convention: `commits.template` in its .groove/index.md, with {subject}
+    standing for the message grooveherdr would write (a template without it is added as a suffix). groove's own reader
+    does the same; grooveherdr reads the one key itself, so it doesn't depend on groove's code."""
+    import re
+    text = read(os.path.join(root, ".groove", "index.md"))
+    front = re.match(r"\ufeff?---[ \t]*\n(.*?)\n---", text, re.S)
+    section = re.search(r"^commits:[ \t]*\n((?:[ \t]+.*\n?)*)", front.group(1) + "\n", re.M) if front else None
+    found = re.search(r"^[ \t]+template:[ \t]*(.*?)[ \t]*$", section.group(1), re.M) if section else None
+    template = found.group(1) if found else ""
+    if len(template) >= 2 and template[0] == template[-1] and template[0] in "'\"":
+        template = template[1:-1].replace("''", "'") if template[0] == "'" else template[1:-1].replace('\\"', '"')
+    elif " #" in template:
+        template = template.split(" #")[0].strip()
+    if not template:
+        return subject
+    return template.replace("{subject}", subject) if "{subject}" in template else "{} {}".format(subject, template)
+

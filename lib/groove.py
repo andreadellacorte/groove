@@ -252,6 +252,15 @@ def worklog_gate(cfg: Frontmatter) -> str:
     return env if env in ("off", "on", "strict") else get(cfg, "worklog.gate", "off")
 
 
+def commit_message(subject: str, cfg: Frontmatter) -> str:
+    """A commit message in the repo's convention: `commits.template` in the config, with {subject} standing for the
+    message groove would write (a template without it is added as a suffix). No template: the subject."""
+    template = str(get(cfg, "commits.template") or "").strip()
+    if not template:
+        return subject
+    return template.replace("{subject}", subject) if "{subject}" in template else "{} {}".format(subject, template)
+
+
 def git_identity(root: Optional[str] = None) -> Tuple[str, str]:
     """(name, email) this repo commits as, when one is set: git's environment variables or its config (includeIf
     rules too). email is "" when none is set. Not `git var`: on macOS git makes one up from the host name, and a

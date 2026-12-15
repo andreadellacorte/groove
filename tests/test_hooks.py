@@ -435,6 +435,11 @@ class WorklogGate(unittest.TestCase):
         typed = dump({"type": "user", "message": {"content": [{"type": "text", "text": "a pasted prompt"}]}})
         self.assertIsNone(self.gate(session(typed, call, result)), "a prompt given as a text block starts a turn too")
 
+    def test_the_commit_step_names_the_convention(self):
+        self.set_gate("on", 'commits:\n  template: "{subject} (NOTES-1)"')
+        self.assertIn("(3) commit locally in logical chunks, each message as `{subject} (NOTES-1)`",
+                      self.gate({"transcript_path": self.tx}))
+
     def test_short_or_unknown_sessions_pass(self):
         self.assertIsNone(self.gate({}))
         self.assertIsNone(self.gate({"transcript_path": transcript(tool_calls=2)}))

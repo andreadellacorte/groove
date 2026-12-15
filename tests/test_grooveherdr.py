@@ -2985,6 +2985,25 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(log.split(), ["chore:", "groove", "2.5.0", "→", "2.6.0", "(no", "migration)", ".groove/index.md"])
         self.assertIn("up to date", self.up("apply").stdout, "a second run has nothing to do")
 
+    def test_commits_follow_the_groovespace_convention(self):
+        """#101: an upgrade commit in a repo whose convention wants an issue key had to be redone by hand."""
+        (self.repo / ".groove" / "index.md").write_text(
+            '---\ngroove-version: 2.5.0\ncommits:\n  template: "{subject} (NOTES-1)"\n---\n')
+        git(self.repo, "commit", "-qam", "convention")
+        message = subprocess.run([sys.executable, str(SCRIPTS / "upgrade.py"), "message", str(self.repo), "chore: x"],
+                                 capture_output=True, text=True, env=self.env)
+        self.assertEqual(message.stdout.strip(), "chore: x (NOTES-1)")
+        self.assertEqual(self.up("apply").returncode, 0)
+        subject = subprocess.run(["git", "-C", str(self.repo), "log", "-1", "--format=%s"], capture_output=True,
+                                 text=True).stdout.strip()
+        self.assertEqual(subject, "chore: groove 2.5.0 → 2.6.0 (no migration) (NOTES-1)")
+        sys.path.insert(0, str(SCRIPTS))
+        import common
+        self.assertEqual(common.commit_message(str(self.repo), "Log the day (grooveherdr close)"),
+                         "Log the day (grooveherdr close) (NOTES-1)", "daily.py's commits too")
+        (self.t / "plain").mkdir()
+        self.assertEqual(common.commit_message(str(self.t / "plain"), "x"), "x", "no template, no change")
+
     def test_a_migration_or_a_dirty_tree_is_refused(self):
         self.migrations("| 2.5.0 | 2.6.0 | 2.5.0-to-2.6.0.md | y |\n")
         r = self.up("apply")

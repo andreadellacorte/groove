@@ -33,6 +33,7 @@ Otherwise, walk the user through each config key in order. For each key: show th
 | `graph.path` | `.groove/memory/graph` | a folder path, or blank | "Keep a relationship graph of people, teams, products and resources? Give a folder (suggested: `.groove/memory/graph`) or leave blank to keep it off. You can turn it on later with /groove:graph-install." |
 | `herdr.enabled` | `on` when `herdr` is on PATH, else `off` | `on \| off` | "Run task sessions in herdr? on adds /groove:session-start, -park and -list, which open a herdr tab per task in your current space, in the repo itself (or a git worktree when a task asks for one). Needs herdr; see the herdr section of the README." |
 | `herdr.max_active` | `3` | positive integer | (only when herdr is on) "How many task tabs may be open at once? (default: 3)" |
+| `commits.template` | _(blank: groove's own messages)_ | a message template with `{subject}`, or blank | "Does this repo have a commit convention, like an issue key in every message? Give a template such as `{subject} (NOTES-1)`; `{subject}` is the message groove would write." |
 | `groovebook` | _(blank: off)_ | `<owner>/<repo>` or blank | "Share learnings through a groovebook repo? Give `<owner>/<repo>` (the public commons is `andreadellacorte/groovebook`) or leave blank to keep it off." |
 
 After all keys are confirmed:
@@ -50,6 +51,7 @@ After all keys are confirmed:
 - Always write `groove-version:` matching the installed plugin's `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`
 - Write `worklog.gate` only when it isn't `off`, as a `worklog:` section with `gate: <value>`.
 - Write the `herdr:` section (`enabled`, `max_active`) only when herdr is on.
+- Write `commits.template` only when it has a value, as a `commits:` section with `template: "<value>"` (quoted).
 - Write `graph.path` only when it has a value, and keep an existing value when the user doesn't change it. If a path is newly set, run `/groove:graph-install <path>` afterwards to create the folders
 
 - Leave keys groove 1.x had and 2.0 dropped (`tasks.*`, `memory.review_days`, `git.*`, `herdr.worktree_root`) out of the file; `/groove:admin-update` removes them.
