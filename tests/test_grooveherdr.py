@@ -860,6 +860,48 @@ class CheckResume(unittest.TestCase):
         self.assertEqual(result["stale"], ["stale"], "a turn since the restart without groove's context")
 
 
+    def test_an_old_groove_after_an_upgrade_without_a_restart_is_stale(self):
+        """#91: the grooveherdr found sessions on groove 2.4.0 reported fresh after an upgrade to 2.7.0 with no restart:
+        only the restart time was compared. Now the last groove context's version is, and with no restart recorded,
+        when the server started or the version alone (#85)."""
+        t = Path(tempfile.mkdtemp())
+        make_repo(t / "hub", "---\ngroove-version: 2.7.0\n---\n")
+        hub = str((t / "hub").resolve())
+        (t / "claude" / "plugins").mkdir(parents=True)
+        (t / "claude" / "plugins" / "installed_plugins.json").write_text(json.dumps(
+            {"plugins": {"groove@groove": [{"scope": "user", "version": "2.7.0"}]}}))
+        proj = t / "claude" / "projects" / "-hub"
+        proj.mkdir(parents=True)
+        long_ago = datetime.fromtimestamp(time.time() - 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        recent = datetime.fromtimestamp(time.time() - 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+        def context(version, ts):
+            return json.dumps({"type": "attachment", "timestamp": ts, "attachment": {
+                "hookName": "SessionStart:startup", "content": "<!-- groove {} -->\nThis repo uses groove".format(version)}})
+        (proj / "old.jsonl").write_text(context("2.4.0", long_ago) + "\n")
+        (proj / "new.jsonl").write_text(context("2.7.0", recent) + "\n")
+        (proj / "none.jsonl").write_text(json.dumps({"type": "user", "timestamp": long_ago}) + "\n")
+        agents = {"result": {"agents": [
+            {"agent": "claude", "name": n, "cwd": hub, "agent_session": {"value": n}} for n in ("old", "new", "none")]}}
+        (t / "agents.json").write_text(json.dumps(agents))
+        env = dict(os.environ, PATH=tempfile.mkdtemp(), HERDR_PLUGIN_STATE_DIR=tempfile.mkdtemp())  # no restart known
+        p = subprocess.run([sys.executable, str(SCRIPTS / "check_resume.py"), "--json", "--agents", str(t / "agents.json"),
+                            "--claude-dir", str(t / "claude")], capture_output=True, text=True, encoding="utf-8", env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        result = json.loads(p.stdout)["groovespaces"][hub]
+        self.assertIsNone(json.loads(p.stdout)["since"], "no restart recorded and no herdr: by version alone")
+        self.assertEqual(result["stale"], ["old (groove 2.4.0)"])
+        self.assertEqual(result["fresh"], 1, "the session on 2.7.0")
+        self.assertEqual(result["no_turn_yet"], ["none"], "no groove context to go on")
+        restart = time.time() - 3600
+        p = subprocess.run([sys.executable, str(SCRIPTS / "check_resume.py"), "--json", "--since", str(restart),
+                            "--agents", str(t / "agents.json"), "--claude-dir", str(t / "claude")],
+                           capture_output=True, text=True, encoding="utf-8", env=env)
+        result = json.loads(p.stdout)["groovespaces"][hub]
+        self.assertEqual(sorted(result["no_turn_yet"]), ["none", "old"],
+                         "after a restart, an old context with no turn since is the resumed session's: not known yet")
+        self.assertEqual(result["fresh"], 1)
+
 class RestartHerdr(unittest.TestCase):
     def test_dry_run_names_the_session_and_changes_nothing(self):
         t = Path(tempfile.mkdtemp())
