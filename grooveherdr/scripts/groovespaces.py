@@ -46,6 +46,7 @@ from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dirs  # noqa: E402
+import procs  # noqa: E402
 from common import load_json, read, run, version_tuple  # noqa: E402,F401  (other scripts use them from here too)
 
 STATES = ("working", "blocked", "done", "idle", "unknown")  # herdr's own states, as the JSON report keeps them
@@ -76,8 +77,9 @@ def run_bounded(cmd, timeout):
     waiting on its output."""
     import signal
     try:
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                             text=True, encoding="utf-8", errors="replace", start_new_session=True)
+        p = subprocess.Popen(procs.resolve(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                             **procs.detached())
     except Exception:
         return 1, ""
     try:
@@ -89,10 +91,9 @@ def run_bounded(cmd, timeout):
 
 
 def stop(p, signal):
-    """Kill a process started with start_new_session=True, and everything it started."""
-    try:
-        os.killpg(p.pid, signal.SIGKILL)
-    except Exception:  # no process groups (Windows), or it's gone already
+    """Kill a process started with procs.detached(), and everything it started (on Windows too, #91). `signal` is
+    unused: callers still pass it."""
+    if not procs.kill_tree(p.pid):  # gone already, or the tree couldn't be killed: at least the process itself
         try:
             p.kill()
         except Exception:

@@ -71,8 +71,18 @@ def root():
 
 if len(sys.argv) < 2:
     sys.exit("usage: run.py <script.py> [args...]")
-sys.exit(subprocess.call([sys.executable, os.path.join(root(), "scripts", sys.argv[1])] + sys.argv[2:]))
+# A script that exits with RELOAD (the board, on R) runs again, from the plugin's folder as herdr reports it then: the
+# new code after an update, in this same process. Windows has no exec, and a board running the next as its child
+# nested one more pair of Pythons on every reload.
+env = dict(os.environ, GROOVEHERDR_RELOAD="{reload}")
+while True:
+    code = subprocess.call([sys.executable, os.path.join(root(), "scripts", sys.argv[1])] + sys.argv[2:], env=env)
+    if code != {reload}:
+        sys.exit(code)
 """
+
+# What board.py exits with, under a run.py that sets $GROOVEHERDR_RELOAD, to be started again (#91). EX_TEMPFAIL.
+RELOAD = 75
 
 
 _reported: Optional[str] = None  # what `herdr plugin config-dir` answered, asked once per process (#91)
@@ -114,7 +124,7 @@ def runner_argv(path: Optional[str] = None) -> List[str]:
 
 def runner_text() -> str:
     if procs.WINDOWS:
-        return RUNNER_PY.format(fallback=os.path.dirname(HERE))
+        return RUNNER_PY.format(fallback=os.path.dirname(HERE), reload=RELOAD)
     return RUNNER.format(py=shlex.quote(sys.executable), fallback=shlex.quote(os.path.dirname(HERE)))
 
 

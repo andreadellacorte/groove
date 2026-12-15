@@ -579,10 +579,14 @@ def reload_in_place():
     command ends.)"""
     if procs.WINDOWS:
         # Windows has no exec that keeps the process: os.execv starts a new one and this one ends, which closes the
-        # pane. Run the new board as a child and end with it instead.
+        # pane. Under a run.py that starts the board again, end with its reload code (#91). Under an older run.py,
+        # or none, run the new board as a child and end with it.
         try:
             import runner
-            argv = runner.runner_argv(runner.ensure_runner()) + ["board.py"] + sys.argv[1:]
+            path = runner.ensure_runner()  # the run.py the next start, and the reload after it, go through
+            if os.environ.get("GROOVEHERDR_RELOAD") == str(runner.RELOAD):
+                sys.exit(runner.RELOAD)
+            argv = runner.runner_argv(path) + ["board.py"] + sys.argv[1:]
         except Exception:
             argv = [sys.executable, os.path.abspath(__file__)] + sys.argv[1:]
         sys.exit(subprocess.call(argv))

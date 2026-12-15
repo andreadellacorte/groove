@@ -5,6 +5,9 @@
   resolve(argv)             argv with a Windows .cmd or .bat shim (npm's claude.cmd, backlog.cmd) as a full path.
   pid_alive(pid)            whether a process runs. Not os.kill(pid, 0): on Windows that terminates the process.
   detached()                Popen keyword arguments for a process that outlives its caller's session or console.
+  start_detached(argv, ...) Popen with detached(), out of the caller's Windows job when it may leave one.
+  kill_tree(pid)            kill a process started with detached() and everything it started.
+  split_line(text)          a line of arguments as a list: shell quoting, but backslashes stay on Windows.
   command_line(argv, shell) argv as one line for a shell to run: "sh" (POSIX quoting), "powershell" or "cmd".
   pane_shell(names)         which of those a herdr pane runs, from its foreground process names.
 
@@ -80,6 +83,47 @@ def detached() -> dict[str, Any]:
     if sys.platform == "win32":
         return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | NO_WINDOW}
     return {"start_new_session": True}
+
+
+def start_detached(argv: Sequence[str], **kwargs: Any) -> "subprocess.Popen[bytes]":
+    """subprocess.Popen(argv, **detached(), **kwargs). On Windows it asks to leave the caller's job object too
+    (CREATE_BREAKAWAY_FROM_JOB), so a job that kills its processes when herdr's server stops can't take this one
+    with it; where the job doesn't allow that, Windows refuses, and it starts without (#91). herdr 0.9.5 runs its
+    panes in no job: this is for one that does."""
+    flags = detached()
+    if sys.platform == "win32":
+        try:
+            return subprocess.Popen(list(argv), creationflags=flags["creationflags"] | 0x01000000, **kwargs)
+        except OSError:
+            pass
+    return subprocess.Popen(list(argv), **flags, **kwargs)
+
+
+def kill_tree(pid: int) -> bool:
+    """Kill a process started with detached() and everything it started: its process group on Linux and macOS,
+    `taskkill /T` on Windows, which has no process groups to signal (#91: a timed-out claude or gh left its git
+    behind). False when that failed; the caller can still kill the process itself."""
+    try:
+        if sys.platform == "win32":
+            return subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW,
+                                  timeout=15).returncode == 0
+        import signal
+        os.killpg(pid, getattr(signal, "SIGKILL", 9))
+        return True
+    except Exception:
+        return False
+
+
+def split_line(text: str) -> List[str]:
+    """A line of arguments (the chat's claude_args) as a list. Quotes group as in sh; on Windows a backslash is a
+    path's, not an escape: shlex.split read C:\\Users\\me as C:Usersme (#91)."""
+    lex = shlex.shlex(text or "", posix=True)
+    lex.whitespace_split = True
+    lex.commenters = ""
+    if WINDOWS:
+        lex.escape = ""
+    return list(lex)
 
 
 def command_line(argv: Sequence[str], shell: str = "sh") -> str:

@@ -55,6 +55,7 @@ jobs:
         run: >-
           python -m unittest -v test_grooveherdr.PlatformDirs test_grooveherdr.ScratchFolders test_grooveherdr.Procs
           test_grooveherdr.WindowsRunner test_grooveherdr.Manifest test_grooveherdr.BoardWithoutCurses
+          test_grooveherdr.NoConsoleWindows test_grooveherdr.NeverTheRealHerdr
 
   python39:
     name: tests (python 3.9)

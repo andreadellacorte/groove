@@ -168,6 +168,14 @@ class Launcher(unittest.TestCase):
         r = self.launch("-c", ECHO, "chosen", path=d, env={"GROOVE_PYTHON": "mypy --flag"})
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "chosen"), r.stderr)
 
+    def test_groove_python_runs_with_no_version_check(self):
+        """#91: the one you chose isn't asked its version first: one Python fewer for every hook."""
+        real = sys.executable.replace("\\", "/")
+        d = self.shims(counted='echo x >> "$(dirname "$0")/runs"; exec "{}" "$@"'.format(real))
+        r = self.launch("-c", ECHO, "once", path=d + os.pathsep + os.environ["PATH"], env={"GROOVE_PYTHON": "counted"})
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "once"), r.stderr)
+        self.assertEqual((Path(d) / "runs").read_text().split(), ["x"])
+
     def test_no_python_says_so_and_exits_1(self):
         r = self.launch("-c", "print(1)", path=self.shims())
         self.assertEqual(r.returncode, 1)

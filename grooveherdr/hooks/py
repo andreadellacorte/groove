@@ -3,7 +3,8 @@
 #   sh hooks/py SCRIPT [ARGS...]
 # On Windows, python3 is often only the Microsoft Store placeholder, which prints "Python was not found" and exits
 # non-zero, and the python.org installer provides python and py but no python3 (#66): every candidate must run and
-# report a version, so a placeholder is skipped. $GROOVE_PYTHON, when set, is tried first (a command, may have args).
+# report a version, so a placeholder is skipped. $GROOVE_PYTHON, when set, runs the script with no such check (a
+# command, may have args): it's the one you chose, and each hook saves starting a Python just to ask its version (#91).
 # Python runs in UTF-8 mode unless PYTHONUTF8 is already set, so a Windows code page can't break reading or printing.
 # grooveherdr/hooks/py is a copy of this file (grooveherdr installs as its own plugin); a test keeps them the same.
 # With no usable Python it says so on stderr and exits 1, which Claude Code shows without blocking the session.
@@ -17,7 +18,7 @@ ok() {
 
 # GROOVE_PYTHON is split on spaces on purpose, so "py -3" works.
 # shellcheck disable=SC2086
-if [ -n "${GROOVE_PYTHON:-}" ] && ok $GROOVE_PYTHON; then
+if [ -n "${GROOVE_PYTHON:-}" ]; then
   exec $GROOVE_PYTHON "$@"
 fi
 for cmd in python3 python; do

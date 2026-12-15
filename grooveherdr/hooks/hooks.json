@@ -10,6 +10,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/home-guard.py\"",
+            "timeout": 10
+          }
+        ]
       }
     ]
   }

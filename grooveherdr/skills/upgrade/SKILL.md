@@ -34,7 +34,7 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
    - how many sessions run there: they keep the old groove until they restart or resume.
 
    Options: upgrade now, or not now (stop).
-5. **Update the plugin for that repo:** `cd <path> && claude plugin update groove@groove --scope project` (`--scope user` if that is where it's installed). Run groovespaces.py again: `plugin_installed` must now be the new version.
+5. **Update the plugin for that repo:** change into `<path>` with its own command, then run `claude plugin update groove@groove --scope project` (`--scope user` if that is where it's installed). Not `cd <path> && …`: Windows PowerShell 5.1 has no `&&`. Run groovespaces.py again: `plugin_installed` must now be the new version.
 6. **Migrate the repo state** in a fresh pane, so the new plugin's skills run:
    - open the pane next to this one: `herdr pane split --current --direction down --cwd <path> --no-focus`, and note the pane ID it returns;
    - start Claude there: `herdr agent start upgrade-<name> --kind claude --pane <pane id>`, using the name in lowercase, letters, digits and dashes only;
@@ -80,7 +80,7 @@ grooveherdr has two sides that update separately: the Claude Code plugin (this s
 
 1. **Check.** Run `claude plugin marketplace update groove`, so the newest release is known. Then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --json` and read `grooveherdr`: `installed` and `available` on each side, `projects` (the folders the Claude Code side is installed for), `behind`. If nothing is behind, say so and stop.
 2. **Ask** with AskUserQuestion. Show the version change on each side. Updating is safe while agents work, because neither side touches them.
-3. **Claude Code side:** for each folder in `projects`, run `cd <folder> && claude plugin update grooveherdr@groove --scope project` (`--scope user` if that's where it's installed).
+3. **Claude Code side:** for each folder in `projects`, change into it with its own command, then run `claude plugin update grooveherdr@groove --scope project` (`--scope user` if that's where it's installed). Not `cd <folder> && …`: Windows PowerShell 5.1 has no `&&`.
 4. **herdr side:** `herdr plugin update grooveherdr -y`.
 5. **Pick it up.** Run groovespaces.py again: `behind` must be empty.
    - **This session and the board** still run the old code. A herdr restart moves both: the session resumes with the new skills, and `restart_herdr.py` starts the board again from the new plugin.

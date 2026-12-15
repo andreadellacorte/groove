@@ -3,6 +3,7 @@ import json
 import os
 import py_compile
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,19 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from helpers import ROOT, frontmatter, locale_encoded
+
+# Never the real herdr. These tests fake it with sh scripts named `herdr` put first on PATH, which Windows can't run:
+# there the real herdr ran instead, and in a herdr pane it reached the live server and typed into its panes (#91). So
+# on Windows the real one is taken off PATH, and herdr's variables point at a server that isn't there. (The tests
+# that need the fake still fail on Windows; CI runs them on Linux and macOS.)
+if os.name == "nt":
+    for _k in [k for k in os.environ if k.startswith("HERDR_")]:
+        del os.environ[_k]
+    os.environ["HERDR_SOCKET_PATH"] = os.path.join(tempfile.mkdtemp(prefix="grooveherdr-no-server-"), "herdr.sock")
+    while shutil.which("herdr"):
+        _dir = os.path.normcase(os.path.dirname(os.path.abspath(shutil.which("herdr"))))
+        os.environ["PATH"] = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
+                                             if d and os.path.normcase(os.path.abspath(d)) != _dir)
 
 # grooveherdr's scripts keep state (the registry, the board's seen marks, the watch) in a state folder: point every
 # script these tests run at a throwaway one, so a local test run never writes into the real one.
@@ -537,6 +551,48 @@ class Procs(unittest.TestCase):
         finally:
             os.environ["PATH"] = saved
 
+    def test_split_line_keeps_windows_backslashes(self):
+        windows = self.p.WINDOWS
+        try:
+            self.p.WINDOWS = True
+            self.assertEqual(self.p.split_line(r'--add-dir C:\Users\me "C:\Program Files\x" --x=\\srv\share'),
+                             ["--add-dir", r"C:\Users\me", r"C:\Program Files\x", r"--x=\\srv\share"])
+            self.p.WINDOWS = False
+            self.assertEqual(self.p.split_line(r'--model opus "a b" c\ d'), ["--model", "opus", "a b", "c d"])
+            self.assertEqual(self.p.split_line(""), [])
+            self.assertEqual(self.p.split_line("--x #y"), ["--x", "#y"], "no comments, as shlex.split")
+        finally:
+            self.p.WINDOWS = windows
+
+    def test_start_detached(self):
+        p = self.p.start_detached([sys.executable, "-c", "print(1)"], stdout=subprocess.PIPE)
+        self.assertEqual(p.communicate(timeout=30)[0].strip(), b"1")
+
+    def test_kill_tree_takes_the_children_too(self):
+        """#91: on a timeout, a command started with detached() goes with everything it started; on Windows,
+        killpg didn't exist and git under claude or gh was left running."""
+        t = Path(tempfile.mkdtemp())
+        child = "import time; time.sleep(60)"
+        parent = ("import subprocess, sys, time; c = subprocess.Popen([sys.executable, '-c', {!r}]); "
+                  "open({!r}, 'w').write(str(c.pid)); time.sleep(60)").format(child, str(t / "child.pid"))
+        p = subprocess.Popen([sys.executable, "-c", parent], **self.p.detached())
+        try:
+            for _ in range(100):
+                if (t / "child.pid").exists() and (t / "child.pid").read_text():
+                    break
+                time.sleep(0.1)
+            grandchild = int((t / "child.pid").read_text())
+            self.assertTrue(self.p.pid_alive(grandchild))
+            self.assertTrue(self.p.kill_tree(p.pid))
+            p.wait(timeout=15)
+            for _ in range(50):
+                if not self.p.pid_alive(grandchild):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(self.p.pid_alive(grandchild), "the child it started went too")
+        finally:
+            p.kill()
+
     def test_pid_alive_never_kills(self):
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         try:
@@ -560,6 +616,17 @@ class Procs(unittest.TestCase):
             self.assertEqual(self.p.detached(), {"start_new_session": True})
         p = subprocess.Popen([sys.executable, "-c", "print(1)"], stdout=subprocess.PIPE, **self.p.detached())
         self.assertEqual(p.communicate()[0].strip(), b"1")
+
+
+class NeverTheRealHerdr(unittest.TestCase):
+    """#91: on Windows, where the fake herdr can't run, the real one is out of reach."""
+
+    def test_no_real_herdr(self):
+        if os.name != "nt":
+            self.skipTest("the fake herdr runs here, first on PATH")
+        self.assertIsNone(shutil.which("herdr"))
+        self.assertFalse(os.path.exists(os.environ["HERDR_SOCKET_PATH"]))
+        self.assertNotIn("HERDR_PANE_ID", os.environ)
 
 
 class NoConsoleWindows(unittest.TestCase):
@@ -639,6 +706,27 @@ class WindowsRunner(unittest.TestCase):
         p = subprocess.run([sys.executable, path, "groovespaces.py", "--no-such-flag"], capture_output=True,
                            text=True, env=dict(os.environ, PATH=empty))
         self.assertEqual(p.returncode, 2, "the script's exit code comes back")
+
+    def test_run_py_starts_a_reloading_script_again(self):
+        """#91: the board reloads by exiting with RELOAD under run.py, which starts it again, instead of running the
+        next board as its child (one more pair of Pythons per reload)."""
+        plugin = Path(tempfile.mkdtemp())
+        (plugin / "scripts").mkdir()
+        (plugin / "scripts" / "flaky.py").write_text(
+            "import os, sys\n"
+            "log = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'runs.log')\n"
+            "open(log, 'a').write(os.environ.get('GROOVEHERDR_RELOAD', '-') + ' ' + ' '.join(sys.argv[1:]) + '\\n')\n"
+            "sys.exit({} if len(open(log).read().splitlines()) < 3 else 4)\n".format(self.runner.RELOAD))
+        here = self.runner.HERE
+        self.runner.HERE = str(plugin / "scripts")  # run.py falls back to the folder it was written from
+        try:
+            path = self.runner.ensure_runner()
+        finally:
+            self.runner.HERE = here
+        p = subprocess.run([sys.executable, path, "flaky.py", "a"], capture_output=True, text=True,
+                           env=dict(os.environ, PATH=tempfile.mkdtemp()), timeout=60)
+        self.assertEqual(p.returncode, 4, p.stderr)
+        self.assertEqual((plugin / "scripts" / "runs.log").read_text().splitlines(), ["75 a"] * 3)
 
     def test_tab_bar_and_keys(self):
         import setup
@@ -2972,6 +3060,13 @@ class Coordination(unittest.TestCase):
         self.assertIn("compact", hooks["matcher"])
         script = re.search(r"\$\{CLAUDE_PLUGIN_ROOT\}/(hooks/[\w.-]+)", hooks["hooks"][0]["command"]).group(1)
         self.assertTrue((HERDR / script).is_file())
+
+    def test_every_hook_script_is_registered(self):
+        """#91: 0.15.0 put coordination.py in hooks.json in place of home-guard.py, and the home guard stopped."""
+        text = (HERDR / "hooks" / "hooks.json").read_text(encoding="utf-8")
+        for f in sorted((HERDR / "hooks").glob("*.py")):
+            with self.subTest(hook=f.name):
+                self.assertIn('"${{CLAUDE_PLUGIN_ROOT}}/hooks/{}"'.format(f.name).replace('"', '\\"'), text)
 
 
 NEW_HERDR = """#!{python}

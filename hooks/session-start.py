@@ -26,7 +26,20 @@ sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
 WINDOWS = os.name == "nt"
 WINDOWS_RULE = ('On Windows, run the `python3 ...` commands skills give as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/py" ...`: '
                 '`python3` may be the Microsoft Store placeholder.')
-from groove import Frontmatter, config, legacy_setup, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
+from groove import NO_WINDOW, Frontmatter, config, legacy_setup, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
+
+
+def python3_works() -> bool:
+    """Whether `python3` runs a real Python 3.9 or later, not the Microsoft Store placeholder. Where it does, the
+    skills' `python3 ...` commands match their allowed-tools as they are, and the Windows rule would only bring
+    permission prompts (#91)."""
+    import subprocess
+    try:
+        return subprocess.run(["python3", "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)"],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              creationflags=NO_WINDOW, timeout=5).returncode == 0
+    except Exception:
+        return False
 
 
 def rules(cfg: Frontmatter) -> str:
@@ -46,7 +59,7 @@ def rules(cfg: Frontmatter) -> str:
                           if graph else "")
             text = text.replace("{mode}", mode).replace("{graph}", graph_line)
         out.append(text)
-    if WINDOWS:
+    if WINDOWS and not python3_works():
         out.append(WINDOWS_RULE.replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN_ROOT.replace("\\", "/")))
     return "\n\n".join(out)
 
