@@ -19,6 +19,22 @@ SESSION_START = HOOKS / "session-start.py"
 SYSTEM_PATH = "/usr/bin:/bin" if os.name != "nt" else os.pathsep.join(
     dict.fromkeys(os.path.dirname(p) for p in (shutil.which("git"), shutil.which("sh"), sys.executable) if p))
 
+def locale_encoded(text):
+    """The subprocess calls with text=True and the open() calls of text files in Python source that leave the encoding
+    to the locale: cp1252 on Windows without PYTHONUTF8 (#91)."""
+    def spans(pattern):  # each match through its closing parenthesis, however deep the nesting
+        for m in re.finditer(pattern, text):
+            depth, i = 1, m.end()
+            while depth and i < len(text):
+                depth += {"(": 1, ")": -1}.get(text[i], 0)
+                i += 1
+            yield text[m.start():i]
+    calls = [s for s in spans(r"subprocess\.\w+\(") if "text=True" in s and "encoding=" not in s]
+    opens = [s for s in spans(r"(?<![\w.])open\(")
+             if "encoding=" not in s and not re.search(r",\s*['\"][rwa]?b['\"]", s)]
+    return calls + opens
+
+
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "groove-tests", "GIT_AUTHOR_EMAIL": "tests@example.com",
     "GIT_COMMITTER_NAME": "groove-tests", "GIT_COMMITTER_EMAIL": "tests@example.com",

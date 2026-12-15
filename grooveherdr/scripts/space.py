@@ -37,7 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import procs  # noqa: E402
 import runner  # noqa: E402
-from common import herdr  # noqa: E402
+from common import herdr, herdr_text  # noqa: E402
 
 AGENT = "grooveherdr"
 
@@ -48,7 +48,7 @@ def config_path():
 
 def load_config():
     try:
-        with open(config_path()) as f:
+        with open(config_path(), encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return {}
@@ -57,7 +57,7 @@ def load_config():
 def save_config(cfg):
     p = config_path()
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w") as f:
+    with open(p, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
         f.write("\n")
     return p
@@ -139,10 +139,22 @@ def run_board(pane_id):
     return herdr("pane", "run", pane_id, procs.command_line(argv, procs.pane_shell(foreground_names(pane_id))))
 
 
+BOARD_HEADER = "grooveherdr board ·"  # the first line the board draws, curses or plain text
+
+
 def board_running(pane_id):
+    """Whether the board runs in the pane: board.py in its foreground processes, or else, unless only a shell runs
+    there, the board's header on its screen. On Windows process-info can come back without argv, and the launch
+    command typed into a live board went to a session as a message (#91)."""
     code, data = herdr("pane", "process-info", "--pane", pane_id)
-    procs = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
-    return any("board.py" in " ".join(p.get("argv") or [p.get("name", "")]) for p in procs)
+    found = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
+    if any("board.py" in " ".join(p.get("argv") or [p.get("name", "")]) for p in found):
+        return True
+    names = {shell_name((p.get("argv") or [p.get("name", "")])[0] or p.get("name", "")) for p in found}
+    if names and names <= SHELLS:
+        return False
+    code, screen = herdr_text("pane", "read", pane_id, "--source", "visible")
+    return code == 0 and BOARD_HEADER in screen
 
 
 def ensure_board(workspace_id):
@@ -164,7 +176,7 @@ def board_modal():
     crashed with one open) doesn't count, so it can't hold reloads off for good."""
     import groovespaces
     try:
-        with open(os.path.join(groovespaces.state_dir(), "board-modal")) as f:
+        with open(os.path.join(groovespaces.state_dir(), "board-modal"), encoding="utf-8") as f:
             pid = int(f.read().strip())
         return pid if procs.pid_alive(pid) else None
     except Exception:
@@ -224,7 +236,7 @@ def ensure_home_settings(home):
     the file are kept; a file that isn't valid JSON is left alone. Returns a line to report, or ""."""
     path = os.path.join(home, ".claude", "settings.local.json")
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except FileNotFoundError:
         data = {}
@@ -237,7 +249,7 @@ def ensure_home_settings(home):
         return ""
     env.update(HOME_ENV)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
         f.write("\n")
     return "worklog gate off for the home's sessions ({})".format(path)

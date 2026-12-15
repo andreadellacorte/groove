@@ -77,7 +77,7 @@ def run_bounded(cmd, timeout):
     import signal
     try:
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                             text=True, start_new_session=True)
+                             text=True, encoding="utf-8", errors="replace", start_new_session=True)
     except Exception:
         return 1, ""
     try:
@@ -411,7 +411,7 @@ def coordinator_home():
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import runner
-        with open(os.path.join(runner.config_dir(), "space.json")) as f:
+        with open(os.path.join(runner.config_dir(), "space.json"), encoding="utf-8") as f:
             home = json.load(f).get("home") or ""
         return os.path.realpath(home) if home else ""
     except Exception:

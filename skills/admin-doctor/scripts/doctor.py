@@ -113,7 +113,7 @@ def plugin_install_records():
     or groove running from somewhere the records don't name (a checkout loaded with --plugin-dir)."""
     home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     try:
-        with open(os.path.join(home, "plugins", "installed_plugins.json")) as f:
+        with open(os.path.join(home, "plugins", "installed_plugins.json"), encoding="utf-8") as f:
             records = json.load(f).get("plugins", {}).get("groove@groove", [])
     except Exception:
         return None

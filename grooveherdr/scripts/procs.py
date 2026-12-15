@@ -1,5 +1,8 @@
 """Processes and command lines, per platform (#66): what differs between Linux and macOS and Windows.
 
+  NO_WINDOW                 creationflags for a console program run in the background: no console window of its own
+                            on Windows (CREATE_NO_WINDOW), 0 elsewhere. Every subprocess call passes it (#91).
+  resolve(argv)             argv with a Windows .cmd or .bat shim (npm's claude.cmd, backlog.cmd) as a full path.
   pid_alive(pid)            whether a process runs. Not os.kill(pid, 0): on Windows that terminates the process.
   detached()                Popen keyword arguments for a process that outlives its caller's session or console.
   command_line(argv, shell) argv as one line for a shell to run: "sh" (POSIX quoting), "powershell" or "cmd".
@@ -10,13 +13,37 @@ Python 3.9, standard library only.
 from __future__ import annotations
 
 import os
+import re
 import shlex
+import shutil
 import subprocess
 import sys
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, List, Sequence
 
 # Callers decide on WINDOWS (tests switch it); pid_alive() and detached() call the OS, so they ask sys.platform.
 WINDOWS = os.name == "nt"
+
+# A console program started from a process with no visible console opens a window of its own on Windows: herdr, git
+# and gh flashed on screen every tick (#91). With CREATE_NO_WINDOW it gets a hidden console, which its own children
+# share. A no-op when the caller already has a console; 0 (no flags) on Linux and macOS.
+NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+
+
+# What cmd.exe, which runs a .cmd or .bat file, reads in its arguments however they're quoted
+CMD_SPECIAL = re.compile(r'["&|<>^%!()\r\n]')
+
+
+def resolve(argv: Sequence[str]) -> List[str]:
+    """argv, with its program as the full path of a .cmd or .bat file when that's what it is on Windows: subprocess
+    finds only .exe files on PATH, so ["backlog", ...] raised FileNotFoundError for npm's backlog.cmd (#91). Only when
+    no argument has a character cmd.exe would read: otherwise argv as it is."""
+    cmd = list(argv)
+    if sys.platform != "win32" or not cmd:
+        return cmd
+    found = shutil.which(cmd[0])
+    if found and found.lower().endswith((".cmd", ".bat")) and not any(CMD_SPECIAL.search(a) for a in cmd[1:]):
+        cmd[0] = found
+    return cmd
 
 
 def pid_alive(pid: int | str) -> bool:
@@ -47,10 +74,11 @@ def pid_alive(pid: int | str) -> bool:
 
 
 def detached() -> dict[str, Any]:
-    """Its own session on Linux and macOS; on Windows its own process group with no console, so closing the pane or
-    stopping herdr doesn't take it down."""
+    """Its own session on Linux and macOS; on Windows its own process group, so closing the pane or stopping herdr
+    doesn't take it down, with a hidden console. Not DETACHED_PROCESS: a process with no console at all opens a
+    visible console window for every console program it runs (#91)."""
     if sys.platform == "win32":
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | 0x00000008}  # DETACHED_PROCESS
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | NO_WINDOW}
     return {"start_new_session": True}
 
 
@@ -65,12 +93,13 @@ def command_line(argv: Sequence[str], shell: str = "sh") -> str:
 
 def pane_shell(names: Iterable[str]) -> str:
     """"powershell", "cmd" or "sh" for a pane whose foreground processes have these names (basenames, no .exe). With
-    nothing to go on: PowerShell on Windows, herdr's default shell there, else sh."""
+    no shell among them: PowerShell on Windows, herdr's default shell there (sh quoting does nothing in it, #91), else
+    sh."""
     names = {n.lower() for n in names}
     if names & {"powershell", "pwsh"}:
         return "powershell"
     if "cmd" in names:
         return "cmd"
-    if names:
+    if names & {"sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "-zsh", "-bash", "login"}:
         return "sh"
     return "powershell" if WINDOWS else "sh"

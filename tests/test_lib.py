@@ -4,7 +4,7 @@ import sys
 import unittest
 from datetime import date
 
-from helpers import ROOT, SKILLS, make_repo, run_hook, with_section, INDEX
+from helpers import ROOT, SKILLS, make_repo, run_hook, with_section, INDEX, locale_encoded
 
 sys.path.insert(0, str(ROOT / "lib"))
 import groove  # noqa: E402
@@ -174,6 +174,22 @@ class Syntax(unittest.TestCase):
         for f in [ROOT / "lib" / "groove.py"] + sorted(SKILLS.glob("*/scripts/*.py")) + sorted((ROOT / "scripts").glob("*.py")):
             with self.subTest(file=f.relative_to(ROOT).as_posix()):
                 ast.parse(f.read_text(), feature_version=(3, 9))
+
+    def test_resolve_twins_procs(self):
+        """lib/groove.py's resolve() is grooveherdr's procs.resolve(): the same code (#91)."""
+        import inspect
+        sys.path.insert(0, str(ROOT / "grooveherdr" / "scripts"))
+        import procs
+        body = lambda f: inspect.getsource(f).split('"""')[-1]  # noqa: E731  past the docstring
+        self.assertEqual(body(groove.resolve), body(procs.resolve))
+        self.assertEqual(groove.CMD_SPECIAL.pattern, procs.CMD_SPECIAL.pattern)
+
+    def test_utf8_not_the_locale(self):
+        """#91: command output and text files are UTF-8, not the Windows code page."""
+        for f in [ROOT / "lib" / "groove.py"] + sorted((ROOT / "hooks").glob("*.py")) + \
+                sorted(SKILLS.glob("*/scripts/*.py")) + sorted((ROOT / "scripts").glob("*.py")):
+            with self.subTest(file=f.relative_to(ROOT).as_posix()):
+                self.assertEqual(locale_encoded(f.read_text(encoding="utf-8")), [])
 
 
 if __name__ == "__main__":

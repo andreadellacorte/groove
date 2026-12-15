@@ -172,7 +172,8 @@ def check(text):
         f.write(text)
         path = f.name
     try:
-        p = subprocess.run(["herdr", "config", "check"], capture_output=True, text=True, timeout=20,
+        p = subprocess.run(["herdr", "config", "check"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=20,
                            env=dict(os.environ, HERDR_CONFIG_PATH=path))
         out = (p.stdout + p.stderr).strip()
         return p.returncode == 0 and "error" not in out.lower(), out
@@ -201,7 +202,8 @@ def set_home(home):
 
 def reload_herdr():
     try:
-        p = subprocess.run(["herdr", "server", "reload-config"], capture_output=True, text=True, timeout=20,
+        p = subprocess.run(["herdr", "server", "reload-config"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=20,
                            stdin=subprocess.DEVNULL)
         return "herdr reloaded" if p.returncode == 0 else "herdr isn't running: it reads the settings when it starts"
     except Exception:
@@ -220,7 +222,7 @@ def main():
         print(block(), end="")
         return
     try:
-        current = open(a.config).read()
+        current = open(a.config, encoding="utf-8").read()
     except FileNotFoundError:
         current = ""
     base = without_block(current) if current.strip() else ""
@@ -250,10 +252,10 @@ def main():
     if converted:
         backup = a.config + ".bak-grooveherdr"
         if not os.path.exists(backup):
-            with open(backup, "w") as f:
+            with open(backup, "w", encoding="utf-8") as f:
                 f.write(current)
         print("rewrote tab_bar_right as [[ui.tab_bar_right]] tables (the old file is in {})".format(backup))
-    with open(a.config, "w") as f:
+    with open(a.config, "w", encoding="utf-8") as f:
         f.write(new)
     print("{} {}".format("added grooveherdr to" if a.cmd == "install" else "removed grooveherdr from", a.config))
     print("herdr not reloaded (--no-reload)" if a.no_reload else reload_herdr())

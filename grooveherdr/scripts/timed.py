@@ -231,7 +231,8 @@ def cmd_add(a):
         import records
         import subprocess
         where = os.path.abspath(a.where)
-        top = subprocess.run(["git", "-C", where, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+        top = subprocess.run(["git", "-C", where, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace")
         root = top.stdout.strip() if top.returncode == 0 and top.stdout.strip() else where
         d = records.decision(root, a.decision)
         if not d:

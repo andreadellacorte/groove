@@ -16,14 +16,20 @@ groove's lib/groove.py (it installs as its own plugin), so read() and version_tu
   herdr_call(*args)       (ok, the answer's `result`): ok when herdr exits 0 and reports no error
   herdr_json(*args)       the answer's `result`, {} when it failed
 
-Every command gets no stdin, so a hook or the board can't hang on one waiting for input. Python 3.9, standard
+Every command gets no stdin, so a hook or the board can't hang on one waiting for input, and on Windows no console
+window of its own (procs.NO_WINDOW, #91). Python 3.9, standard
 library only.
 """
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import sys
 from typing import Any, Dict, Optional, Sequence, Tuple
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from procs import NO_WINDOW, resolve  # noqa: E402
 
 
 def read(path: str, default: str = "") -> str:
@@ -63,8 +69,9 @@ def version_tuple(v: object) -> Tuple[int, ...]:
 
 def run(cmd: Sequence[str], cwd: Optional[str] = None, timeout: float = 10) -> Tuple[int, str]:
     try:
-        p = subprocess.run(list(cmd), cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                           timeout=timeout)
+        p = subprocess.run(resolve(cmd), cwd=cwd, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                           creationflags=NO_WINDOW, timeout=timeout)
         return p.returncode, p.stdout
     except Exception:
         return 1, ""
@@ -73,8 +80,9 @@ def run(cmd: Sequence[str], cwd: Optional[str] = None, timeout: float = 10) -> T
 def run_all(cmd: Sequence[str], cwd: Optional[str] = None, env: Optional[Dict[str, str]] = None,
             timeout: float = 60) -> Tuple[int, str]:
     try:
-        p = subprocess.run(list(cmd), cwd=cwd, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                           timeout=timeout)
+        p = subprocess.run(resolve(cmd), cwd=cwd, env=env, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                           creationflags=NO_WINDOW, timeout=timeout)
         return p.returncode, ((p.stdout or "") + (p.stderr or "")).strip()
     except Exception as e:
         return 127, str(e)
@@ -82,8 +90,9 @@ def run_all(cmd: Sequence[str], cwd: Optional[str] = None, env: Optional[Dict[st
 
 def herdr_text(*args: str, timeout: float = 15) -> Tuple[int, str]:
     try:
-        p = subprocess.run(["herdr", *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                           timeout=timeout)
+        p = subprocess.run(["herdr", *args], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                           creationflags=NO_WINDOW, timeout=timeout)
         return p.returncode, p.stdout if (p.stdout or "").strip() else p.stderr
     except Exception as e:
         return 1, str(e)

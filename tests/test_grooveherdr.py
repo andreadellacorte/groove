@@ -11,7 +11,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from helpers import ROOT, frontmatter
+from helpers import ROOT, frontmatter, locale_encoded
 
 # grooveherdr's scripts keep state (the registry, the board's seen marks, the watch) in a state folder: point every
 # script these tests run at a throwaway one, so a local test run never writes into the real one.
@@ -352,6 +352,32 @@ class PlatformDirs(unittest.TestCase):
         os.environ.pop("APPDATA")
         self.assertEqual(self.d.config_home(), os.path.join(os.path.expanduser("~"), "AppData", "Roaming"))
 
+    def test_windows_moves_the_old_state_folder_once(self):
+        """#91: 0.15.1 moved the Windows state folder to %LOCALAPPDATA%; the state still in ~/.local/state moves
+        there the first time, and never over a folder that exists."""
+        self.d.WINDOWS = True
+        home = Path(tempfile.mkdtemp())
+        for k in ("HOME", "USERPROFILE"):  # a throwaway home: never the real ~/.local/state
+            self.addCleanup(os.environ.__setitem__ if k in os.environ else os.environ.pop, k, *(
+                [os.environ[k]] if k in os.environ else [None]))
+        os.environ.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "AppData" / "Local"))
+        old = home / ".local" / "state" / "grooveherdr"
+        old.mkdir(parents=True)
+        (old / "watch.json").write_text('{"daily_woken": "2026-12-15"}')
+        new = Path(self.d.state_dir())
+        self.assertEqual(new, home / "AppData" / "Local" / "grooveherdr")
+        self.assertEqual((new / "watch.json").read_text(), '{"daily_woken": "2026-12-15"}')
+        self.assertFalse(old.exists())
+        old.mkdir(parents=True)  # an old folder back again doesn't overwrite the new one
+        (old / "watch.json").write_text("{}")
+        self.d.state_dir()
+        self.assertEqual((new / "watch.json").read_text(), '{"daily_woken": "2026-12-15"}')
+        self.assertTrue((old / "watch.json").exists())
+        self.d.WINDOWS = False  # and Linux and macOS never move it
+        os.environ["XDG_STATE_HOME"] = str(home / "xdg")
+        self.d.state_dir()
+        self.assertFalse((home / "xdg" / "grooveherdr").exists())
+
     def test_xdg_and_herdr_variables_win(self):
         for windows in (False, True):
             self.d.WINDOWS = windows
@@ -479,6 +505,37 @@ class Procs(unittest.TestCase):
         self.assertEqual(self.p.pane_shell({"cmd"}), "cmd")
         self.assertEqual(self.p.pane_shell({"bash"}), "sh")
         self.assertEqual(self.p.pane_shell(set()), "powershell" if os.name == "nt" else "sh", "nothing to go on")
+        windows = self.p.WINDOWS
+        try:  # #91: a name that's no shell (python, herdr's own) is no reason for sh quoting, which PowerShell ignores
+            self.p.WINDOWS = True
+            self.assertEqual(self.p.pane_shell({"python"}), "powershell")
+            self.assertEqual(self.p.pane_shell({"bash", "python"}), "sh", "Git Bash")
+            self.p.WINDOWS = False
+            self.assertEqual(self.p.pane_shell({"python"}), "sh")
+        finally:
+            self.p.WINDOWS = windows
+
+    def test_resolve_finds_cmd_shims_on_windows(self):
+        """#91: subprocess finds only .exe files on PATH, so npm's backlog.cmd or claude.cmd raised FileNotFoundError.
+        Its full path goes in argv[0], unless an argument holds something cmd.exe would read."""
+        t = Path(tempfile.mkdtemp())
+        (t / "shim.cmd").write_text("@echo %*\r\n")
+        saved = os.environ["PATH"]
+        os.environ["PATH"] = "{}{}{}".format(t, os.pathsep, saved)
+        try:
+            if sys.platform == "win32":
+                argv = self.p.resolve(["shim", "task", "list"])
+                self.assertEqual(os.path.normcase(argv[0]), os.path.normcase(str(t / "shim.cmd")))
+                self.assertEqual(argv[1:], ["task", "list"])
+                self.assertEqual(subprocess.run(argv, capture_output=True, text=True).stdout.strip(), "task list")
+                for risky in ("a & del x", "100%", "say \"hi\"", "x | y", "line\nbreak"):
+                    self.assertEqual(self.p.resolve(["shim", risky]), ["shim", risky], risky)
+                self.assertEqual(self.p.resolve(["git", "--version"])[0], "git", ".exe files are left as they are")
+            else:
+                self.assertEqual(self.p.resolve(["shim", "task"]), ["shim", "task"])
+            self.assertEqual(self.p.resolve([]), [])
+        finally:
+            os.environ["PATH"] = saved
 
     def test_pid_alive_never_kills(self):
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
@@ -495,11 +552,57 @@ class Procs(unittest.TestCase):
 
     def test_detached(self):
         if os.name == "nt":
-            self.assertIn("creationflags", self.p.detached())
+            # #91: a hidden console, not DETACHED_PROCESS (0x8), whose children each open a visible console window
+            flags = self.p.detached()["creationflags"]
+            self.assertEqual(flags, subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW)
+            self.assertFalse(flags & 0x00000008)
         else:
             self.assertEqual(self.p.detached(), {"start_new_session": True})
         p = subprocess.Popen([sys.executable, "-c", "print(1)"], stdout=subprocess.PIPE, **self.p.detached())
         self.assertEqual(p.communicate()[0].strip(), b"1")
+
+
+class NoConsoleWindows(unittest.TestCase):
+    """#91: on Windows no command grooveherdr or groove runs opens a console window of its own."""
+
+    def test_no_window_flag(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import procs
+        self.assertEqual(procs.NO_WINDOW, 0x08000000 if sys.platform == "win32" else 0)
+        self.assertIn('NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0',
+                      (ROOT / "lib" / "groove.py").read_text(encoding="utf-8"), "lib/groove.py's twin")
+
+    def test_every_subprocess_call_hides_its_window(self):
+        for f in [ROOT / "lib" / "groove.py", SCRIPTS / "common.py", SCRIPTS / "runner.py",
+                  SCRIPTS / "restart_herdr.py"]:
+            text = f.read_text(encoding="utf-8")
+            for call in re.findall(r"subprocess\.(?:run|Popen)\((?:[^()]|\([^()]*\))*\)", text):
+                self.assertRegex(call, r"creationflags|procs\.detached\(\)", "{}: {}".format(f.name, call))
+
+    def test_utf8_not_the_locale(self):
+        """#91: command output and text files are UTF-8, not the Windows code page."""
+        for f in sorted(SCRIPTS.glob("*.py")) + sorted((HERDR / "hooks").glob("*.py")):
+            with self.subTest(file=f.name):
+                self.assertEqual(locale_encoded(f.read_text(encoding="utf-8")), [])
+
+    def test_config_dir_asks_herdr_once(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import runner
+        calls = []
+
+        class Done:
+            stdout = "/from/herdr\n"
+
+        saved_run, saved_env, saved_cache = runner.subprocess.run, os.environ.pop("HERDR_PLUGIN_CONFIG_DIR", None), \
+            runner._reported
+        runner.subprocess.run, runner._reported = (lambda *a, **k: calls.append(a) or Done()), None
+        try:
+            self.assertEqual([runner.config_dir() for _ in range(5)], ["/from/herdr"] * 5)
+            self.assertEqual(len(calls), 1)
+        finally:
+            runner.subprocess.run, runner._reported = saved_run, saved_cache
+            if saved_env is not None:
+                os.environ["HERDR_PLUGIN_CONFIG_DIR"] = saved_env
 
 
 class WindowsRunner(unittest.TestCase):
@@ -985,7 +1088,9 @@ elif args[:2] == ["pane", "list"]:
     out({{"panes": panes}})
 elif args[:2] == ["pane", "process-info"]:
     argv = ["python3", "/x/scripts/board.py"] if st["running"] else ["zsh"]
-    out({{"process_info": {{"foreground_processes": [{{"argv": argv}}]}}}})
+    out({{"process_info": {{"foreground_processes": [] if st.get("no_argv") else [{{"argv": argv}}]}}}})
+elif args[:2] == ["pane", "read"]:
+    print("grooveherdr board · 1 spaces · 2 sessions · 0 need you" if st["running"] else "PS C:\\> ")
 elif args[:2] == ["pane", "run"]:
     st["running"] = True
     st["starts"] = st.get("starts", 0) + 1
@@ -1028,6 +1133,17 @@ class SpaceBoard(unittest.TestCase):
         result, calls = self.board({"space": True, "running": True})
         self.assertEqual(result["board"], "running")
         self.assertFalse(any(c.startswith("pane run") for c in calls))
+
+    def test_a_board_herdr_shows_no_process_for_is_known_by_its_screen(self):
+        """#91: on Windows process-info can come back empty; the launch command typed into a live board went to a
+        session as a message. The board's header on screen says it runs."""
+        result, calls = self.board({"space": True, "running": True, "no_argv": True})
+        self.assertEqual(result["board"], "running")
+        self.assertFalse(any(c.startswith("pane run") for c in calls), calls)
+        result, calls = self.board({"space": True, "running": False, "no_argv": True})
+        self.assertEqual(result["board"], "restarted", "no header: a bare shell gets the board")
+        result, calls = self.board({"space": True, "running": False})
+        self.assertFalse(any(c.startswith("pane read") for c in calls), "a shell in the foreground needs no screen")
 
     def test_no_space_creates_nothing(self):
         result, _ = self.board({"space": False, "running": False})
@@ -1774,6 +1890,27 @@ class Relay(unittest.TestCase):
         self.assertEqual(self.r.unsent(self.TYPED), "half typed note")
         self.assertEqual(self.r.unsent("❯ an earlier message\n⏺ reply\n───\n❯\xa0\n───"), "",
                          "the input line is the last one; earlier messages don't count")
+
+    def test_unsent_never_raises_and_knows_every_dim(self):
+        """#91: a ❯ the dim code removes raised IndexError; a dim run ended by 22, and a grey placeholder, read as
+        typed text."""
+        cases = {
+            '\x1b[2m❯\x1b[22m Try "hello"\n': "",  # the ❯ itself dim: nothing typed
+            '\x1b[2mx ❯ Try "x"\x1b[0m\n': "",
+            '❯ \x1b[90mTry "edit foo"\x1b[39m\n': "",  # grey, not dim
+            '❯ \x1b[38;5;8mTry "edit foo"\x1b[0m': "",
+            '❯ \x1b[38;5;244mTry "edit foo"\x1b[0m': "",
+            '❯ \x1b[38;2;128;128;128mTry "edit foo"\x1b[0m': "",
+            '❯ \x1b[2mTry "x"\x1b[22m': "",
+            '❯ \x1b[1;2mTry "x"\x1b[m': "",
+            '❯ \x1b[2mTry "x"\x1b[22mtyped': "typed",  # what comes after the dim run counts
+            '❯ \x1b[90mTry\x1b[39m \x1b[32mgreen text\x1b[0m': "green text",
+            '❯ \x1b[38;2;200;100;50mcoloured\x1b[0m': "coloured",
+            '❯ \x1b[2': "\x1b[2",  # a cut-off code is no code
+            "\x1b[2m❯": "",
+        }
+        for screen, typed in cases.items():
+            self.assertEqual(self.r.unsent(screen), typed, repr(screen))
 
     def send(self, *args, screens=None, status="idle"):
         t = Path(tempfile.mkdtemp())

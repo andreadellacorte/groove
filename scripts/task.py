@@ -35,7 +35,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import Task, is_done, project_root, read, task as read_task, tasks  # noqa: E402
+from groove import Task, is_done, project_root, read, resolve, task as read_task, tasks  # noqa: E402
 
 PRIORITY = {"critical": 0, "high": 1, "normal": 2, "": 2, "low": 3, "deferred": 4}
 GROOVE_FIELDS = ("kind", "repo", "worktree", "link", "session", "decisions")
@@ -52,8 +52,8 @@ def cli() -> bool:
 
 
 def run_cli(root: str, args: List[str]) -> str:
-    p = subprocess.run(["backlog"] + args + ["--plain"], cwd=root, capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL, timeout=60)
+    p = subprocess.run(resolve(["backlog"] + args + ["--plain"]), cwd=root, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=60)
     if p.returncode != 0:
         sys.exit("task: backlog {} failed: {}".format(args[1] if len(args) > 1 else "", (p.stderr or p.stdout).strip()))
     return p.stdout
@@ -138,7 +138,7 @@ def set_fields(path: str, fields: Dict[str, Any]) -> None:
                 else:
                     break
             lines[idx:end] = [new]
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(m.group(1) + "\n".join(lines) + "\n" + m.group(3) + text[m.end():])
 
 
@@ -153,7 +153,7 @@ def set_section(path: str, name: str, heading: str, body: str, append: bool = Fa
     else:
         text = text.rstrip("\n") + "\n\n## {}\n\n<!-- SECTION:{}:BEGIN -->\n{}\n<!-- SECTION:{}:END -->\n".format(
             heading, name, body, name)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
 
@@ -169,7 +169,7 @@ def write_ac(path: str, items: List[str]) -> None:
         text = re.sub(r"<!-- AC:BEGIN -->.*?<!-- AC:END -->", lambda _: block, text, flags=re.S)
     else:
         text = text.rstrip("\n") + "\n\n## Acceptance Criteria\n" + block + "\n"
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
 
@@ -206,7 +206,7 @@ def file_create(root: str, a: argparse.Namespace) -> str:
         fm["priority"] = a.priority
     if a.parent:
         fm["parent_task_id"] = a.parent
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write("---\n" + "".join("{}: {}\n".format(k, fm_value(v)) for k, v in fm.items()) + "---\n")
     if a.desc:
         set_section(path, "DESCRIPTION", "Description", a.desc)
