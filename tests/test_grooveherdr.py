@@ -495,11 +495,51 @@ class Procs(unittest.TestCase):
 
     def test_detached(self):
         if os.name == "nt":
-            self.assertIn("creationflags", self.p.detached())
+            # #91: a hidden console, not DETACHED_PROCESS (0x8), whose children each open a visible console window
+            flags = self.p.detached()["creationflags"]
+            self.assertEqual(flags, subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW)
+            self.assertFalse(flags & 0x00000008)
         else:
             self.assertEqual(self.p.detached(), {"start_new_session": True})
         p = subprocess.Popen([sys.executable, "-c", "print(1)"], stdout=subprocess.PIPE, **self.p.detached())
         self.assertEqual(p.communicate()[0].strip(), b"1")
+
+
+class NoConsoleWindows(unittest.TestCase):
+    """#91: on Windows no command grooveherdr or groove runs opens a console window of its own."""
+
+    def test_no_window_flag(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import procs
+        self.assertEqual(procs.NO_WINDOW, 0x08000000 if sys.platform == "win32" else 0)
+        self.assertIn('NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0',
+                      (ROOT / "lib" / "groove.py").read_text(encoding="utf-8"), "lib/groove.py's twin")
+
+    def test_every_subprocess_call_hides_its_window(self):
+        for f in [ROOT / "lib" / "groove.py", SCRIPTS / "common.py", SCRIPTS / "runner.py",
+                  SCRIPTS / "restart_herdr.py"]:
+            text = f.read_text(encoding="utf-8")
+            for call in re.findall(r"subprocess\.(?:run|Popen)\((?:[^()]|\([^()]*\))*\)", text):
+                self.assertRegex(call, r"creationflags|procs\.detached\(\)", "{}: {}".format(f.name, call))
+
+    def test_config_dir_asks_herdr_once(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import runner
+        calls = []
+
+        class Done:
+            stdout = "/from/herdr\n"
+
+        saved_run, saved_env, saved_cache = runner.subprocess.run, os.environ.pop("HERDR_PLUGIN_CONFIG_DIR", None), \
+            runner._reported
+        runner.subprocess.run, runner._reported = (lambda *a, **k: calls.append(a) or Done()), None
+        try:
+            self.assertEqual([runner.config_dir() for _ in range(5)], ["/from/herdr"] * 5)
+            self.assertEqual(len(calls), 1)
+        finally:
+            runner.subprocess.run, runner._reported = saved_run, saved_cache
+            if saved_env is not None:
+                os.environ["HERDR_PLUGIN_CONFIG_DIR"] = saved_env
 
 
 class WindowsRunner(unittest.TestCase):

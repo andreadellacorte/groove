@@ -49,7 +49,7 @@ def session_name(env):
     socket = os.environ.get("HERDR_SOCKET_PATH", "")
     try:
         out = subprocess.run(["herdr", "session", "list", "--json"], capture_output=True, text=True,
-                             env=env, timeout=10).stdout
+                             env=env, timeout=10, creationflags=procs.NO_WINDOW).stdout
         for s in json.loads(out).get("sessions", []):
             if socket and os.path.realpath(s.get("socket_path", "")) == os.path.realpath(socket):
                 return None if s.get("default") else s.get("name")
@@ -62,7 +62,7 @@ def session_info(name, env):
     """herdr's `session list` entry for the session (None: the default one), or {}."""
     try:
         out = subprocess.run(["herdr", "session", "list", "--json"], capture_output=True, text=True,
-                             env=env, timeout=10).stdout
+                             env=env, timeout=10, creationflags=procs.NO_WINDOW).stdout
         for s in json.loads(out).get("sessions", []):
             if (s.get("default") if name is None else s.get("name") == name):
                 return s
@@ -92,7 +92,7 @@ def restart_board(name, env, say, wait=60):
     space = os.path.join(os.path.dirname(os.path.abspath(__file__)), "space.py")
     try:
         p = subprocess.run([sys.executable, space, "board", "--wait", str(wait)], capture_output=True, text=True,
-                           env=board_env(name, env), timeout=wait + 30)
+                           env=board_env(name, env), timeout=wait + 30, creationflags=procs.NO_WINDOW)
         say("board: " + ((p.stdout or "").strip() or (p.stderr or "").strip() or "no answer from space.py"))
     except Exception as e:
         say("board: couldn't run space.py board ({})".format(e))
@@ -104,7 +104,8 @@ def restart_watch(name, env, say, since, wait=1800):
     watch = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.py")
     try:
         p = subprocess.run([sys.executable, watch, "ensure-loop", "--since", str(since), "--wait", str(wait)],
-                           capture_output=True, text=True, env=board_env(name, env), timeout=wait + 60)
+                           capture_output=True, text=True, env=board_env(name, env), timeout=wait + 60,
+                           creationflags=procs.NO_WINDOW)
         say("watch: " + ((p.stdout or "").strip() or (p.stderr or "").strip() or "no answer from watch.py"))
     except Exception as e:
         say("watch: couldn't run watch.py ensure-loop ({})".format(e))
@@ -209,7 +210,7 @@ def main():
 
     time.sleep(a.delay)
     say("stopping: " + " ".join(prefix + ["server", "stop"]))
-    subprocess.run(prefix + ["server", "stop"], env=env)
+    subprocess.run(prefix + ["server", "stop"], env=env, creationflags=procs.NO_WINDOW)
     for _ in range(120):
         if not running(name, env):
             break

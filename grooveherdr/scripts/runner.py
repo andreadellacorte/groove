@@ -58,7 +58,8 @@ FALLBACK = {fallback!r}
 
 def root():
     try:
-        out = subprocess.run(["herdr", "plugin", "list", "--json"], capture_output=True, text=True, timeout=15).stdout
+        out = subprocess.run(["herdr", "plugin", "list", "--json"], capture_output=True, text=True, timeout=15,
+                             creationflags=0x08000000 if os.name == "nt" else 0).stdout  # no console window (#91)
         for p in json.loads(out).get("result", {{}}).get("plugins", []):
             if p.get("plugin_id") == "grooveherdr" and os.path.isdir(os.path.join(p.get("plugin_root") or "", "scripts")):
                 return p["plugin_root"]
@@ -73,15 +74,23 @@ sys.exit(subprocess.call([sys.executable, os.path.join(root(), "scripts", sys.ar
 """
 
 
+_reported: Optional[str] = None  # what `herdr plugin config-dir` answered, asked once per process (#91)
+
+
 def config_dir(create: bool = False) -> str:
-    """grooveherdr's config folder: $HERDR_PLUGIN_CONFIG_DIR when herdr runs us, else what herdr reports."""
+    """grooveherdr's config folder: $HERDR_PLUGIN_CONFIG_DIR when herdr runs us, else what herdr reports (asked once
+    per process: a board tick called this about ten times, each a herdr process)."""
+    global _reported
     d = os.environ.get("HERDR_PLUGIN_CONFIG_DIR")
     if not d:
-        try:
-            d = subprocess.run(["herdr", "plugin", "config-dir", "grooveherdr"], capture_output=True, text=True,
-                               timeout=10).stdout.strip()
-        except Exception:
-            d = ""
+        if _reported is None:
+            try:
+                _reported = subprocess.run(["herdr", "plugin", "config-dir", "grooveherdr"], capture_output=True,
+                                           text=True, stdin=subprocess.DEVNULL, creationflags=procs.NO_WINDOW,
+                                           timeout=10).stdout.strip()
+            except Exception:
+                _reported = ""
+        d = _reported
     d = d or dirs.plugin_config_dir()
     if create:
         os.makedirs(d, exist_ok=True)

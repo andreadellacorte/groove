@@ -15,6 +15,10 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
   - On Windows, the session context tells Claude to run the skills' `python3 …` commands through the same launcher.
   - `/groove:admin-doctor` checks that the launcher finds Python and that hook output is UTF-8.
 
+### 🐞 Fixes
+
+- **No console window per git call on Windows (#91).** `lib/groove.py` runs git and other commands with `CREATE_NO_WINDOW`, so one started from a process without a visible console no longer flashes a window. Nothing changes on Linux and macOS.
+
 ### 🔧 Changes
 
 - **The 0.x leftovers check is one check.** Session start and `/groove:admin-doctor` both use `legacy_setup()` from `lib/groove.py`, so session start now also suggests `/groove:admin-update` for the leftovers only doctor used to find: `.claude/skills/groove*`, hook commands that name `.agents/skills/groove`, and files in `.groove/hooks/claude/`.

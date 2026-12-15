@@ -1,5 +1,7 @@
 """Processes and command lines, per platform (#66): what differs between Linux and macOS and Windows.
 
+  NO_WINDOW                 creationflags for a console program run in the background: no console window of its own
+                            on Windows (CREATE_NO_WINDOW), 0 elsewhere. Every subprocess call passes it (#91).
   pid_alive(pid)            whether a process runs. Not os.kill(pid, 0): on Windows that terminates the process.
   detached()                Popen keyword arguments for a process that outlives its caller's session or console.
   command_line(argv, shell) argv as one line for a shell to run: "sh" (POSIX quoting), "powershell" or "cmd".
@@ -17,6 +19,11 @@ from typing import Any, Iterable, Sequence
 
 # Callers decide on WINDOWS (tests switch it); pid_alive() and detached() call the OS, so they ask sys.platform.
 WINDOWS = os.name == "nt"
+
+# A console program started from a process with no visible console opens a window of its own on Windows: herdr, git
+# and gh flashed on screen every tick (#91). With CREATE_NO_WINDOW it gets a hidden console, which its own children
+# share. A no-op when the caller already has a console; 0 (no flags) on Linux and macOS.
+NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
 
 def pid_alive(pid: int | str) -> bool:
@@ -47,10 +54,11 @@ def pid_alive(pid: int | str) -> bool:
 
 
 def detached() -> dict[str, Any]:
-    """Its own session on Linux and macOS; on Windows its own process group with no console, so closing the pane or
-    stopping herdr doesn't take it down."""
+    """Its own session on Linux and macOS; on Windows its own process group, so closing the pane or stopping herdr
+    doesn't take it down, with a hidden console. Not DETACHED_PROCESS: a process with no console at all opens a
+    visible console window for every console program it runs (#91)."""
     if sys.platform == "win32":
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | 0x00000008}  # DETACHED_PROCESS
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | NO_WINDOW}
     return {"start_new_session": True}
 
 
