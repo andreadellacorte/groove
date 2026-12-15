@@ -25,7 +25,7 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
 2. **Preflight.**
    - Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" check <path> --json`: `clean`, `migrations` (the rows `/groove:admin-update` would run) and `target`.
    - The tree must be clean (`clean`). Otherwise list the files (`dirty`) and stop: an upgrade lands as one commit on a clean tree.
-   - **No migration** (`migrations` is empty): skip the idle gate. Ask as in step 4, then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" apply <path>` in place of steps 5–7. It updates the plugin for the repo, moves `groove-version:` and commits that one file. Then go on to step 8. Its exit codes: 0 done, 1 a step failed (show its line), 2 the tree isn't clean, 3 a migration is due after all (follow the steps below).
+   - **No migration** (`migrations` is empty): skip the idle gate. Ask as in step 4, then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" apply <path>` in place of steps 5–7. It updates the plugin for the repo, moves `groove-version:` and commits that one file. Then offer the reload (below), and go on to step 8. Its exit codes: 0 done, 1 a step failed (show its line), 2 the tree isn't clean, 3 a migration is due after all (follow the steps below).
    - If `task_store` is `beans`, dry-run the task move with the new version's script: `python3 -I "<plugin_available_path>/migrations/scripts/to-2.0.0.py" --repo <path>`. Keep its `would:` lines for step 4.
    - Check that the new version adds groove's context on resume: `<plugin_available_path>/hooks/hooks.json`'s SessionStart matcher contains `resume`. If it doesn't, sessions resumed by a herdr restart keep the old rules; say so in step 4, and plan `/clear` in those sessions instead of a restart.
 3. **Idle gate** (only when a migration is due). Every agent in `agents_detail` must be `idle` or `done`. For any that is `working`, `blocked` or `unknown`, list it (space, title) and wait for it with `herdr agent wait <pane> --until idle --until done --timeout 600000`. A `blocked` agent needs the user: show where it is and stop. Never interrupt or answer an agent.
@@ -59,11 +59,18 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
    - groovespaces.py: `needs_upgrade` is empty for the groovespace;
    - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_resume.py"`: its Claude agents are `fresh` (groove's new context arrived on resume), `no turn yet`, or `stale`. A resumed session writes its hook entries only with its next turn, so `no turn yet` is normal. `stale` means its last groove context is older than the groove installed for its groovespace (shown as `<name> (groove X)`), or it worked since the restart without the new context; list those and suggest `/clear` in each. It also works after a restart done by hand (it falls back to when the herdr server started) and after an upgrade without a restart.
 
+## Reloading sessions on the old groove
+
+After an upgrade with no migration, sessions running in that groovespace keep the old groove's hooks and skills until they reload. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_resume.py"` and look at its `STALE` list.
+- **Offer** to reload them (AskUserQuestion; in auto mode, in the notification, so the user can say "reload them"). On yes: `check_resume.py --reload`.
+- **What it does:** it sends `/reload-plugins` to each stale session that's idle and ready, with nothing typed in its input, and leaves the rest, saying why. It costs no turn: Claude Code reloads the plugins, hooks and skills included, from the installed version, and the session stays idle.
+- **What it doesn't do:** re-run SessionStart, so groove's context in that conversation stays the old one until `/clear` (which drops the conversation) or a herdr restart. Say so.
+
 ## Auto mode (`--auto`)
 
 The watch's `upgrade due` lines ask for this, with auto-upgrade on: the default, unless the user turned it off (`watch.py config --auto-upgrade off`, or "stop upgrading on your own"). It's the same steps with no questions, and stricter about when to stop:
 
-- **No migration due, a clean tree:** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" apply <groovespace>` straight away, even while its agents work: a session that runs all the time would otherwise never pass. Log it in today's daily log, and notify once that it's done and the sessions there move to it at their next restart or resume.
+- **No migration due, a clean tree:** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" apply <groovespace>` straight away, even while its agents work: a session that runs all the time would otherwise never pass. Log it in today's daily log, and notify once that it's done, naming the sessions still on the old groove (below) and offering to reload the idle ones.
 - **Stop and notify instead of upgrading a groovespace** (`herdr notification show "grooveherdr" --body "<what needs deciding> · <groovespace>" --sound request`):
   - when its tree isn't clean;
   - when `upgrade.py check` lists a migration. A migration changes repo state, which the user decides, so it waits for them and for idle agents.

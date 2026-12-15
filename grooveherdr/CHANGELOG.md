@@ -4,11 +4,23 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-15
+
+### ✨ New
+
+- **Sessions still on an older groove can be moved to the installed one (#111).** After an upgrade with no migration, long-running sessions kept the old groove's hooks and skills, sometimes for a week, and nothing acted on `check_resume.py`'s stale list.
+  - **`check_resume.py --reload`** sends `/reload-plugins` to each stale session that's idle, ready and has nothing typed in its input. It costs no turn: Claude Code reloads the plugins, hooks and skills included, from the installed version, and the session stays idle. Busy sessions and ones with a draft are left alone and listed, and a reloaded session is listed as `reloaded`.
+  - **What it doesn't do:** re-run SessionStart, so groove's context in that conversation stays the old one until `/clear` or a restart.
+  - **The upgrade skill** offers the reload after an upgrade with no migration; in auto mode, in its notification.
+  - **The daily brief** names the sessions still on an older groove (`gather start`'s new `stale` field) instead of saying they can wait.
+
+Nothing to migrate.
+
 ## [0.19.0] - 2026-12-15
 
 ### 🔧 Changes
 
-- **Sessions and the grooveherdr talk through Claude Code's session messaging, not by typing into each other's input.** Replies from sessions were pasted into the grooveherdr's chat, in your chat box (23 in a week), and one was refused while you were typing there. Claude Code already delivers a message from one local session to another as a labelled turn, never typed into the input.
+- **Sessions and the grooveherdr talk through Claude Code's session messaging, not by typing into each other's input (#108).** Replies from sessions were pasted into the grooveherdr's chat, in your chat box (23 in a week), and one was refused while you were typing there. Claude Code already delivers a message from one local session to another as a labelled turn, never typed into the input.
   - Every message `relay.py send` delivers now ends with: send a message to the session named `grooveherdr` with session messaging (SendMessage), and only if that isn't possible, the `relay.py reply` command.
   - The watch skill sends the grooveherdr's own words (follow-ups, questions to a coordinator) the same way, and answers by session messaging. It treats an answer as that session's words, never yours.
   - Your own words (`relay.py send`), timed prompts and the board's wakes are still typed in by herdr.
