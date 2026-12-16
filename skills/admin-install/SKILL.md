@@ -23,7 +23,7 @@ The repo is ready for groove in one run, with groove's defaults decided rather t
 
 ## Steps
 
-1. Run `python3 "${CLAUDE_SKILL_DIR}/scripts/install.py"`. Don't ask anything first. Exit 3 means the repo still has a 0.x setup or a 1.x task config: nothing was written; run `/groove:admin-update` instead. It is safe to re-run and never overwrites what the user owns:
+1. Run `python3 "${CLAUDE_SKILL_DIR}/scripts/install.py"`. Don't ask anything first. Exit 3 means the repo is on a groove below 2.0, which groove 3 can't move: nothing was written. Show its line, which says how to bring the repo to 2.x first. It is safe to re-run and never overwrites what the user owns:
    - `git init` when the folder isn't a repository yet
    - `.groove/index.md`, when missing: `groove-version`, `worklog.gate: on`, `graph.path: .groove/memory/graph`, and `herdr.enabled: on` when `herdr` is on PATH
    - the graph folder (`people/`, `teams/`, `products/`, `resources/` and a README), empty until `/groove:graph-node` adds a node
@@ -54,4 +54,3 @@ The repo is ready for groove in one run, with groove's defaults decided rather t
 - Never copy or set a git identity the user didn't pick, and never set one globally.
 - Never edit `CLAUDE.md`; only suggest lines.
 - Re-running is safe: every step checks before it writes.
-- If this repo still has a groove 0.x setup (`.agents/skills/groove*` or hook scripts in `.groove/hooks/claude/`), stop and run `/groove:admin-update` instead: it migrates the old setup.

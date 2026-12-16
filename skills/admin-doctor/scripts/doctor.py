@@ -5,7 +5,6 @@ Prints one line per check, grouped, with ✓ (fine), ℹ (worth knowing) or ✗ 
 then "All checks passed." or "N issues found.". Exit 0 when nothing is ✗, 1 otherwise.
 Usage: doctor.py
 """
-import glob
 import json
 import os
 import re
@@ -14,7 +13,7 @@ import sys
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), *[".."] * 3))
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import capture as run, config, dropped_keys, legacy_setup, get, plugin_version, project_root, read, version_tuple  # noqa: E402
+from groove import below_2, capture as run, config, get, plugin_version, project_root, read, version_tuple  # noqa: E402
 
 MEMORY_FOLDERS = ["daily", "weekly", "monthly", "specs", "learned"]
 
@@ -48,25 +47,18 @@ class Report:
 def check_versions(rep, cfg):
     rep.group("versions")
     plugin, repo = plugin_version(), get(cfg, "groove-version", "0.1.0")
-    if plugin and version_tuple(repo) < version_tuple(plugin):
+    if below_2(cfg):
+        rep.bad("repo at groove {}: groove 3 moves only repos on 2.x".format(below_2(cfg)),
+                "bring it to 2.x first: groove's README, upgrading from before 2.0")
+    elif plugin and version_tuple(repo) < version_tuple(plugin):
         rep.bad("repo at {}, plugin at {}".format(repo, plugin), "run: /groove:admin-update")
     else:
         rep.ok("plugin {}, repo {}".format(plugin or "?", repo))
 
 
 def check_setup(rep, root, cfg):
-    rep.group("setup")
-    old = legacy_setup(root)
-    if old:
-        rep.bad("groove 0.x setup still present ({})".format(", ".join(old)), "run: /groove:admin-update")
-    else:
-        rep.ok("no groove 0.x leftovers")
     rep.group("config")
-    keys = dropped_keys(cfg)
-    if keys:
-        rep.bad("leftover 1.x settings ({})".format(", ".join(keys)), "run: /groove:admin-update")
-    else:
-        rep.ok(".groove/index.md has groove-version, no 1.x keys" if get(cfg, "groove-version") else ".groove/index.md")
+    rep.ok(".groove/index.md has groove-version" if get(cfg, "groove-version") else ".groove/index.md")
 
 
 def check_stores(rep, root, cfg):
@@ -80,8 +72,6 @@ def check_stores(rep, root, cfg):
                 "set backlog_directory: \".groove/tasks\" (or move the tasks there)")
     else:
         rep.ok("task store (backlog.config.yml, .groove/tasks/)")
-    if glob.glob(os.path.join(root, ".groove", "tasks", "*--*.md")):
-        rep.bad("1.x task files left in .groove/tasks/", "run: /groove:admin-update")
     if shutil.which("backlog"):
         code, out = run(["backlog", "doctor"], root, 20)
         if code == 0:

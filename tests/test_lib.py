@@ -85,9 +85,11 @@ class Config(unittest.TestCase):
     def test_missing_index(self):
         self.assertEqual(groove.config(str(make_repo(index_md=None))), {})
 
-    def test_dropped_keys(self):
-        cfg = groove.frontmatter("---\ntasks:\n  list_limit: 15\ngit:\n  memory: commit-all\nherdr:\n  enabled: on\n---\n")
-        self.assertEqual(groove.dropped_keys(cfg), ["tasks.list_limit", "git.memory"])
+    def test_below_2(self):
+        for version, below in [("0.23.1", "0.23.1"), ("1.0.1", "1.0.1"), ("2.0.0", ""), ("2.9.1", ""), ("3.0.0", "")]:
+            with self.subTest(version):
+                self.assertEqual(groove.below_2({"groove-version": version}), below)
+        self.assertEqual(groove.below_2({}), "0.x", "a repo without groove-version is from before the plugin")
 
 
 class Tasks(unittest.TestCase):

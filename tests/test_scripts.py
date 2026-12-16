@@ -257,11 +257,16 @@ class Install(unittest.TestCase):
         self.assertIn("isn't valid JSON", run(INSTALL, repo, "--prefix", "GRV").stdout)
         self.assertEqual((repo / ".claude" / "settings.json").read_text(), "{ nope")
 
-    def test_old_setups_go_through_admin_update(self):
-        repo = make_repo(INDEX.replace("---\n", "---\ntasks:\n  storage: beans\n", 1))
+    def test_a_repo_below_2_0_is_refused(self):
+        repo = make_repo(INDEX.replace("2.0.0", "1.0.1"))
         r = run(INSTALL, repo, "--prefix", "GRV")
         self.assertEqual(r.returncode, 3)
+        self.assertIn("✗ This repo is on groove 1.0.1, and groove 3 moves only repos on 2.x", r.stdout)
         self.assertFalse((repo / "backlog.config.yml").exists())
+
+    def test_keys_2_0_dropped_no_longer_stop_it(self):
+        repo = make_repo(INDEX.replace("---\n", "---\ntasks:\n  storage: beans\n", 1))
+        self.assertEqual(run(INSTALL, repo, "--prefix", "GRV").returncode, 0)
 
 
 class Doctor(unittest.TestCase):
@@ -291,15 +296,15 @@ class Doctor(unittest.TestCase):
         self.assertIn("set GROOVE_PYTHON", r.stdout)
 
     def test_problems_come_with_fixes(self):
-        repo = make_repo(with_section(INDEX.replace("2.0.0", "1.0.0"), "git:\n  memory: commit-all\ngraph:\n  path: graph"))
+        repo = make_repo(with_section(INDEX.replace("2.0.0", "1.0.0"), "graph:\n  path: graph"))
         (repo / "AGENTS.md").write_text("x")
         (repo / "CLAUDE.md").write_text("# c\n")
         r = run(DOCTOR, repo)
         self.assertEqual(r.returncode, 1)
-        for text in ["✗ repo at 1.0.0", "✗ leftover 1.x settings (git.memory)", "✗ task store not set up",
+        for text in ["✗ repo at groove 1.0.0: groove 3 moves only repos on 2.x", "✗ task store not set up",
                      "✗ missing memory folders", "✗ graph.path is graph", "✗ CLAUDE.md doesn't import AGENTS.md"]:
             self.assertIn(text, r.stdout)
-        self.assertIn("6 issues found.", r.stdout)
+        self.assertIn("5 issues found.", r.stdout)
 
     def test_a_moved_folder_has_no_install_record(self):
         repo = make_repo(index_md=None)

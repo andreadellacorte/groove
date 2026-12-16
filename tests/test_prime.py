@@ -76,17 +76,14 @@ class SessionStart(unittest.TestCase):
         (repo / "CLAUDE.md").write_text("# Rules\n\n@.groove/IDENTITY.md\n")
         self.assertNotIn("I run the platform team.", context(repo), "CLAUDE.md already imports it")
 
-    def test_legacy_setup_is_flagged(self):
-        repo = make_repo(INDEX.replace("groove-version: 2.0.0", "groove-version: 0.23.1"))
-        self.assertIn("/groove:admin-update", context(repo))
-        repo = make_repo()
-        (repo / ".agents" / "skills" / "groove-daily-start").mkdir(parents=True)
-        self.assertIn("/groove:admin-update", context(repo))
-        repo = make_repo()  # the leftovers admin-doctor lists count too (lib/groove.py legacy_setup)
-        (repo / ".groove" / "hooks" / "claude").mkdir(parents=True)
-        (repo / ".groove" / "hooks" / "claude" / "worklog-gate.sh").write_text("#!/bin/sh\n")
-        self.assertIn("still has the groove 0.x setup", context(repo))
-        self.assertNotIn("0.x setup", context(make_repo()), "a 2.x repo without leftovers")
+    def test_a_repo_below_2_0_is_sent_to_the_last_2x_release(self):
+        for version in ("0.23.1", "1.0.1"):
+            with self.subTest(version):
+                repo = make_repo(INDEX.replace("groove-version: 2.0.0", "groove-version: " + version))
+                self.assertIn("This repo is on groove {}, and groove 3 moves only repos on 2.x".format(version),
+                              context(repo))
+                self.assertIn("upgrading from before 2.0", context(repo))
+        self.assertNotIn("moves only repos on 2.x", context(make_repo()), "a 2.x repo")
 
     def test_task_counts_come_from_the_files(self):
         repo = make_repo()

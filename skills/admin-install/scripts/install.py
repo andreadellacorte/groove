@@ -36,7 +36,6 @@ Usage: install.py [--prefix GRV] [--project NAME] [--identity-from REPO] [--groo
 Exit 0 done; 2 bad arguments; 3 the repo needs /groove:admin-update first (nothing written).
 """
 import argparse
-import glob
 import json
 import os
 import re
@@ -46,7 +45,7 @@ import sys
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), *[".."] * 3))
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import capture as quiet, commit_message, config, get, git_identity, plugin_version, project_root, read  # noqa: E402
+from groove import BELOW_2, below_2, capture as quiet, commit_message, config, get, git_identity, plugin_version, project_root, read  # noqa: E402
 
 TEMPLATE = os.path.join(PLUGIN_ROOT, "skills", "admin-install", "templates", "backlog.config.yml")
 MEMORY = ["daily", "weekly", "monthly", "specs", "learned", "docs"]
@@ -239,11 +238,11 @@ def never_committed(root):
 
 
 def needs_update(root, cfg):
-    if os.path.isdir(os.path.join(root, ".groove", "hooks", "claude")) or glob.glob(os.path.join(root, ".agents", "skills", "groove*")):
-        return "a groove 0.x setup is still here"
-    if get(cfg, "tasks.storage", None) is not None or get(cfg, "tasks.backend", None) is not None:
-        return "the config still has the 1.x tasks.storage key"
-    return ""
+    """Why this repo can't be set up as it is: one below groove 2.0 (groove 3 moves only 2.x repos), or ""."""
+    if not os.path.exists(os.path.join(root, ".groove", "index.md")):
+        return ""
+    old = below_2(cfg)
+    return BELOW_2.format(old) if old else ""
 
 
 def main():
@@ -273,7 +272,7 @@ def main():
     cfg = config(root)
     why = needs_update(root, cfg)
     if why:
-        print("✗ {} — run /groove:admin-update first; nothing was written".format(why))
+        print("✗ {}. Nothing was written.".format(why[0].upper() + why[1:]))
         sys.exit(3)
 
     done = []

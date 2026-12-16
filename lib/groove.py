@@ -8,7 +8,6 @@ Import it from a hook or script with:
 """
 from __future__ import annotations
 
-import glob
 import io
 import json
 import os
@@ -32,11 +31,6 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-# Keys groove 1.x had and 2.0 dropped; admin-doctor flags them, the 1.x → 2.0 migration removes them.
-DROPPED_KEYS = ["tasks.storage", "tasks.backend", "tasks.list_limit", "tasks.analyse_limit", "memory.review_days",
-                "git.memory", "git.tasks", "git.hooks", "herdr.worktree_root"]
-
 
 # creationflags for every command: on Windows no console window of its own (CREATE_NO_WINDOW), which a process with no
 # visible console would otherwise flash on screen for each git call; 0 (no flags) on Linux and macOS. grooveherdr's
@@ -106,6 +100,21 @@ def version_tuple(v: object) -> Tuple[int, ...]:
         return tuple(int(x) for x in str(v).split(".")[:3])
     except Exception:
         return (0, 0, 0)
+
+
+# groove 3 moves only repos on 2.x: the migrations from 0.x and 1.x went with 3.0. A repo below 2.0 is brought to
+# 2.x with the last 2.x release first (README: upgrading from before 2.0).
+OLDEST_REPO = "2.0.0"
+BELOW_2 = ("this repo is on groove {}, and groove 3 moves only repos on 2.x: bring it to 2.x with the last 2.x "
+           "release's /groove:admin-update first (groove's README: upgrading from before 2.0)")
+
+
+def below_2(cfg: "Frontmatter") -> str:
+    """The repo's groove-version when it's below 2.0, or "0.x" when it has none: a repo groove 3 can't move. Else ""."""
+    v = str(get(cfg, "groove-version", "") or "")
+    if not v:
+        return "0.x"
+    return v if version_tuple(v) < version_tuple(OLDEST_REPO) else ""
 
 
 # ---- a small YAML subset: what groove's index.md and Backlog.md's frontmatter use -------------------
@@ -277,23 +286,6 @@ def git_identity(root: Optional[str] = None) -> Tuple[str, str]:
     email = env("GIT_COMMITTER_EMAIL") or env("GIT_AUTHOR_EMAIL") or conf("user.email") or env("EMAIL") or ""
     name = env("GIT_COMMITTER_NAME") or env("GIT_AUTHOR_NAME") or conf("user.name") or ""
     return name.strip(), email.strip()
-
-
-def legacy_setup(root: str) -> List[str]:
-    """What's left of a groove 0.x install (copied skills, hook scripts and their settings): admin-doctor lists it, and
-    session start says to run /groove:admin-update while there's any."""
-    found = [pattern for pattern in (".agents/skills/groove*", ".claude/skills/groove*")
-             if glob.glob(os.path.join(root, pattern))]
-    settings = read(os.path.join(root, ".claude", "settings.json"))
-    if ".groove/hooks/claude/" in settings or ".agents/skills/groove" in settings:
-        found.append("hook commands in .claude/settings.json")
-    if glob.glob(os.path.join(root, ".groove", "hooks", "claude", "*")):
-        found.append(".groove/hooks/claude/")
-    return found
-
-
-def dropped_keys(cfg: Frontmatter) -> List[str]:
-    return [k for k in DROPPED_KEYS if get(cfg, k, None) is not None]
 
 
 # ---- tasks ------------------------------------------------------------------------------------------

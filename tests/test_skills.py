@@ -67,8 +67,6 @@ class SkillFrontmatter(unittest.TestCase):
 class CommandReferences(unittest.TestCase):
     def test_no_old_style_commands(self):
         for p in docs():
-            if "migrations" in p.parts:
-                continue  # migrations name the 0.x commands they replace
             with self.subTest(file=p.relative_to(ROOT).as_posix()):
                 self.assertIsNone(re.search(r"/groove-[a-z]", p.read_text()), "use /groove:<name>")
 

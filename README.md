@@ -25,19 +25,26 @@ everything it decides can be changed: see [turning things off](#turning-things-o
 
 you don't need to remember the commands. say what you want ("start my day", "plan the auth refactor", "log what we did") and claude picks the matching skill. every command is `/groove:<name>`.
 
-### upgrading from 1.x
+### upgrading to 3.0
 
-groove 2.0 always tracks tasks, and only in backlog.md: beans, linear and github are gone, and tasks can't be turned off. after the plugin updates, run `/groove:admin-update`. its migration does a dry run first, then converts every bean in `.groove/tasks/` to a backlog.md task with the same id, status, priority, parent and body, writes `backlog.config.yml` and removes `.beans.yml`. the `tasks.storage` key goes away. a repo on `linear`, `github` or `none` gets an empty backlog.md store; nothing is imported from linear or github (see [the migration](migrations/1.0.0-to-2.0.0.md) for a manual import).
+groove 3.0 has one migration. after the plugin updates, run `/groove:admin-update`. it removes what groove 0.x and 1.x left behind and changes nothing else:
+- `groove*` skills copied into `.agents/skills/` or `.claude/skills/`, with their `skills-lock.json` entries;
+- 0.x hook scripts in `.groove/hooks/claude/`, with their commands in `.claude/settings.json`;
+- the config keys 2.0 dropped;
+- an empty `.groove/memory/git/`.
 
-### upgrading from 0.x
+a repo that still has tasks in beans is left alone, with a message saying why; see below.
 
-groove 0.x copied its skills into `.agents/skills/` and its hook scripts into `.groove/hooks/claude/`. don't run the old 0.x update skill. instead install the plugin as above, restart claude code, and run:
+### upgrading from before 2.0
+
+groove 3 moves only repos on 2.x. a repo on groove 0.x or 1.x, or one with tasks still in beans, goes through the last 2.x release first:
 
 ```
-/groove:admin-update
+git clone --depth 1 --branch v2.9.1 https://github.com/andreadellacorte/groove <folder>
+claude --plugin-dir <folder> --setting-sources user
 ```
 
-its one migration removes the copied skills, links and hook scripts (and their entries in `.claude/settings.json`), keeps your worklog gate setting, and leaves your memory, tasks and identity file alone. restart claude code once more afterwards.
+in that session, run `/groove:admin-update`: it moves a 0.x setup to the plugin and converts beans tasks to backlog.md. `--setting-sources user` skips the project's settings, so the groove 3 installed for the repo doesn't load alongside it. then start claude code as usual and run `/groove:admin-update` once more, for 3.0.
 
 ---
 
@@ -105,7 +112,7 @@ change a task with `scripts/task.py` (`update`, `done`, `scrap`, `archive`), whi
 |---|---|
 | `/groove:admin-install` | set this repo up: config, task store, memory folders, project settings |
 | `/groove:admin-config` | create or update `.groove/index.md` |
-| `/groove:admin-update` | apply migrations after the plugin updates (including the move from 0.x) |
+| `/groove:admin-update` | apply migrations after the plugin updates |
 | `/groove:admin-doctor` | run all health checks |
 | `/groove:onboard` | generate a GROOVE.md onboarding guide for contributors |
 

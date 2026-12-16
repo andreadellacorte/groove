@@ -6,6 +6,24 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+**Upgrading:** one migration, 2.x → 3.0. Run `/groove:admin-update` after the plugin updates. On a repo with nothing left from 0.x or 1.x, it changes only `groove-version`. A repo below 2.0 goes through the last 2.x release first: see "upgrading from before 2.0" in the README.
+
+### ⚠️ Breaking Changes
+
+- **groove 3 moves only repos on 2.x (#145).** The migrations from groove 0.x (skills and hook scripts copied into the repo) and 1.x (tasks in beans) are gone: `0.1.0-to-1.0.0` and `1.0.0-to-2.0.0` with their scripts.
+  - For a repo below 2.0, session start, `/groove:admin-update`, `/groove:admin-install` and `/groove:admin-doctor` now say so and point to the README. That section brings the repo to 2.x with v2.9.1, through `claude --plugin-dir`.
+  - The checks that looked for 0.x and 1.x leftovers in 2.x repos are gone too: session start's notice, admin-doctor's checks for 0.x leftovers, 1.x keys and bean files, admin-install's refusal, and admin-update's leftovers step. `legacy_setup()`, `DROPPED_KEYS` and `dropped_keys()` left `lib/groove.py`.
+
+### ✨ New
+
+- **The 2.x → 3.0 migration: the last cleanup of what 0.x and 1.x left behind (#145).** `migrations/scripts/to-3.0.0.py`, idempotent, with `--dry-run`. It removes:
+  - `groove*` skills copied into `.agents/skills/` or `.claude/skills/`, and their `skills-lock.json` entries;
+  - groove's 0.x hook scripts in `.groove/hooks/claude/`, and their commands in `.claude/settings.json`;
+  - the keys 2.0 dropped, from `.groove/index.md`'s frontmatter only;
+  - an empty `.groove/memory/git/`.
+
+  Other skills, hooks and settings stay. It leaves a hooks folder with files groove didn't write, and settings that aren't valid JSON, with a `⚠` line. Beans tasks stop it before any change: they're the user's, and only the last 2.x release converts them.
+
 ## [2.9.0] - 2026-12-16
 
 **Upgrading:** nothing to migrate. A repo without `roles:` is unchanged.
