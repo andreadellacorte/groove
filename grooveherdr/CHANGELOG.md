@@ -4,6 +4,21 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.24.3] - 2026-12-16
+
+### 🔧 Changes
+
+- **No more beans.** grooveherdr no longer reads groove 1.x's beans task store:
+  - `groovespaces.py` counts Backlog.md tasks only, and a repo without a Backlog.md store shows `none`;
+  - "tasks still in beans" is no longer a reason to upgrade;
+  - `/grooveherdr:upgrade` no longer runs its own dry run of the beans move. `/groove:admin-update`'s 1.x → 2.0 migration still does one, and every groovespace on this machine is past it.
+
+## [0.24.2] - 2026-12-16
+
+### 🐞 Fixes
+
+- **The watch gives the grooveherdr chat its agent name back when herdr loses it (#133).** After a resume or a server restart, herdr can report the chat with no agent name. 0.23.1 stopped the watch flagging it as another session in the home. Everything else that finds the grooveherdr by name still missed it: replies by session messaging, `relay.py`, and `agent get grooveherdr`. Now each awake tick checks the chat pane of the grooveherdr space, and when an agent runs there under another name or none, renames it `grooveherdr` (`herdr agent rename`). Nothing else is renamed, and a name another agent already holds is left alone.
+
 ## [0.24.1] - 2026-12-16
 
 ### 🐞 Fixes
