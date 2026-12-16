@@ -4,6 +4,20 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-16
+
+### ✨ New
+
+- **`/grooveherdr:new` starts a groovespace with a default shape (#120).** It used to stop at one space with one Claude session that nothing said the purpose of. Now that first session is the groovespace's coordinator:
+  - its tab is named after the groovespace, not "coordinator", which every groovespace would share (relay and session messaging address sessions by that name);
+  - its first turn introduces it: what it's for here, and what to ask it;
+  - `.groove/IDENTITY.md` gets a Coordinator section, committed in the repo's convention: what a coordinator does, opening workers with `/groove:session-start`, and answering by session messaging;
+  - `roles: coordinator` records it (#119).
+
+  Loops and desks are added later, by request. `--bare` keeps the old behaviour.
+
+Nothing to migrate.
+
 ## [0.22.0] - 2026-12-16
 
 ### ✨ New

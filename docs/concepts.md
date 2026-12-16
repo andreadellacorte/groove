@@ -10,7 +10,7 @@ This page explains the words groove and grooveherdr use and the pieces behind th
 | **herdr space** | A group of tabs in [herdr](https://github.com/herdrdev/herdr)'s terminal UI. It's yours to arrange, for example one per area of focus. One groovespace can spread over several spaces, and one space can hold sessions from several groovespaces. |
 | **session** | One Claude Code conversation running in a herdr pane. herdr calls it an agent. Its name is its agent name or its tab label. |
 | **the grooveherdr** | The Claude Code session that coordinates every groovespace on the machine. It lives in the grooveherdr space, with a chat on the left and the **board** on the right. Its **home** is one groovespace where it keeps its own log. Only it works there. |
-| **coordinator** | The session that leads one groovespace: it talks to the grooveherdr, briefs that groovespace's other sessions, and opens workers. Its name is recorded as the groovespace's `roles: coordinator`. |
+| **coordinator** | The session that leads one groovespace: it talks to the grooveherdr, briefs that groovespace's other sessions, and opens workers. Its name is recorded as the groovespace's `roles: coordinator`. A groovespace made with `/grooveherdr:new` starts with one: its first session, its tab named after the groovespace. |
 | **worker** | A session working on one task, opened by `/groove:session-start` and named after the task (`gt-0012`). |
 | **loop**, **desk** | A session meant to run all the time (kept going by keep-alive), or one with standing jobs (woken by timed prompts). These are recorded as roles too. |
 
@@ -19,7 +19,7 @@ This page explains the words groove and grooveherdr use and the pieces behind th
 | Thing | Made by | Lives in |
 |---|---|---|
 | a groovespace | you: `/groove:admin-install` in a repo, or ask the grooveherdr for a new one (`/grooveherdr:new`) | the repo's `.groove/` |
-| herdr spaces | you, except the grooveherdr's own space; `/grooveherdr:new` makes one per new groovespace | herdr |
+| herdr spaces | you, except the grooveherdr's own space; `/grooveherdr:new` makes one per new groovespace, with its coordinator | herdr |
 | a worker | `/groove:session-start` | a tab in the current space, in the repo (or a worktree, when the task asks for one) |
 | any other session | you, or a session you ask ("open a session for the platform work") | a tab where you or it put it |
 | roles | you, by asking the grooveherdr ("make the notes tab the coordinator of notes"): `/grooveherdr:roles` | `roles:` in the groovespace's `.groove/index.md` |

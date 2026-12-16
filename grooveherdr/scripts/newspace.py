@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Set up a new groovespace in one go: the folder, git, groove, the registry, and a herdr space with a Claude session.
 
-  newspace.py FOLDER [--identity-from REPO | --no-identity] [--label NAME] [--no-space] [--include-temp]
+  newspace.py FOLDER [--identity-from REPO | --no-identity] [--label NAME] [--no-space] [--bare] [--include-temp]
 
 Each step checks before it acts, so a re-run finishes what an earlier one couldn't:
   1. refuse, before making anything: the home folder, the grooveherdr's home, a folder inside another groovespace,
@@ -18,6 +18,10 @@ Each step checks before it acts, so a re-run finishes what an earlier one couldn
   6. the registry: the folder is listed as a groovespace (groovespaces.py --add)
   7. a herdr space labelled after the folder, with a Claude session started in it. Claude asks whether to trust a
      folder it hasn't seen. That question is the user's: this never answers it, and says where to answer it.
+  8. the default shape (#120), unless --bare: that first session is the groovespace's coordinator. Its tab is
+     named after the groovespace (not "coordinator", which every groovespace would share), its first turn
+     introduces it (what it's for, what to ask it), .groove/IDENTITY.md gets a Coordinator section (committed), and
+     `roles: coordinator` records it (roles.py, #119). Loops and desks come later, by request.
 
 Exit 0 done (or done up to Claude's trust question); 1 a step failed; 2 refused, or bad arguments; 3 a git identity
 is needed: ask the user, then run again with --identity-from REPO or --no-identity.
@@ -143,8 +147,49 @@ def space_of(folder):
     return None
 
 
-def open_space(folder, label):
-    """Create the space and start Claude in it. Lines to print, and whether it failed."""
+COORDINATOR = """
+## Coordinator
+
+This groovespace's coordinator is the session in the `{label}` tab (`roles: coordinator` in .groove/index.md). It:
+- keeps track of the work here: the tasks, today's log, and what's waiting on whom;
+- opens a worker for a task with `/groove:session-start <task ID>`, and parks it once it's done;
+- answers the grooveherdr and other sessions by Claude Code's session messaging (a message to a session's name),
+  never by typing into anyone's chat;
+- asks the user when only the user can decide.
+"""
+HELLO = ("You're this groovespace's coordinator ({label}). Read the Coordinator section of .groove/IDENTITY.md, then "
+         "introduce yourself to the user in a few lines: what you're for here, and what they can ask you (opening a "
+         "worker for a task, where things stand, recording a decision). Keep it short, and don't start any work yet.")
+
+
+def coordinator_section(root, label):
+    """The Coordinator section in .groove/IDENTITY.md, written once and committed alone. A line to print."""
+    import common
+    path = os.path.join(root, ".groove", "IDENTITY.md")
+    text = common.read(path)
+    if "## Coordinator" in text:
+        return "✓ IDENTITY.md already has a Coordinator section"
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(("\n" if text and not text.endswith("\n") else "") + COORDINATOR.format(label=label))
+    code, out = run(["git", "-C", root, "commit", "-q", "-m",
+                     common.commit_message(root, "groove: the coordinator's role (grooveherdr new)"), "--",
+                     ".groove/IDENTITY.md"], timeout=30)
+    return ("✓ IDENTITY.md: a Coordinator section, committed" if code == 0 else
+            "ℹ IDENTITY.md: a Coordinator section, not committed ({})".format(last(out)))
+
+
+def record_role(root, label):
+    """roles: coordinator: <label> in .groove/index.md (#119), through roles.py. A line to print."""
+    script = os.path.join(HERE, "roles.py")
+    if not os.path.isfile(script):
+        return "ℹ roles: this grooveherdr has no roles.py yet, so the coordinator isn't recorded in index.md"
+    code, out = run([sys.executable, script, "set", root, "coordinator", label], timeout=60)
+    return "✓ roles: {} is the coordinator".format(label) if code == 0 else "ℹ roles: not recorded ({})".format(last(out))
+
+
+def open_space(folder, label, shape=True):
+    """Create the space and start Claude in it: with `shape`, as the groovespace's coordinator, its tab named after
+    the groovespace and its first turn an introduction. Lines to print, and whether it failed."""
     if not shutil.which("herdr"):
         return ["ℹ herdr isn't on PATH: no space made (open one on {} yourself)".format(folder)], False
     existing = space_of(folder)
@@ -161,8 +206,12 @@ def open_space(folder, label):
         return ["✗ herdr: couldn't create the space: {}".format((data.get("error") or {}).get("message") or data)], True
     time.sleep(1.0)  # let the new pane's shell reach its prompt
     name = agent_name(label)
+    tab = (result.get("tab") or {}).get("tab_id")
+    if shape and tab:
+        # the tab named after the groovespace, not "coordinator": every groovespace would then share that name
+        space.herdr("tab", "rename", tab, label)
     code, data = space.herdr("agent", "start", name, "--kind", "claude", "--pane", pane, "--timeout", "30000",
-                             timeout=60)
+                             *(["--", HELLO.format(label=label)] if shape else []), timeout=60)
     err = data.get("error") or {}
     lines = ["✓ herdr: space {} created".format(label)]
     if code == 0:
@@ -187,6 +236,8 @@ def main():
     who.add_argument("--no-identity", action="store_true", help="go on without a git identity (nothing is committed)")
     ap.add_argument("--label", help="the herdr space's label (default: the folder's name)")
     ap.add_argument("--no-space", action="store_true", help="don't create a herdr space")
+    ap.add_argument("--bare", action="store_true",
+                    help="no default shape: no coordinator role, IDENTITY section or introduction")
     ap.add_argument("--include-temp", action="store_true", help="allow temp and cache folders (for tests)")
     ap.add_argument("--registry", help=argparse.SUPPRESS)
     a = ap.parse_args()
@@ -263,10 +314,14 @@ def main():
     root = groovespaces.register(folder, a.registry)
     lines.append("✓ listed as a groovespace" if root else "✗ couldn't list it as a groovespace")
 
+    if not a.bare:
+        lines.append(coordinator_section(folder, label))
     failed = False
     if not a.no_space:
-        more, failed = open_space(folder, label)
+        more, failed = open_space(folder, label, shape=not a.bare)
         lines += more
+        if not a.bare and not failed:
+            lines.append(record_role(folder, label))
     print("\n".join(lines))
     sys.exit(1 if failed else 0)
 
