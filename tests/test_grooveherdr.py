@@ -2776,6 +2776,30 @@ class CoordinatorHome(unittest.TestCase):
         self.assertIn("only the grooveherdr writes there", watch.describe(events[0]))
         self.assertIn("in-home", watch.NOTIFY)
 
+    def test_the_chat_gets_its_agent_name_back(self):
+        """#133: herdr had lost the chat's agent name; the watch gives it back, and only there."""
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        calls, agents = [], {"w4:p1": {"name": None}}
+        saved = watch.herdr
+
+        def herdr(*args):
+            calls.append(args)
+            if args[:2] == ("agent", "get"):
+                return 0, {"result": {"agent": agents.get(args[2])}}
+            return 0, {"result": {}}
+        watch.herdr = herdr
+        try:
+            self.assertIn("unnamed: renamed it grooveherdr again", watch.ensure_chat_name("w4:p1"))
+            self.assertIn(("agent", "rename", "w4:p1", "grooveherdr"), calls)
+            agents["w4:p1"] = {"name": "grooveherdr"}
+            calls.clear()
+            self.assertEqual(watch.ensure_chat_name("w4:p1"), "", "already right: nothing renamed")
+            self.assertEqual([c[:2] for c in calls], [("agent", "get")])
+            self.assertEqual(watch.ensure_chat_name("w5:p9"), "", "no agent there: nothing")
+        finally:
+            watch.herdr = saved
+
     def test_a_session_in_the_home_is_reported_once_whatever_its_title(self):
         """#133: the in-home list was keyed by a title that changes with every tool call, so it fired on most ticks."""
         sys.path.insert(0, str(SCRIPTS))
