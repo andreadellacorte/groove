@@ -4,6 +4,17 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-16
+
+### ✨ New
+
+- **grooveherdr's look in herdr's own sidebar (#147).** "Use grooveherdr's sidebar" (`setup.py sidebar on`) shows herdr's Agents panel the way the board does, with no separate sidebar plugin, icon font or terminal config:
+  - **Order:** the grooveherdr first, then each space in herdr's order with its sessions in tab order. The panel is sorted on a `gh_order` token with `agent.view.set`, set again every minute because herdr keeps a view in memory only. On Windows, where the socket API isn't reachable from Python, herdr keeps its own order.
+  - **Look:** a header on each space's first row, then the board's mark and the session's name in the board's colours (● working, ? asking, ◆ unread, ○ idle). The name starts with ★ coordinator, ↻ loop or ◷ desk from roles. The panel's header reads "grooveboard". Checked on herdr's real screen, through a second throwaway herdr attached to the first: `○ · ★ notes`.
+  - **How:** setup.py writes the rows template (`[ui.sidebar.agents]`) inside grooveherdr's block. The board, which runs all the time, reports each session's tokens on every reload (`herdr pane report-metadata --source plugin:grooveherdr`), only those that changed (`sidebar.py`).
+  - **Off by default.** It's refused while another plugin's sidebar rows are in config.toml, since a TOML table can be defined only once. `setup.py sidebar off` takes the rows out and clears the tokens.
+  - herdr has no setting to hide its Spaces section on its own, so that stays.
+
 ## [0.25.0] - 2026-12-16
 
 ### ✨ New

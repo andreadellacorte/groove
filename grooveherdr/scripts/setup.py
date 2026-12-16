@@ -7,6 +7,9 @@ between marker lines, and nothing outside it is touched:
     the runner in grooveherdr's config folder (runner.py) so it keeps working after `herdr plugin update`
   - the Agents panel sorted by priority, so agents that need you come first (left out if config.toml
     already has a [ui] table, which can only be defined once)
+  - with `sidebar on` ("use grooveherdr's sidebar"): the Agents panel's rows in the board's marks and colours
+    (`[ui.sidebar.agents]`, sidebar.py), filled in by the board. Refused while another plugin's sidebar rows are
+    in config.toml (a table can only be defined once). `sidebar off` takes them out and clears what was published
 
 The tab-bar entry is a `[[ui.tab_bar_right]]` table. When config.toml sets `tab_bar_right` as an inline array
 under [ui] (`tab_bar_right = [{ type = "zoom" }, ...]`), TOML can't take both, so install first rewrites that
@@ -20,6 +23,7 @@ install also sets the grooveherdr session's home folder (`space.py config --home
 folder when it's a groovespace (has .groove/index.md) and no home is set yet.
 
 Usage: setup.py show | install [--home DIR] [--config FILE] [--no-reload] [--dry-run] | remove [--config FILE]
+       | sidebar on|off [--config FILE] [--no-reload] [--dry-run]
 Python 3.9, standard library only.
 """
 import argparse
@@ -43,7 +47,7 @@ def default_config():
     return os.environ.get("HERDR_CONFIG_PATH") or dirs.herdr("config.toml")
 
 
-def block(with_ui_table=True, run=None):
+def block(with_ui_table=True, run=None, sidebar=False):
     # through the runner in grooveherdr's config folder, not the install path, which changes on plugin update
     # herdr runs tab-bar commands with `sh -lc`, and on Windows with `cmd.exe /d /c`
     line_cmd = procs.command_line(runner.runner_argv(run) + ["groovespaces.py", "--line"],
@@ -70,8 +74,11 @@ def block(with_ui_table=True, run=None):
         'type = "plugin_action"',
         'command = "grooveherdr.board{}"'.format(suffix),
         'description = "grooveherdr: board"',
-        END,
     ]
+    if sidebar:
+        import sidebar as sb
+        parts += ["", sb.rows().rstrip("\n")]
+    parts += [END]
     return "\n".join(parts) + "\n"
 
 
@@ -162,6 +169,21 @@ def convert_inline_tab_bar(text):
     return new.rstrip("\n") + "\n\n" + "\n\n".join(tables) + "\n", True
 
 
+def other_sidebar(text):
+    """Whether config.toml, outside grooveherdr's block, already has Agents panel rows (another sidebar plugin)."""
+    return re.search(r"(?m)^\[ui\.sidebar\.agents\]\s*$", without_block(text)) is not None
+
+
+def sidebar_setting(value=None):
+    """grooveherdr's `sidebar` setting (watch.json in its config folder); saved when a value is given."""
+    import watch
+    s = watch.load(watch.settings_path(), {})
+    if value is not None:
+        s["sidebar"] = bool(value)
+        watch.save(watch.settings_path(), s)
+    return bool(s.get("sidebar"))
+
+
 def has_ui_table(text):
     return re.search(r"(?m)^\[ui\]\s*$", text) is not None
 
@@ -212,14 +234,17 @@ def reload_herdr():
 
 def main():
     ap = argparse.ArgumentParser(description="Add or remove grooveherdr's herdr settings.")
-    ap.add_argument("cmd", choices=["show", "install", "remove"])
+    ap.add_argument("cmd", choices=["show", "install", "remove", "sidebar"])
+    ap.add_argument("state", nargs="?", choices=["on", "off"], help="with sidebar: on or off")
     ap.add_argument("--config", default=default_config())
     ap.add_argument("--home", help="the folder the grooveherdr session runs in (install only)")
     ap.add_argument("--no-reload", action="store_true", help="don't reload a running herdr")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
+    if a.cmd == "sidebar" and not a.state:
+        sys.exit("setup.py sidebar on|off")
     if a.cmd == "show":
-        print(block(), end="")
+        print(block(sidebar=sidebar_setting()), end="")
         return
     try:
         current = open(a.config, encoding="utf-8").read()
@@ -227,6 +252,13 @@ def main():
         current = ""
     base = without_block(current) if current.strip() else ""
     converted = False
+    want_sidebar = (a.state == "on") if a.cmd == "sidebar" else sidebar_setting()
+    if a.cmd == "sidebar" and a.state == "on" and other_sidebar(current):
+        sys.exit("config.toml already has Agents panel rows from elsewhere ([ui.sidebar.agents]), most likely another "
+                 "sidebar plugin such as herdr-scope (`herdr plugin action invoke kriuchkov.herdr-scope.unconfigure`). "
+                 "Take them out first; nothing written.")
+    if a.cmd == "sidebar" and not current.strip():
+        sys.exit("grooveherdr isn't set up in herdr's config.toml yet: run `setup.py install` first.")
     if a.cmd == "remove":
         new = base
     else:
@@ -236,7 +268,8 @@ def main():
             sys.exit("config.toml sets tab_bar_right as an inline array that setup.py can't rewrite ({}); nothing "
                      "written. Write its entries as [[ui.tab_bar_right]] tables, then run this again.".format(e))
         run = runner.ensure_runner()
-        new = (base.rstrip("\n") + "\n\n" if base.strip() else "") + block(with_ui_table=not has_ui_table(base), run=run)
+        new = (base.rstrip("\n") + "\n\n" if base.strip() else "") + block(
+            with_ui_table=not has_ui_table(base), run=run, sidebar=want_sidebar and not other_sidebar(base))
     ok, diag = check(new)
     if not ok:
         sys.exit("herdr config check rejected the result; nothing written:\n" + diag)
@@ -245,8 +278,14 @@ def main():
         return
     if a.cmd == "install":
         print(set_home(a.home))
+    if a.cmd == "sidebar":
+        sidebar_setting(a.state == "on")
+        if a.state == "off":
+            import sidebar as sb
+            print("cleared the sidebar from {} session(s)".format(sb.clear()))
     if new == current:
-        print("{}: already {}".format(a.config, "set up" if a.cmd == "install" else "without grooveherdr"))
+        print("{}: already {}".format(a.config, {"install": "set up", "remove": "without grooveherdr"}.get(
+            a.cmd, "with grooveherdr's sidebar " + str(a.state))))
         return
     os.makedirs(os.path.dirname(a.config), exist_ok=True)
     if converted:
@@ -257,7 +296,10 @@ def main():
         print("rewrote tab_bar_right as [[ui.tab_bar_right]] tables (the old file is in {})".format(backup))
     with open(a.config, "w", encoding="utf-8") as f:
         f.write(new)
-    print("{} {}".format("added grooveherdr to" if a.cmd == "install" else "removed grooveherdr from", a.config))
+    print("{} {}".format({"install": "added grooveherdr to", "remove": "removed grooveherdr from"}.get(
+        a.cmd, "turned grooveherdr's sidebar {} in".format(a.state)), a.config))
+    if a.cmd == "sidebar" and a.state == "on":
+        print("the board fills it in on its next reload (a few seconds)")
     print("herdr not reloaded (--no-reload)" if a.no_reload else reload_herdr())
 
 

@@ -2710,6 +2710,77 @@ class Timed(unittest.TestCase):
         self.assertIn("watch off", p.stdout)
 
 
+class Sidebar(unittest.TestCase):
+    """sidebar.py: the board's marks and order in herdr's own Agents panel, through tokens the board reports."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import board
+        import sidebar
+        self.b, self.s = board, sidebar
+        report = {"spaces": [{"workspace_id": "w2", "label": "notes", "tabs": [{"tab_id": "w2:t1"}, {"tab_id": "w2:t2"}]},
+                             {"workspace_id": "w9", "label": "grooveherdr", "tabs": [{"tab_id": "w9:t1"}]}],
+                  "groovespaces": [{"name": "notes", "agents_detail": [
+                      {"pane_id": "w2:p1", "workspace_id": "w2", "workspace": "notes", "tab_id": "w2:t1", "tab": "notes",
+                       "state": "working", "role": "coordinator"},
+                      {"pane_id": "w2:p2", "workspace_id": "w2", "workspace": "notes", "tab_id": "w2:t2", "tab": "gt-0012",
+                       "state": "done"}]}],
+                  "other_agents": [{"pane_id": "w9:p1", "workspace_id": "w9", "workspace": "grooveherdr", "tab_id": "w9:t1",
+                                    "tab": "", "name": "grooveherdr", "title": "chat", "state": "idle"}]}
+        self.model = board.build_model(report)
+
+    def test_tokens_in_the_boards_order_with_the_grooveherdr_first(self):
+        t = self.s.tokens(self.model)
+        self.assertEqual(sorted(t, key=lambda p: t[p]["gh_order"]), ["w9:p1", "w2:p1", "w2:p2"], "pinned, then the board")
+        self.assertEqual(t["w2:p1"], {"gh_order": "000001", "gh_mark_working": "●", "gh_title_working": "★ notes",
+                                      "gh_group": "notes"}, "the role's mark leads the name: herdr joins segments with ·")
+        self.assertNotIn("gh_group", t["w2:p2"], "one header per space")
+        self.assertEqual((t["w2:p2"]["gh_mark_unread"], t["w2:p2"]["gh_title_unread"]), ("◆", "gt-0012"))
+        self.assertEqual(self.s.GLYPH, self.b.GLYPH, "one set of marks, board and sidebar")
+
+    def test_only_what_changed_is_reported(self):
+        calls, saved = [], (self.s.herdr, self.s.set_view)
+        self.s.herdr = lambda *args: calls.append(args) or (0, {})
+        self.s.set_view = lambda: True
+        try:
+            pub = self.s.Publisher()
+            pub.publish(self.model, now=1000.0)
+            self.assertEqual(len(calls), 3, "every session, the first time")
+            calls.clear()
+            pub.publish(self.model, now=1001.0)
+            self.assertEqual(calls, [], "nothing changed: nothing sent")
+            moved = json.loads(json.dumps(self.model))
+            s = next(x for sp in moved["spaces"] for x in sp["sessions"] if x["pane_id"] == "w2:p1")
+            s["mark"] = "idle"
+            pub.publish(moved, now=1002.0)
+            self.assertEqual(len(calls), 1)
+            args = calls[0]
+            self.assertIn("gh_mark_idle=○", args)
+            self.assertEqual([args[i + 1] for i, x in enumerate(args) if x == "--clear-token"],
+                             ["gh_mark_working", "gh_title_working"], "the old state's tokens cleared")
+            calls.clear()
+            gone = json.loads(json.dumps(moved))
+            for sp in gone["spaces"]:
+                sp["sessions"] = [x for x in sp["sessions"] if x["pane_id"] != "w2:p2"]
+            pub.publish(gone, now=1003.0)
+            self.assertEqual([c[2] for c in calls], ["w2:p2"])
+            self.assertNotIn("--token", calls[0], "a session that went has its tokens cleared")
+        finally:
+            self.s.herdr, self.s.set_view = saved
+
+    def test_rows_pass_herdrs_own_check_when_herdr_is_here(self):
+        rows = self.s.rows()
+        for token in self.s.NAMES[:1] + ["gh_mark_asking", "gh_title_idle"]:
+            self.assertIn('"${}"'.format(token), rows)
+        if shutil.which("herdr"):
+            path = Path(tempfile.mkdtemp()) / "config.toml"
+            path.write_text(rows)
+            env = dict(os.environ, HERDR_CONFIG_PATH=str(path))
+            env.pop("HERDR_SOCKET_PATH", None)
+            p = subprocess.run(["herdr", "config", "check"], capture_output=True, text=True, env=env)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+
 class Setup(unittest.TestCase):
     def setUp(self):
         self.t = Path(tempfile.mkdtemp())
@@ -2723,6 +2794,36 @@ class Setup(unittest.TestCase):
                            env=self.env)
         self.assertEqual(p.returncode, 0, p.stderr)
         return p.stdout
+
+    def test_sidebar_on_and_off(self):
+        """grooveherdr's look in herdr's Agents panel: its rows go in grooveherdr's block, only while it's on."""
+        cfg = self.t / "config.toml"
+        cfg.write_text('onboarding = false\n')
+        self.setup("install", "--config", str(cfg))
+        self.assertNotIn("[ui.sidebar.agents]", cfg.read_text(), "off unless asked")
+        out = self.setup("sidebar", "on", "--config", str(cfg))
+        self.assertIn("turned grooveherdr's sidebar on in", out)
+        text = cfg.read_text()
+        self.assertIn("[ui.sidebar.agents]", text)
+        self.assertLess(text.index("[ui.sidebar.agents]"), text.index("# <<< grooveherdr"), "inside grooveherdr's block")
+        self.assertTrue(json.loads((self.cfg / "watch.json").read_text())["sidebar"])
+        self.setup("install", "--config", str(cfg))
+        self.assertIn("[ui.sidebar.agents]", cfg.read_text(), "kept by a later install while it's on")
+        self.setup("sidebar", "off", "--config", str(cfg))
+        self.assertNotIn("[ui.sidebar.agents]", cfg.read_text())
+        self.assertFalse(json.loads((self.cfg / "watch.json").read_text())["sidebar"])
+
+    def test_sidebar_refused_next_to_another_plugins_rows(self):
+        cfg = self.t / "config.toml"
+        cfg.write_text('onboarding = false\n')
+        self.setup("install", "--config", str(cfg))
+        cfg.write_text(cfg.read_text() + '\n# >>> HERDR-SCOPE-BEGIN sidebar\n[ui.sidebar.agents]\nrows = []\n')
+        before = cfg.read_text()
+        p = subprocess.run([sys.executable, str(SCRIPTS / "setup.py"), "sidebar", "on", "--config", str(cfg)],
+                           capture_output=True, text=True, env=self.env)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("herdr-scope", p.stderr)
+        self.assertEqual(cfg.read_text(), before, "nothing written")
 
     def test_install_is_idempotent_and_remove_restores_the_file(self):
         cfg = self.t / "config.toml"

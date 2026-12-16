@@ -43,6 +43,8 @@ The user sees every groovespace (a repo with `.groove/`, with its worktrees) wit
      - A coordinator is `roles.py set`.
      - A weekly prompt is `timed.py add --days …`, then `timed.py remove <id>`.
 
+10. `sidebar on|off` ("use grooveherdr's sidebar", "put the board's look in herdr's sidebar", "turn the sidebar off"): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setup.py" sidebar on` (or `off`). herdr's own Agents panel then shows sessions as the board does: the grooveherdr first, then each space in order, with the board's marks and colours, role marks (★ coordinator, ↻ loop, ◷ desk), and a header per space. The board fills it in, so it needs the board running. If it's refused because another plugin's sidebar rows are in herdr's config (herdr-scope, say), tell the user, and take that plugin's rows out only after they say yes.
+
 ## Where this runs
 
 The grooveherdr space (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" open`, or herdr's `grooveherdr.open` action) puts this session, named `grooveherdr`, next to the live board (`scripts/board.py`). The board shows the same data and lets the user check in with any agent directly. Point the user to it instead of repeating long lists.

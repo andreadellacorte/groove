@@ -838,6 +838,9 @@ def main():
         report = groovespaces.collect(history=full)
         return build_model(report, recaps.update(report, full))
 
+    if not a.report:  # grooveherdr's sidebar, when it's on: published after each reload (sidebar.py)
+        import sidebar
+        load = sidebar.publishing(load)
     if a.once or not sys.stdout.isatty():
         model = load(full=True)
         print(json.dumps(model, indent=2, default=str) if a.json else render_text(model))
