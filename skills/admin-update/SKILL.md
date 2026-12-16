@@ -26,12 +26,16 @@ The plugin's own files (skills, hooks) are updated by Claude Code, not by this s
    b. Read `${CLAUDE_PLUGIN_ROOT}/migrations/<file>` and carry it out
    c. Set `groove-version:` in `.groove/index.md` to its `To` version
    d. Report "✓ <from> → <to> applied"
-6. Leftovers: if the repo still has any part of a groove 0.x setup (`.agents/skills/groove*`, `.claude/skills/groove*`, a `.claude/settings.json` hook command mentioning `.groove/hooks/claude/` or `.agents/skills/groove`, or files in `.groove/hooks/claude/`), run `python3 "${CLAUDE_PLUGIN_ROOT}/migrations/scripts/to-1.0.0.py"` again, even when no migration was pending, and show its report. Older versions of the script could leave hook entries behind.
+6. Leftovers: run `python3 "${CLAUDE_PLUGIN_ROOT}/migrations/scripts/to-1.0.0.py" --check` exactly as written, even when no migration was pending. It changes nothing.
+   - It prints `✓ no groove 0.x leftovers`, or `groove 0.x leftovers: …` with what is left: copied skills, hook scripts, their settings entries.
+   - If anything is left, run the script again without `--check` and show its report. Older versions of the script could leave hook entries behind.
+   - Check only this way, not with `ls` or other shell globs.
 7. If `groove-version:` is still below the installed version once the pending migrations are done (or none were pending), set it to the installed version: the releases in between changed no repo state. Say so.
 8. Report the result. If any migration changed `.claude/settings.json` or removed hooks, tell the user to restart Claude Code.
 
 ## Constraints
 
+- Read files with the Read tool, not `cat` or `grep` in Bash: those commands aren't among this skill's tools, so each one asks for permission.
 - Apply every pending migration in order; never skip one.
 - Update `groove-version:` after each migration, not only at the end.
 - If a migration fails, stop and report the failure and the version reached.

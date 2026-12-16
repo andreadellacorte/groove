@@ -2,7 +2,10 @@
 """Move a repo from a groove 0.x setup (copied skills and hook scripts) to the 1.0 plugin.
 
 Idempotent: safe to re-run. Removes only what groove created and reports each change.
-Usage: python3 to-1.0.0.py [--repo DIR] [--remove-cursor-hooks]
+Usage: python3 to-1.0.0.py [--repo DIR] [--remove-cursor-hooks] [--check]
+  --check  change nothing: list what's left of a 0.x setup (lib/groove.py's legacy_setup(), the check session start
+           and admin-doctor use) and exit 1 when there is any, 0 when there's none. /groove:admin-update runs it
+           rather than globbing in the shell: under zsh a glob that matches nothing fails the whole command.
 Python 3.9 compatible, standard library only.
 """
 import json
@@ -22,6 +25,12 @@ repo = os.getcwd()
 if "--repo" in sys.argv:
     repo = sys.argv[sys.argv.index("--repo") + 1]
 remove_cursor_hooks = "--remove-cursor-hooks" in sys.argv
+if "--check" in sys.argv:
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "lib"))
+    from groove import legacy_setup  # noqa: E402
+    left = legacy_setup(os.path.realpath(repo))
+    print("groove 0.x leftovers: " + ", ".join(left) if left else "✓ no groove 0.x leftovers")
+    sys.exit(1 if left else 0)
 changes = []
 warnings = []
 

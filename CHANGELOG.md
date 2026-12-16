@@ -6,6 +6,15 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **`/groove:admin-update`'s check for 0.x leftovers no longer stops partway under zsh.**
+  - Step 6 used to leave the check to Claude, which looked for `.agents/skills/groove*` and the rest with one `ls`. Under zsh, a glob that matches nothing fails the whole command, so one folder could go unchecked.
+  - The step now runs `migrations/scripts/to-1.0.0.py --check`. It asks `legacy_setup()` in `lib/groove.py`, the check session start and `/groove:admin-doctor` already use. It changes nothing, and exits 1 when something is left.
+  - The skill also says to read files with the Read tool. Claude sometimes used `grep` and `cat` in Bash, which aren't among the skill's tools, so each one asked for permission.
+
 ## [2.9.0] - 2026-12-16
 
 **Upgrading:** nothing to migrate. A repo without `roles:` is unchanged.
