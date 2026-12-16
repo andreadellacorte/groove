@@ -4,6 +4,22 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-16
+
+### ✨ New
+
+- **"Show me my setup" and "suggest a layout" (#121).** The setup was spread over herdr's spaces and tabs, the groovespaces' folders, and who does what in your head.
+  - **`shape.py show`** is one picture: each groovespace, the herdr spaces its sessions are in, each session's role, state and when it was last active, and what keep-alive and timed prompts do for it. A session's role comes from its groovespace's `roles:` (coordinator, loop, desk), and a worker is a session named after a task its groovespace has.
+  - **`shape.py suggest`** proposes changes, each with its reason:
+    - closing tabs idle for days that nothing keeps;
+    - parking workers whose task is done;
+    - gathering a groovespace spread over spaces not named after it;
+    - naming a missing coordinator;
+    - making a one-off timed prompt that reads as weekly a weekly one;
+    - fixing a keep-alive with no session.
+  - **Nothing changes** until you say yes, one change at a time. Ask the grooveherdr "show me my setup" or "suggest a layout" (`/grooveherdr:status setup` / `layout`).
+
+Nothing to migrate.
 ### 📚 Docs
 
 - **A concepts page (#118)** (`docs/concepts.md`), linked from the top of this README. The Scripts section now says the scripts are reference: you talk to the grooveherdr in plain words.
