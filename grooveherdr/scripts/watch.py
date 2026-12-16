@@ -421,7 +421,7 @@ def loop_note(now):
 # ---------------------------------------------------------------- commands
 
 def task_ids(root):
-    """The task IDs (lower case) in a groovespace's Backlog.md folders, or None when it has none (groove 1.x)."""
+    """The task IDs (lower case) in a groovespace's Backlog.md folders, or None when it has no Backlog.md store."""
     folder = os.path.join(root or "", ".groove", "tasks")
     if not root or not os.path.isdir(folder):
         return None

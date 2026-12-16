@@ -135,10 +135,7 @@ class Groovespaces(unittest.TestCase):
             ".groove/tasks/tasks/hb-2 - Two.md": "---\nid: HB-2\nstatus: In Progress\n---\n",
         })
         git(t / "hub", "worktree", "add", "-q", "-b", "hb-1-one", str(t / "hub-wt"))
-        make_repo(t / "old", "---\ngroove-version: 1.0.1\n---\n", {
-            ".beans.yml": "beans:\n    path: .groove/tasks\n    prefix: OL-\n",
-            ".groove/tasks/ol-a1b2--one.md": "---\ntitle: One\nstatus: todo\n---\n",
-        })
+        make_repo(t / "old", "---\ngroove-version: 1.0.1\n---\n")
         make_repo(t / "seen", "---\ngroove-version: 2.1.0\n---\n")
         (t / "plain").mkdir()
         mapping = {"HUB": t / "hub", "WORKTREE": t / "hub-wt", "OTHER": t / "old", "PLAIN": t / "plain"}
@@ -174,9 +171,8 @@ class Groovespaces(unittest.TestCase):
         self.assertEqual(hub["tasks"], {"To Do": 1, "In Progress": 1})
         self.assertEqual(hub["needs_upgrade"], [])
         self.assertEqual(old["agents"]["idle"], 1)
-        self.assertEqual(old["task_store"], "beans")
+        self.assertEqual(old["task_store"], "none")
         self.assertIn("plugin 1.0.2 → 2.1.0", old["needs_upgrade"])
-        self.assertTrue(any("beans" in n for n in old["needs_upgrade"]))
         self.assertTrue(old["plugin_available_path"].endswith("2.1.0"))
 
     def test_every_space_with_its_tabs_and_tab_labels(self):

@@ -384,7 +384,7 @@ def refresh_marketplace(plugins_dir=None, name=MARKETPLACE, every=REFRESH_EVERY,
 
 
 def task_counts(root):
-    """(store, {status: n}). Backlog.md (groove 2.x) or beans (groove 1.x)."""
+    """(store, {status: n}): "backlog" and its tasks' statuses, or "none" when the repo has no Backlog.md store."""
     counts = {}
     if os.path.isfile(os.path.join(root, "backlog.config.yml")):
         for f in glob.glob(os.path.join(root, ".groove", "tasks", "tasks", "*.md")):
@@ -392,15 +392,6 @@ def task_counts(root):
             s = m.group(1).strip() if m else "?"
             counts[s] = counts.get(s, 0) + 1
         return "backlog", counts
-    beans = read(os.path.join(root, ".beans.yml"))
-    if beans:
-        m = re.search(r"^\s*path:\s*(\S+)", beans, re.M)
-        folder = os.path.join(root, m.group(1) if m else ".beans")
-        for f in glob.glob(os.path.join(folder, "**", "*.md"), recursive=True):
-            m = re.search(r"^status:\s*['\"]?([^'\"\n]+)", read(f), re.M)
-            s = m.group(1).strip() if m else "?"
-            counts[s] = counts.get(s, 0) + 1
-        return "beans", counts
     return "none", counts
 
 
@@ -459,8 +450,6 @@ def status(root, plugins_dir, panes, labels, home=""):
         behind.append("plugin {} → {}".format(installed, available))
     if repo_version and installed and version_tuple(repo_version) < version_tuple(installed):
         behind.append("repo state {} → {} (/groove:admin-update)".format(repo_version, installed))
-    if store == "beans":
-        behind.append("tasks still in beans (groove 2.x moves them to Backlog.md)")
     roles = roles_of(root)
     in_home = bool(home) and os.path.realpath(root) == home
     chat_space = coordinator_space() if in_home else None
