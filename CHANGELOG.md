@@ -6,6 +6,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-16
+
 **Upgrading:** one migration, 2.x → 3.0. Run `/groove:admin-update` after the plugin updates. On a repo with nothing left from 0.x or 1.x, it changes only `groove-version`. A repo below 2.0 goes through the last 2.x release first: see "upgrading from before 2.0" in the README.
 
 ### ⚠️ Breaking Changes
