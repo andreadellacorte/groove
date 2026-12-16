@@ -18,6 +18,10 @@ entry: /groove:session-start names them after their task. A groovespace with no 
   set <groovespace> coordinator <session>        the coordinator (one; replaces any)
   add <groovespace> loop|desk <session>          one more loop or desk
   remove <groovespace> <session>                 that session's role, whatever it is
+  suggest [--json]                               for each groovespace with live sessions and no coordinator, roles
+                                                 to propose from what's there (#155): the grooveherdr chat, or a
+                                                 `coordinator` tab, or its only session, as coordinator; keep-alive
+                                                 targets as loops. The commands that set them, for the user's yes
 
 set, add and remove rewrite the `roles:` block of .groove/index.md and commit that file alone, in the groovespace's
 commit convention (commits.template). Without a git identity, or when the file already had uncommitted changes,
@@ -145,12 +149,49 @@ def show(report):
     return out
 
 
+def suggest(report):
+    """[{groovespace, commands, note}] for groovespaces with live sessions and no coordinator."""
+    keep = kept_alive()
+    out = []
+    for g in report.get("groovespaces", []):
+        roles = g.get("roles") or roles_of(g["path"])
+        agents = g.get("agents_detail", [])
+        if roles.get("coordinator") or not agents:
+            continue
+        name = lambda a: a.get("tab") or a.get("name") or ""  # noqa: E731
+        # a role names a session by its agent name, else <space>/<tab>: never a bare `coordinator` (roles skill)
+        ident = lambda a: a["name"] if (a.get("name") or "coordinator").lower() != "coordinator" else \
+            "{}/{}".format(a.get("workspace") or "", a.get("tab") or "")  # noqa: E731
+        chat = [a for a in agents if (a.get("name") or "") == "grooveherdr"]
+        tabbed = [a for a in agents if name(a).lower() == "coordinator"]
+        pick = chat[0] if chat else tabbed[0] if len(tabbed) == 1 else agents[0] if len(agents) == 1 else None
+        commands, note = [], ""
+        if pick:
+            commands.append("roles.py set {} coordinator {}".format(g["name"], quoted_arg(ident(pick))))
+        else:
+            note = "no clear coordinator: ask which of {} leads it".format(", ".join(sorted(name(a) for a in agents)))
+        loops = {n.lower() for n in roles.get("loops") or []}
+        for a in agents:
+            n = name(a)
+            if n and n.lower() in keep and n.lower() not in loops and a is not pick:
+                commands.append("roles.py add {} loop {}".format(g["name"], quoted_arg(ident(a) if a.get("name") else n)))
+        out.append({"groovespace": g["name"], "commands": commands, "note": note})
+    return out
+
+
+def quoted_arg(text):
+    return text if re.match(r"^[A-Za-z0-9._/-]+$", text) else "'{}'".format(text.replace("'", "'\\''"))
+
+
 def main():
     ap = argparse.ArgumentParser(description="who does what in each groovespace (#119)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("show")
     s.add_argument("--json", action="store_true")
     s.add_argument("--report", help="a saved `groovespaces.py --json` report (for tests)")
+    g_ = sub.add_parser("suggest")
+    g_.add_argument("--json", action="store_true")
+    g_.add_argument("--report", help=argparse.SUPPRESS)
     for name in ("set", "add", "remove"):
         p = sub.add_parser(name)
         p.add_argument("groovespace")
@@ -162,7 +203,7 @@ def main():
         p.add_argument("--report", help=argparse.SUPPRESS)
     a = ap.parse_args()
     folder = os.path.realpath(os.path.expanduser(getattr(a, "groovespace", "") or ""))
-    if a.cmd != "show" and os.path.isfile(os.path.join(folder, ".groove", "index.md")):
+    if a.cmd not in ("show", "suggest") and os.path.isfile(os.path.join(folder, ".groove", "index.md")):
         report = {"groovespaces": [{"name": folder, "path": folder, "agents_detail": []}]}  # a folder: no herdr
         a.groovespace = folder
     elif a.report:
@@ -171,6 +212,18 @@ def main():
     else:
         import groovespaces
         report = groovespaces.collect(history=False)
+    if a.cmd == "suggest":
+        rows = suggest(report)
+        if a.json:
+            print(json.dumps(rows, indent=2))
+            return
+        for r in rows:
+            print("{}: {}".format(r["groovespace"], r["note"] or "propose:"))
+            for c in r["commands"]:
+                print("  " + c)
+        if not rows:
+            print("every groovespace with sessions has a coordinator")
+        return
     if a.cmd == "show":
         rows = show(report)
         if a.json:

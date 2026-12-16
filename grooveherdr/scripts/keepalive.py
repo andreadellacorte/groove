@@ -37,7 +37,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from common import herdr_json  # noqa: E402
+from common import herdr_call, herdr_json  # noqa: E402
 
 STALE_MINUTES = 30
 RESUME = ("Carry on with what you were running. Your heartbeat ({file}) hasn't changed for {minutes} minutes, so "
@@ -160,7 +160,8 @@ def decide(entry, agent, age, output, st, now, typed="", alive=None, restarted=N
         # a herdr restart drops what lives only in the session: resume it now, not when the heartbeat goes stale
         if beat is not None and beat > float(restarted):
             st["restart_seen"] = restarted  # it has beaten since: its loop is going
-        elif ready and not typed:
+        elif ready and not typed and (output or "").strip():
+            # its screen reads back: herdr lists a restored agent before its pane is up, and a prompt then fails
             st["restart_seen"], st["prompted"] = restarted, now
             return [("prompt", restart_text or (entry.get("message") or RESUME).format(
                 file=entry.get("heartbeat", ""), minutes="{:.0f}".format(age / 60) if age is not None else "?"))], st
@@ -248,7 +249,12 @@ def run(entries, state, now=None, dry_run=False):
                                                      typed, fresh(entry, data, age, now), restarted, text.strip())
         for kind, text in actions:
             if not dry_run and kind == "prompt":
-                herdr_json("agent", "prompt", agent["pane_id"], text)
+                if not herdr_call("agent", "prompt", agent["pane_id"], text)[0]:
+                    # not sent: the state stays as it was, so the next check tries again (#153)
+                    new_state[entry["target"]] = dict((state or {}).get(entry["target"]) or {})
+                    out.append("keep-alive {}: couldn't send the resume; trying again next check".format(
+                        entry["target"]))
+                    continue
             elif not dry_run:
                 herdr_json("notification", "show", "grooveherdr", "--body", text, "--sound", "request")
             out.append("keep-alive {}: {} {}".format(entry["target"], "resumed" if kind == "prompt" else "notified",

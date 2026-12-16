@@ -211,6 +211,8 @@ def gather(kind, day):
                "groove": g.get("groove_version", ""),
                "needs_you": needs_you(ts),
                "coordinator": ", ".join((g.get("roles") or {}).get("coordinator") or []),  # #119
+               "no_roles": bool(agents) and not any((g.get("roles") or {}).get(k) for k in ("coordinator", "loops",
+                                                                                            "desks")),  # #155
                "in_progress": [short(t) for t in in_progress],
                "behind": g.get("needs_upgrade", []),
                "asking": [a.get("name") or a.get("title") or a["pane_id"] for a in agents if a.get("state") == "blocked"],
@@ -244,6 +246,8 @@ def text(report):
             lines.append("needs you: " + "; ".join(g["needs_you"]))
         if g.get("coordinator"):
             lines.append("coordinator: " + g["coordinator"])
+        elif g.get("no_roles"):
+            lines.append("no roles set: propose them (`roles.py suggest`)")
         if report["kind"] == "start":
             if g["last_day"]:
                 lines.append("last logged {}: {}".format(g["last_day"], threads(g["last_day_log"])))

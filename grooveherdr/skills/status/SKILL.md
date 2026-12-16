@@ -40,7 +40,7 @@ The user sees every groovespace (a repo with `.groove/`, with its worktrees) wit
    - **Nothing changes until the user says yes, one change at a time.**
      - Gathering and closing go through `/grooveherdr:arrange` ("do suggestion 2"): moves, and closes that ask first, all undoable.
      - Parking is `/groove:session-park` in that groovespace.
-     - A coordinator is `roles.py set`.
+     - A coordinator is `roles.py set`. Where none is set (the brief says "no roles set"), `roles.py suggest` gives the commands to propose; run them only after the user's yes.
      - A weekly prompt is `timed.py add --days …`, then `timed.py remove <id>`.
 
 10. `sidebar on|off` ("use grooveherdr's sidebar", "put the board's look in herdr's sidebar", "turn the sidebar off"): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setup.py" sidebar on` (or `off`). herdr's left sidebar then shows the grooveboard in its agents part: each space's header with its sessions beneath, in the board's order, with the board's marks and colours, role marks (★ coordinator, ↻ loop, ◷ desk), and a spinner on the working ones. A click on a session goes to it. The spaces part above is herdr's own, a line a space: herdr can't hide it, but the line between the two parts can be dragged up with the mouse, and herdr remembers where (per terminal window). The board fills it in, so it needs the board running. `sidebar.py status` says when the board last published. If it's refused because another plugin's sidebar rows are in herdr's config (herdr-scope, say), tell the user, and take that plugin's rows out only after they say yes.

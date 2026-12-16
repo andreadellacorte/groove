@@ -151,11 +151,13 @@ def agents_of(report, follow, own_pane=None):
 
 def pr_rows(items):
     """Open pull requests from `gh pr list --json number,title,isDraft,mergeable,statusCheckRollup`, keyed by number,
-    each with a verdict: ready (mergeable, not a draft, every check passed), failing (a check failed) or pending."""
+    each with a verdict: ready (mergeable, not a draft, every check passed), failing (a check failed) or pending.
+    A job GitHub cancelled before it ran a step (no runner came, #156) is pending, not failing: nothing was tested."""
     out = {}
     for pr in items:
         checks = pr.get("statusCheckRollup") or []
         results = [(c.get("conclusion") or c.get("state") or c.get("status") or "").upper() for c in checks]
+        results = ["PENDING" if r == "CANCELLED" and ran_steps(c) == 0 else r for r, c in zip(results, checks)]
         if any(r in ("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED") for r in results):
             verdict = "failing"
         elif pr.get("isDraft") or pr.get("mergeable") != "MERGEABLE" or any(
@@ -165,6 +167,27 @@ def pr_rows(items):
             verdict = "ready"
         out[str(pr.get("number"))] = {"title": pr.get("title", ""), "verdict": verdict}
     return out
+
+
+_STEPS = {}  # type: dict
+
+
+def ran_steps(check):
+    """How many steps a check's job ran, from its job's details link (…/actions/runs/<run>/job/<job>), or None when
+    that can't be known. Asked once a job: a cancelled job's steps don't change."""
+    m = re.search(r"github\.com/([^/]+/[^/]+)/actions/runs/\d+/job/(\d+)", check.get("detailsUrl") or "")
+    if not m:
+        return None
+    if m.group(2) not in _STEPS:
+        try:
+            p = subprocess.run(["gh", "api", "repos/{}/actions/jobs/{}".format(m.group(1), m.group(2)), "--jq",
+                                "[.steps[]? | select(.conclusion != null and .conclusion != \"skipped\")] | length"],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+                               stdin=subprocess.DEVNULL, creationflags=procs.NO_WINDOW)
+            _STEPS[m.group(2)] = int(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip().isdigit() else None
+        except Exception:
+            return None
+    return _STEPS[m.group(2)]
 
 
 PR_TIMEOUT = 20.0  # seconds for every `gh pr list` of a check together: a slow GitHub costs a check at most this
@@ -634,6 +657,12 @@ def cmd_tick(a):
         note = ensure_chat_name()
         if note:
             print(note)
+        try:  # saved session names (#152), and the chat's reload after an upgrade (#154)
+            import names
+            for note in names.apply(r["report"], herdr_agents(), chat_pane=coordinator_pane()):
+                print(note)
+        except Exception:
+            pass
     keep_alive()
     note = keep_awake()
     if note:
@@ -743,6 +772,11 @@ def ensure_chat_name(pane=None):
         return ""  # another agent may hold the name: the pane check (groovespaces.is_coordinator_pane) still knows it
     return "the grooveherdr chat's agent was {}: renamed it {} again".format(
         repr(agent.get("name")) if agent.get("name") else "unnamed", COORDINATOR)
+
+
+def herdr_agents():
+    code, data = herdr("agent", "list")
+    return (data.get("result") or {}).get("agents", []) if code == 0 else []
 
 
 def coordinator_pane():

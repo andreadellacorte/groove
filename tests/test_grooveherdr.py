@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -1662,6 +1663,18 @@ class Watch(unittest.TestCase):
             {"number": 4, "title": "draft", "isDraft": True, "mergeable": "MERGEABLE", "statusCheckRollup": []}])
         self.assertEqual({n: r["verdict"] for n, r in rows.items()},
                          {"1": "ready", "2": "pending", "3": "failing", "4": "pending"})
+        steps, self.w.ran_steps = self.w.ran_steps, lambda c: {"never": 0, "ran": 3}.get(c.get("detailsUrl"))
+        try:
+            rows = self.w.pr_rows([{"number": n, "title": n, "isDraft": False, "mergeable": "MERGEABLE",
+                                    "statusCheckRollup": [{"conclusion": "SUCCESS"},
+                                                          {"conclusion": "CANCELLED", "detailsUrl": n}]}
+                                   for n in ("never", "ran", "unknown")])
+        finally:
+            self.w.ran_steps = steps
+        self.assertEqual({n: r["verdict"] for n, r in rows.items()},
+                         {"never": "pending", "ran": "failing", "unknown": "failing"},
+                         "cancelled before a step ran (no runner came): nothing was tested (#156)")
+        self.assertIsNone(self.w.ran_steps({"detailsUrl": "https://example.com/x"}), "not a GitHub job link")
         first = self.snap(prs={"o/r": {"2": {"title": "running", "verdict": "pending"}}})
         self.assertEqual(self.w.diff(self.snap(), first), [], "a newly followed repository is a baseline")
         then = self.snap(prs={"o/r": {"2": {"title": "running", "verdict": "ready"},
@@ -2818,6 +2831,98 @@ class Sidebar(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
 
+class Names(unittest.TestCase):
+    """names.py: session names saved with /rename so they survive a herdr restart (#152), and the chat's reload (#154)."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import names
+        self.n = names
+        self.home = Path(tempfile.mkdtemp())
+        self.env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.home)})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def transcript(self, sid, *titles):
+        d = self.home / "projects" / "-x"
+        d.mkdir(parents=True, exist_ok=True)
+        lines = [json.dumps({"type": "user", "message": {"content": "hi"}})]
+        lines += [json.dumps({"type": "custom-title", "customTitle": t, "sessionId": sid}, separators=(",", ":"))
+                  for t in titles]
+        (d / (sid + ".jsonl")).write_text("\n".join(lines) + "\n")
+
+    def test_a_session_is_named_after_its_tab(self):
+        want = self.n.wanted([{"pane_id": "a", "tab": "coordinator", "group": "notes"},
+                              {"pane_id": "b", "tab": "coordinator", "group": "coding"},
+                              {"pane_id": "c", "tab": "outreach", "group": "hiring"},
+                              {"pane_id": "d", "tab": "validator/tester", "group": "pers"},
+                              {"pane_id": "e", "tab": "3", "group": "pers"},
+                              {"pane_id": "f", "tab": "", "group": "pers"},
+                              {"pane_id": "g", "tab": "grooveherdr", "group": "herd"}])
+        self.assertEqual(want, {"a": "notes-coordinator", "b": "coding-coordinator", "c": "outreach",
+                                "d": "validator-tester"},
+                         "a shared label gets its groovespace; a number, nothing or the chat's name get no name")
+
+    def test_only_unnamed_and_generated_names_are_replaced(self):
+        self.transcript("s1")
+        self.transcript("s2", "my-pick")
+        self.transcript("s3", "notes", "Mapping the spaces")
+        self.transcript("s4", "outreach")
+        report = {"groovespaces": [{"name": "gs", "agents_detail": [
+            {"pane_id": p, "tab": t} for p, t in (("w1:p1", "desk-one"), ("w1:p2", "research"), ("w1:p3", "coder"),
+                                                  ("w1:p4", "outreach"), ("w1:p5", "chat"))]}]}
+        agents = [{"pane_id": "w1:p{}".format(i), "agent": "claude", "agent_session": {"value": "s{}".format(i)}}
+                  for i in range(1, 6)]
+        self.assertEqual([(p, have, name) for p, _, have, name in self.n.plan(report, agents, chat_pane="w1:p5")],
+                         [("w1:p1", "", "desk-one"), ("w1:p3", "Mapping the spaces", "coder")],
+                         "no saved name, or a generated title: renamed; a plain name someone chose stays; the chat "
+                         "is left to ensure_chat_name")
+        cache = {}
+        self.assertEqual(self.n.saved_name("s3", cache), "Mapping the spaces")
+        self.assertEqual(self.n.saved_name("s3", cache), "Mapping the spaces", "from the cache")
+        self.assertIsNone(self.n.saved_name("nope"))
+
+    def test_rename_and_chat_reload_only_when_idle_and_nothing_typed(self):
+        self.transcript("s1")
+        state = Path(tempfile.mkdtemp()) / "names.json"
+        report = {"groovespaces": [{"name": "gs", "agents_detail": [{"pane_id": "w1:p1", "tab": "desk-one"}]}]}
+        idle = {"pane_id": "w1:p1", "agent": "claude", "agent_session": {"value": "s1"}, "interactive_ready": True,
+                "agent_status": "idle"}
+        chat = {"pane_id": "w9:p1", "agent": "claude", "agent_session": {"value": "c"}, "interactive_ready": True,
+                "agent_status": "working"}
+        sent = []
+        with mock.patch.object(self.n, "state_path", lambda: str(state)), \
+                mock.patch.object(self.n, "typed", lambda pane: ""), \
+                mock.patch.object(self.n, "herdr_call", lambda *a, **kw: (sent.append(a[2:]) or True, {})):
+            self.n.reload_chat_due()
+            lines = self.n.apply(report, [dict(idle, agent_status="working"), chat], chat_pane="w9:p1")
+            self.assertEqual((lines, sent), ([], []), "both busy: nothing sent")
+            lines = self.n.apply(report, [idle, dict(chat, agent_status="idle")], chat_pane="w9:p1")
+            self.assertEqual(sent, [("w1:p1", "/rename desk-one"), ("w9:p1", "/reload-plugins")])
+            self.assertEqual(len(lines), 2)
+            sent.clear()
+            self.n.apply(report, [idle, dict(chat, agent_status="idle")], chat_pane="w9:p1")
+            self.assertNotIn(("w9:p1", "/reload-plugins"), sent, "the reload goes once")
+
+    def test_roles_are_suggested_where_none_are_set(self):
+        import roles
+        with mock.patch.object(roles, "kept_alive", lambda: {"outreach"}), \
+                mock.patch.object(roles, "roles_of", lambda path: {"coordinator": [], "loops": [], "desks": []}):
+            rows = roles.suggest({"groovespaces": [
+                {"name": "hiring", "path": "/h", "agents_detail": [
+                    {"name": "", "tab": "coordinator", "workspace": "hiring"},
+                    {"name": "looper", "tab": "outreach", "workspace": "hiring"}]},
+                {"name": "herd", "path": "/x", "agents_detail": [{"name": "grooveherdr", "tab": "grooveherdr"},
+                                                                  {"name": "", "tab": "notes"}]},
+                {"name": "busy", "path": "/b", "agents_detail": [{"name": "a", "tab": "a"}, {"name": "b", "tab": "b"}]},
+                {"name": "quiet", "path": "/q", "agents_detail": []}]})
+        self.assertEqual([(r["groovespace"], r["commands"]) for r in rows], [
+            ("hiring", ["roles.py set hiring coordinator hiring/coordinator", "roles.py add hiring loop looper"]),
+            ("herd", ["roles.py set herd coordinator grooveherdr"]),
+            ("busy", [])], "never a bare `coordinator`; a groovespace with no sessions gets nothing")
+        self.assertIn("ask which of a, b", rows[2]["note"])
+
+
 class Setup(unittest.TestCase):
     def setUp(self):
         self.t = Path(tempfile.mkdtemp())
@@ -3971,11 +4076,15 @@ class RestartAndHeartbeats(unittest.TestCase):
         now = 1_800_000_000.0
         restarted = now - 300
         old_beat = 600  # seconds: from before the restart
-        actions, st = self.k.decide(self.entry, self.idle, old_beat, "", {}, now, alive=True, restarted=restarted,
+        early, st0 = self.k.decide(self.entry, self.idle, old_beat, "", {}, now, alive=True, restarted=restarted,
+                                   restart_text="Pick up the run where it stopped.")
+        self.assertEqual((early, st0.get("restart_seen")), ([], None),
+                         "its screen doesn't read back yet (herdr still restoring panes): wait, the restart still due")
+        actions, st = self.k.decide(self.entry, self.idle, old_beat, "❯", {}, now, alive=True, restarted=restarted,
                                     restart_text="Pick up the run where it stopped.")
         self.assertEqual(actions, [("prompt", "Pick up the run where it stopped.")],
                          "its heartbeat is still fresh, but the restart dropped its schedule")
-        self.assertEqual(self.k.decide(self.entry, self.idle, old_beat, "", st, now + 120, alive=True,
+        self.assertEqual(self.k.decide(self.entry, self.idle, old_beat, "❯", st, now + 120, alive=True,
                                        restarted=restarted)[0], [], "once per restart")
         actions, st = self.k.decide(self.entry, self.idle, 60, "", {}, now, alive=True, restarted=restarted)
         self.assertEqual(actions, [], "it has beaten since the restart: its loop is going")
@@ -3984,8 +4093,34 @@ class RestartAndHeartbeats(unittest.TestCase):
                          "a working session is left alone")
         self.assertEqual(self.k.decide(self.entry, self.idle, old_beat, "", {}, now, alive=True,
                                        restarted=now - 7200)[0], [], "an old restart doesn't count")
-        actions, _ = self.k.decide(self.entry, self.idle, old_beat, "", {}, now, alive=True, restarted=restarted)
+        actions, _ = self.k.decide(self.entry, self.idle, old_beat, "❯", {}, now, alive=True, restarted=restarted)
         self.assertIn("Carry on", actions[0][1], "without a restart_prompt, the usual resume message")
+
+    def test_a_resume_that_isnt_sent_is_tried_again(self):
+        k, now = self.k, 1_800_000_000.0
+        saved = {n: getattr(k, n) for n in ("herdr_json", "herdr_call", "find", "read_output", "unsent",
+                                            "heartbeat_age", "heartbeat_data", "last_restart")}
+        sent = []
+        try:
+            k.herdr_json = lambda *a, **kw: {}
+            k.find = lambda *a, **kw: self.idle
+            k.read_output = lambda pane: "❯"
+            k.unsent = lambda pane: ""
+            k.heartbeat_age = lambda path, now: 600
+            k.heartbeat_data = lambda path: {"restart_prompt": "Pick up the run."}
+            k.last_restart = lambda: now - 2
+            k.herdr_call = lambda *a, **kw: (sent.append(a) or False, {})
+            lines, st = k.run([self.entry], {}, now=now)
+            self.assertEqual(len(sent), 1)
+            self.assertIn("couldn't send", lines[0])
+            self.assertEqual(st[self.entry["target"]], {}, "the restart isn't counted as handled")
+            k.herdr_call = lambda *a, **kw: (sent.append(a) or True, {})
+            lines, st = k.run([self.entry], st, now=now + 120)
+            self.assertEqual(len(sent), 2, "the next check sends it")
+            self.assertEqual(st[self.entry["target"]]["restart_seen"], now - 2)
+        finally:
+            for n, f in saved.items():
+                setattr(k, n, f)
 
     def test_restart_waits_for_working_sessions(self):
         t = Path(tempfile.mkdtemp())
