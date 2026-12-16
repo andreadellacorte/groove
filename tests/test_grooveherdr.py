@@ -2711,8 +2711,8 @@ class Timed(unittest.TestCase):
 
 
 class Sidebar(unittest.TestCase):
-    """sidebar.py, the grooveboard: the board in herdr's own sidebar. Spaces (top) is the board itself, agents (bottom)
-    every session, what needs you first; tokens the board reports fill herdr's row templates."""
+    """sidebar.py, the grooveboard: the board in herdr's own sidebar, in the agents part, where a click on a session
+    goes to it; tokens the board reports fill herdr's row templates."""
 
     def setUp(self):
         sys.path.insert(0, str(SCRIPTS))
@@ -2746,31 +2746,28 @@ class Sidebar(unittest.TestCase):
         def live(self):
             return True
 
-    def test_spaces_are_the_board(self):
-        spaces, _ = self.s.tokens(self.model)
-        self.assertEqual(spaces["w2"], {"gh_space": "notes", "gh_s1_mark_working": "●", "gh_s1_title_working": "★ notes",
-                                        "gh_s2_mark_unread": "◆", "gh_s2_title_unread": "gt-0012"},
-                         "the space, then its sessions in tab order, each its mark and name; the role's mark leads")
+    def test_agents_are_the_board(self):
+        spaces, panes = self.s.tokens(self.model)
+        self.assertEqual(spaces, {}, "spaces is herdr's own now")
+        self.assertEqual(sorted(panes, key=lambda p: panes[p]["gh_order"]), ["w9:p1", "w2:p1", "w2:p2"],
+                         "the grooveherdr's space first, then each space's sessions in the board's order")
+        self.assertEqual(panes["w2:p1"], {"gh_order": "000001", "gh_group": "notes", "gh_mark_working": "●",
+                                          "gh_title_working": "★ notes"},
+                         "a space's first session carries its header; the role's mark leads the name")
+        self.assertEqual(panes["w2:p2"], {"gh_order": "000002", "gh_mark_unread": self.s.INDENT + "◆",
+                                          "gh_title_unread": "gt-0012"},
+                         "the others line up with it: herdr indents a row's later lines, not its first")
         self.assertEqual(self.s.GLYPH, self.b.GLYPH, "one set of marks, board and sidebar")
-        self.assertEqual(self.s.NEED, self.b.ORDER, "and one order of need")
-        crowded = {"spaces": [{"workspace_id": "w1", "space": "big", "sessions": [
-            {"pane_id": "w1:p{}".format(i), "name": "s{}".format(i), "mark": "idle"} for i in range(17)]}]}
-        big, _ = self.s.tokens(crowded)
-        self.assertEqual(big["w1"]["gh_s14_title_idle"], "s13")
-        self.assertEqual(big["w1"]["gh_s15_title_idle"], "+3 more", "a space's template has 16 rows")
-
-    def test_agents_need_first_with_the_grooveherdr_pinned(self):
-        _, panes = self.s.tokens(self.model)
-        self.assertEqual(sorted(panes, key=lambda p: panes[p]["gh_order"]), ["w9:p1", "w2:p2", "w2:p1"],
-                         "the grooveherdr, then unread before working")
-        self.assertEqual(panes["w2:p1"], {"gh_order": "3000001", "gh_mark_working": "●", "gh_title_working": "★ notes"})
 
     def test_only_what_changed_is_reported(self):
         fake = self.Fake()
         pub = self.s.Publisher(fake)
         pub.publish(self.model, now=1000.0)
-        self.assertEqual(sorted((k, t) for k, t, _ in fake.calls),
-                         [("pane", "w2:p1"), ("pane", "w2:p2"), ("pane", "w9:p1"), ("workspace", "w2"), ("workspace", "w9")])
+        self.assertEqual(sorted((k, t) for k, t, _ in fake.calls if k == "pane"),
+                         [("pane", "w2:p1"), ("pane", "w2:p2"), ("pane", "w9:p1")])
+        old = [(t, c) for k, t, c in fake.calls if k == "workspace"]
+        self.assertEqual(sorted(t for t, _ in old), ["w2", "w9"], "0.27.0's board in spaces is cleared, once")
+        self.assertTrue(all(v is None for _, c in old for v in c.values()))
         self.assertEqual(fake.views, 1)
         fake.calls.clear()
         pub.publish(self.model, now=1001.0)
@@ -2779,34 +2776,39 @@ class Sidebar(unittest.TestCase):
         s = next(x for sp in moved["spaces"] for x in sp["sessions"] if x["pane_id"] == "w2:p1")
         s["mark"] = "idle"
         pub.publish(moved, now=1002.0)
-        sent = {(k, t): c for k, t, c in fake.calls}
-        self.assertEqual(sent[("pane", "w2:p1")], {"gh_order": "4000001", "gh_mark_idle": "○", "gh_title_idle": "★ notes",
-                                                   "gh_mark_working": None, "gh_title_working": None},
-                         "the old state's tokens cleared, and it sorts with the idle ones now")
-        self.assertEqual(sent[("workspace", "w2")], {"gh_s1_mark_idle": "○", "gh_s1_title_idle": "★ notes",
-                                                     "gh_s1_mark_working": None, "gh_s1_title_working": None})
+        self.assertEqual(fake.calls, [("pane", "w2:p1", {"gh_mark_idle": "○", "gh_title_idle": "★ notes",
+                                                         "gh_mark_working": None, "gh_title_working": None})],
+                         "the old state's tokens cleared")
         fake.calls.clear()
         pub.publish(moved, now=1000.0 + self.s.RESEND_EVERY + 1)
-        self.assertEqual(len(fake.calls), 5, "every few minutes everything goes again, for tokens herdr lost")
+        self.assertEqual(len(fake.calls), 3, "every few minutes everything goes again, for tokens herdr lost")
 
     def test_the_spinner_turns_only_working_marks_and_isnt_remembered(self):
         fake = self.Fake()
         pub = self.s.Publisher(fake)
         pub.publish(self.model, now=1000.0)
         fake.calls.clear()
-        self.assertEqual(pub.spin(3), 2, "the working session's line in its space, and its row in agents")
-        self.assertEqual(sorted(c for _, _, c in fake.calls for c in c.items()),
-                         [("gh_mark_working", self.s.SPIN[3]), ("gh_s1_mark_working", self.s.SPIN[3])])
+        self.assertEqual(pub.spin(3), 1, "the working session's row")
+        self.assertEqual(fake.calls, [("pane", "w2:p1", {"gh_mark_working": self.s.SPIN[3]})])
         self.assertEqual(pub.sent["pane"]["w2:p1"]["gh_mark_working"], "●", "publish() still knows the state")
+        later = json.loads(json.dumps(self.model))
+        for sp in later["spaces"]:
+            for x in sp["sessions"]:
+                x["mark"] = "working"
+        pub.publish(later, now=1001.0)
+        fake.calls.clear()
+        pub.spin(0)
+        self.assertEqual(dict((t, c) for _, t, c in fake.calls)["w2:p2"], {"gh_mark_working": self.s.INDENT + self.s.SPIN[0]},
+                         "an indented mark keeps its indent")
         dead = self.s.Publisher(self.s.Transport(live=False))
         self.assertEqual(dead.spin(1), 0, "no socket (Windows): no spinner")
 
     def test_rows_pass_herdrs_own_check_when_herdr_is_here(self):
         rows = self.s.rows()
-        self.assertIn("[ui.sidebar.spaces]", rows)
+        self.assertIn('[ui.sidebar.spaces]\nrows = [["state_icon", "workspace"]]', rows, "herdr's own, a line a space")
         self.assertIn("[ui.sidebar.agents]", rows)
-        self.assertIn('"$gh_s15_title_idle"', rows)
-        self.assertIn('"workspace"', rows, "the agents row ends with the session's space")
+        self.assertIn('"$gh_group"', rows)
+        self.assertIn('"$gh_title_asking"', rows)
         if shutil.which("herdr"):
             path = Path(tempfile.mkdtemp()) / "config.toml"
             path.write_text(rows)

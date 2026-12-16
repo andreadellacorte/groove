@@ -8,8 +8,8 @@ between marker lines, and nothing outside it is touched:
   - the Agents panel sorted by priority, so agents that need you come first (left out if config.toml
     already has a [ui] table, which can only be defined once)
   - with `sidebar on` ("use grooveherdr's sidebar"): the grooveboard, the board in herdr's sidebar (sidebar.py):
-    the spaces as the board and the agents needs-you first (`[ui.sidebar.spaces]` and `[ui.sidebar.agents]`),
-    filled in by the board. Refused while another plugin's sidebar rows are in config.toml (a table can only be
+    the agents part as the board, a click on a session going to it, and the spaces part as herdr's own line a
+    space, to drag small (`[ui.sidebar.agents]` and `[ui.sidebar.spaces]`), filled in by the board. Refused while another plugin's sidebar rows are in config.toml (a table can only be
     defined once). `sidebar off` takes them out and clears what was published
 
 The tab-bar entry is a `[[ui.tab_bar_right]]` table. When config.toml sets `tab_bar_right` as an inline array
