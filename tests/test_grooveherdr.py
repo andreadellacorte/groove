@@ -14,10 +14,10 @@ from pathlib import Path
 
 from helpers import ROOT, frontmatter, locale_encoded
 
-# Never the real herdr. These tests fake it with sh scripts named `herdr` put first on PATH, which Windows can't run:
-# there the real herdr ran instead, and in a herdr pane it reached the live server and typed into its panes (#91). So
-# on Windows the real one is taken off PATH, and herdr's variables point at a server that isn't there. (The tests
-# that need the fake still fail on Windows; CI runs them on Linux and macOS.)
+# Never the real herdr. These tests fake it with stand-ins named `herdr` put first on PATH (make_stub). Before they
+# were Python with an .exe launcher on Windows, the sh ones couldn't run there, the real herdr ran instead, and in a
+# herdr pane it reached the live server and typed into its panes (#91). So on Windows the real one is still taken off
+# PATH, and herdr's variables point at a server that isn't there.
 if os.name == "nt":
     for _k in [k for k in os.environ if k.startswith("HERDR_")]:
         del os.environ[_k]
@@ -37,6 +37,53 @@ HERDR = ROOT / "grooveherdr"
 OLDEST_HERDR = "0.9.4"
 SCRIPTS = HERDR / "scripts"
 FIXTURES = ROOT / "tests" / "fixtures" / "herdr-0.9.5"
+
+
+def bin_path(*dirs, rest=None):
+    """A PATH with these folders first, joined with os.pathsep (";" on Windows)."""
+    return os.pathsep.join([str(d) for d in dirs] + [os.environ["PATH"] if rest is None else rest])
+
+
+def system_path():
+    """A PATH with the system's own commands but no herdr or claude: /usr/bin:/bin, or on Windows the folders git and
+    this Python are in."""
+    if os.name != "nt":
+        return "/usr/bin:/bin"
+    return os.pathsep.join(sorted({os.path.dirname(shutil.which("git") or "git"), os.path.dirname(sys.executable)}))
+
+
+SHIM = """#!{python}
+import os, runpy, sys
+script = os.path.splitext(os.path.abspath(sys.argv[0]))[0] + ".py"
+sys.argv[0] = script
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+def make_stub(path, source):
+    """A stand-in command at `path` (a fake herdr, claude or gh) running the Python `source`. On Linux and macOS it's
+    the file itself, made executable. Windows runs only .exe files by bare name, and a .cmd wrapper lets cmd.exe
+    mangle arguments with quotes, % or &: there it's <name>.py and a <name>.exe launcher made with pip's distlib, the
+    way pip makes console scripts, which runs the .py beside it (so the stub finds its world.json there)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        path.write_text(source, encoding="utf-8")
+        path.chmod(0o755)
+        return path
+    path.with_suffix(".py").write_text(source, encoding="utf-8")
+    from pip._vendor.distlib.scripts import ScriptMaker
+    shim = Path(tempfile.mkdtemp())
+    (shim / path.name).write_text(SHIM.format(python=sys.executable), encoding="utf-8")
+    maker = ScriptMaker(str(shim), str(path.parent), add_launchers=True)
+    maker.executable = sys.executable
+    maker.make(path.name)
+    return path
+
+
+def py_stub(path, code):
+    """make_stub with Python code: this Python on the first line, json, os, subprocess, sys and time imported."""
+    return make_stub(path, "#!{}\nimport json, os, subprocess, sys, time\n{}\n".format(sys.executable, code))
 
 
 def git(cwd, *args):
@@ -467,18 +514,19 @@ class Common(unittest.TestCase):
         self.assertEqual(self.c.run(["no-such-command-xyz"]), (1, ""))
         self.assertEqual(self.c.run_all(["no-such-command-xyz"])[0], 127)
 
-    @unittest.skipIf(os.name == "nt", "a sh stand-in for herdr")
     def test_herdr_answers(self):
         bindir = Path(tempfile.mkdtemp())
-        (bindir / "herdr").write_text("""#!/bin/sh
-case "$1" in
-  ok) echo '{"result": {"agents": [1]}}' ;;
-  err) echo '{"error": {"code": "nope"}}'; exit 1 ;;
-  text) echo 'plain words' ;;
-  stderr) echo '{"error": {"code": "x"}}' >&2; exit 2 ;;
-esac
-""")
-        (bindir / "herdr").chmod(0o755)
+        py_stub(bindir / "herdr", """arg = sys.argv[1] if len(sys.argv) > 1 else ""
+if arg == "ok":
+    print('{"result": {"agents": [1]}}')
+elif arg == "err":
+    print('{"error": {"code": "nope"}}')
+    sys.exit(1)
+elif arg == "text":
+    print("plain words")
+elif arg == "stderr":
+    print('{"error": {"code": "x"}}', file=sys.stderr)
+    sys.exit(2)""")
         saved = os.environ["PATH"]
         os.environ["PATH"] = "{}{}{}".format(bindir, os.pathsep, saved)
         try:
@@ -1000,9 +1048,9 @@ class UpgradePane(unittest.TestCase):
         t = Path(tempfile.mkdtemp())
         make_repo(t / "space", "---\ngroove-version: 2.7.0\n---\n")
         (t / "bin").mkdir()
-        (t / "bin" / "claude").write_text("#!/bin/sh\necho \"gate=$GROOVE_WORKLOG_GATE args=$*\"\n")
-        (t / "bin" / "claude").chmod(0o755)
-        env = dict(os.environ, PATH="{}:{}".format(t / "bin", os.environ["PATH"]), GROOVE_WORKLOG_GATE="on")
+        py_stub(t / "bin" / "claude", 'print("gate={} args={}".format(os.environ.get("GROOVE_WORKLOG_GATE", ""), '
+                                     '" ".join(sys.argv[1:])))')
+        env = dict(os.environ, PATH=bin_path(t / "bin"), GROOVE_WORKLOG_GATE="on")
         r = subprocess.run([sys.executable, str(SCRIPTS / "upgrade.py"), "migrate", str(t / "space")],
                            capture_output=True, text=True, env=env)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "gate=off args=-p /groove:admin-update"), r.stderr)
@@ -1020,12 +1068,9 @@ class UpgradePane(unittest.TestCase):
 class RestartHerdr(unittest.TestCase):
     def test_dry_run_names_the_session_and_changes_nothing(self):
         t = Path(tempfile.mkdtemp())
-        stub = t / "bin" / "herdr"
-        stub.parent.mkdir()
-        stub.write_text("#!/bin/sh\necho '{\"sessions\":[{\"default\":false,\"name\":\"work\",\"running\":true,"
-                        "\"socket_path\":\"/x/work.sock\"}]}'\n")
-        stub.chmod(0o755)
-        env = dict(os.environ, PATH="{}:{}".format(stub.parent, os.environ["PATH"]), HERDR_SOCKET_PATH="/x/work.sock",
+        fake = py_stub(t / "bin" / "herdr", 'print(\'{"sessions":[{"default":false,"name":"work","running":true,'
+                                            '"socket_path":"/x/work.sock"}]}\')')
+        env = dict(os.environ, PATH=bin_path(fake.parent), HERDR_SOCKET_PATH="/x/work.sock",
                    XDG_STATE_HOME=str(t / "state"))
         p = subprocess.run([sys.executable, str(SCRIPTS / "restart_herdr.py"), "--dry-run"], capture_output=True,
                            text=True, env=env)
@@ -1204,8 +1249,7 @@ class BoardClose(unittest.TestCase):
         self.t = Path(tempfile.mkdtemp())
         (self.t / "bin").mkdir()
         stub = self.t / "bin" / "herdr"
-        stub.write_text(BOARD_HERDR.format(python=sys.executable))
-        stub.chmod(0o755)
+        make_stub(stub, BOARD_HERDR.format(python=sys.executable))
         (self.t / "cfg").mkdir()
         (self.t / "cfg" / "space.json").write_text(json.dumps({"label": "grooveherdr"}))
         world = {
@@ -1218,7 +1262,7 @@ class BoardClose(unittest.TestCase):
                        "wG:p2": {"agent_status": "idle", "session": "sess-g", "workspace_id": "wG", "name": "grooveherdr"}}}
         (self.t / "bin" / "world.json").write_text(json.dumps(world))
         self.saved = dict(os.environ)
-        os.environ.update(PATH="{}:{}".format(self.t / "bin", os.environ["PATH"]), HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"),
+        os.environ.update(PATH=bin_path(self.t / "bin"), HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"),
                           HERDR_PLUGIN_STATE_DIR=str(self.t / "state"))
         for k in ("HERDR_PANE_ID", "HERDR_WORKSPACE_ID"):
             os.environ.pop(k, None)
@@ -1356,10 +1400,9 @@ class SpaceBoard(unittest.TestCase):
         t = Path(tempfile.mkdtemp())
         (t / "bin").mkdir()
         stub = t / "bin" / "herdr"
-        stub.write_text(FAKE_HERDR.format(python=sys.executable))
-        stub.chmod(0o755)
+        make_stub(stub, FAKE_HERDR.format(python=sys.executable))
         (t / "bin" / "state.json").write_text(json.dumps(state))
-        env = dict(os.environ, PATH="{}:{}".format(stub.parent, os.environ["PATH"]),
+        env = dict(os.environ, PATH=bin_path(stub.parent),
                    HERDR_PLUGIN_CONFIG_DIR=str(t / "cfg"))
         p = subprocess.run([sys.executable, str(SCRIPTS / "space.py"), "board"] + list(args), capture_output=True,
                            text=True, env=env, timeout=30)
@@ -1576,10 +1619,12 @@ else:
 """
 
 
-FAKE_CLAUDE = """#!/bin/sh
-echo "$@" >> "$(dirname "$0")/claude.log"
-[ -f "$(dirname "$0")/fail" ] && exit 1
-exit 0
+FAKE_CLAUDE = """#!{python}
+import os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(here, "claude.log"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\\n")
+sys.exit(1 if os.path.exists(os.path.join(here, "fail")) else 0)
 """
 
 
@@ -1593,12 +1638,11 @@ class Freshness(unittest.TestCase):
         self.g = groovespaces
         self.t = Path(tempfile.mkdtemp())
         (self.t / "bin").mkdir()
-        (self.t / "bin" / "claude").write_text(FAKE_CLAUDE)
-        (self.t / "bin" / "claude").chmod(0o755)
+        make_stub(self.t / "bin" / "claude", FAKE_CLAUDE.format(python=sys.executable))
         self.plugins = self.t / "plugins"
         self.plugins.mkdir()
         self.saved = os.environ["PATH"]
-        os.environ["PATH"] = "{}:{}".format(self.t / "bin", self.saved)
+        os.environ["PATH"] = bin_path(self.t / "bin", rest=self.saved)
         os.environ["GROOVEHERDR_NO_REMOTE"] = "1"
 
     def tearDown(self):
@@ -1641,13 +1685,18 @@ class Freshness(unittest.TestCase):
         self.assertEqual(self.g.refresh_marketplace(str(self.plugins)), "no marketplace")
 
 
-SLOW_GH = """#!/bin/sh
-# A stand-in for gh: fast/repo answers, slow/repo hangs and leaves a child holding its output, bad/repo fails.
-case "$*" in
-  *fast/repo*) echo '[{"number": 7, "title": "ready", "isDraft": false, "mergeable": "MERGEABLE", "statusCheckRollup": []}]' ;;
-  *slow/repo*) (sleep 41.{mark}) & sleep 42.{mark} ;;
-  *) exit 1 ;;
-esac
+SLOW_GH = """#!{python}
+# A stand-in for gh: fast/repo answers, slow/repo hangs and leaves a child holding its output, bad/repo fails. The
+# hanging one becomes a marked sleep, as the sh version did, so a leftover is easy to find.
+import os, subprocess, sys
+args = " ".join(sys.argv[1:])
+if "fast/repo" in args:
+    print('[{"number": 7, "title": "ready", "isDraft": false, "mergeable": "MERGEABLE", "statusCheckRollup": []}]')
+elif "slow/repo" in args:
+    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(41)", "sleep-41.{mark}"])
+    os.execv(sys.executable, [sys.executable, "-c", "import time; time.sleep(42)", "sleep-42.{mark}"])
+else:
+    sys.exit(1)
 """
 
 
@@ -1665,10 +1714,9 @@ class SlowGitHub(unittest.TestCase):
         # a marker unique to this run: another run of this suite at the same time has its own sleeps
         self.mark = "{:06d}".format(os.getpid() % 1000000)
         for name in ("gh", "claude"):
-            (self.t / "bin" / name).write_text(SLOW_GH.replace("{mark}", self.mark))
-            (self.t / "bin" / name).chmod(0o755)
+            make_stub(self.t / "bin" / name, SLOW_GH.replace("{mark}", self.mark).replace("{python}", sys.executable))
         self.saved = os.environ["PATH"]
-        os.environ["PATH"] = "{}:{}".format(self.t / "bin", self.saved)
+        os.environ["PATH"] = bin_path(self.t / "bin", rest=self.saved)
 
     def tearDown(self):
         os.environ["PATH"] = self.saved
@@ -1681,8 +1729,10 @@ class SlowGitHub(unittest.TestCase):
         self.assertEqual(out["fast/repo"]["7"]["verdict"], "ready")
         self.assertEqual(unknown["slow/repo"], "gh didn't answer in 1s")
         self.assertIn("exited", unknown["bad/repo"])
+        if os.name == "nt":
+            return  # no pgrep: procs.kill_tree's own tests cover Windows
         for _ in range(20):  # the kill is immediate; reaping can take a moment
-            left = subprocess.run(["pgrep", "-f", r"sleep 4[12]\." + self.mark], capture_output=True,
+            left = subprocess.run(["pgrep", "-f", r"sleep-4[12]\." + self.mark], capture_output=True,
                                   text=True).stdout.split()
             if not left:
                 break
@@ -1699,11 +1749,11 @@ class SlowGitHub(unittest.TestCase):
                          "o/r kept its state (no pr-closed for #7); o/s answered and #1 is gone")
 
     def test_a_slow_refresh_is_abandoned(self):
-        self.assertEqual(self.g.run_bounded(["sh", "-c", "sleep 43"], 0.5), (None, ""))
+        self.assertEqual(self.g.run_bounded([sys.executable, "-c", "import time; time.sleep(43)"], 0.5), (None, ""))
         plugins = self.t / "plugins"
         plugins.mkdir()
         (plugins / "known_marketplaces.json").write_text(json.dumps({"groove": {"lastUpdated": "2026-01-01T00:00:00.000Z"}}))
-        (self.t / "bin" / "claude").write_text("#!/bin/sh\nsleep 44\n")
+        py_stub(self.t / "bin" / "claude", "time.sleep(44)")
         saved, self.g.REFRESH_TIMEOUT = self.g.REFRESH_TIMEOUT, 0.5
         try:
             started = time.time()
@@ -1776,15 +1826,14 @@ class WatchTick(unittest.TestCase):
         t = Path(tempfile.mkdtemp())
         (t / "bin").mkdir()
         stub = t / "bin" / "herdr"
-        stub.write_text(ENSURE_HERDR.format(python=sys.executable))
-        stub.chmod(0o755)
+        make_stub(stub, ENSURE_HERDR.format(python=sys.executable))
         (t / "bin" / "state.json").write_text(json.dumps({"agents": list(agents), "ready": ready}))
         state, cfg = t / "state", t / "cfg"
         state.mkdir()
         cfg.mkdir()
         if not enabled:
             (cfg / "watch.json").write_text(json.dumps({"enabled": False}))
-        env = dict(os.environ, PATH="{}:{}".format(stub.parent, os.environ["PATH"]),
+        env = dict(os.environ, PATH=bin_path(stub.parent),
                    HERDR_PLUGIN_STATE_DIR=str(state), HERDR_PLUGIN_CONFIG_DIR=str(cfg))
         env.pop("HERDR_PANE_ID", None)
         report = t / "report.json"
@@ -1884,8 +1933,7 @@ class WatchTick(unittest.TestCase):
             cfg.write_text(json.dumps({"keep_awake": True, "keep_alive": [{"target": "loop", "heartbeat": "hb"}]}))
             self.assertIn("no caffeinate here", watch.keep_awake(1000.0, popen))
             caffeinate = t / "bin" / "caffeinate"
-            caffeinate.write_text("#!/bin/sh\n")
-            caffeinate.chmod(0o755)
+            py_stub(caffeinate, "pass")
             self.assertIn("held for 10 min", watch.keep_awake(1000.0, popen))
             self.assertEqual(started, [[str(caffeinate), "-i", "-t", "600"]])
             self.assertEqual(watch.keep_awake(1000.0 + 300, popen), "", "plenty left: not started again")
@@ -2185,8 +2233,7 @@ class KeepAlive(unittest.TestCase):
         t = Path(tempfile.mkdtemp())
         (t / "bin").mkdir()
         stub = t / "bin" / "herdr"
-        stub.write_text(KA_HERDR.format(python=sys.executable))
-        stub.chmod(0o755)
+        make_stub(stub, KA_HERDR.format(python=sys.executable))
         beat = t / "heartbeat"
         beat.write_text("x")
         os.utime(beat, (time.time() - 3600, time.time() - 3600))
@@ -2196,7 +2243,7 @@ class KeepAlive(unittest.TestCase):
             "tabs": [{"tab_id": "w1:t1", "label": "outreach"}, {"tab_id": "w2:t1", "label": "sync"}],
             "output": {"w2:p1": "Chrome extension disconnected"}}))
         saved = os.environ["PATH"]
-        os.environ["PATH"] = "{}:{}".format(t / "bin", saved)
+        os.environ["PATH"] = bin_path(t / "bin", rest=saved)
         try:
             lines, state = self.k.run([dict(self.entry, heartbeat=str(beat)),
                                        {"target": "sync", "heartbeat": str(beat), "stale": 30}], {})
@@ -2309,12 +2356,11 @@ class Relay(unittest.TestCase):
         t = Path(tempfile.mkdtemp())
         (t / "bin").mkdir()
         stub = t / "bin" / "herdr"
-        stub.write_text(RELAY_HERDR.format(python=sys.executable))
-        stub.chmod(0o755)
+        make_stub(stub, RELAY_HERDR.format(python=sys.executable))
         (t / "bin" / "world.json").write_text(json.dumps({
             "agents": [{"pane_id": "w1:p1", "tab_id": "w1:t1", "name": "", "agent_status": status}],
             "tabs": [{"tab_id": "w1:t1", "label": "notes"}], "screens": screens or {"w1:p1": self.EMPTY}}))
-        env = dict(os.environ, PATH="{}:{}".format(t / "bin", os.environ["PATH"]))
+        env = dict(os.environ, PATH=bin_path(t / "bin"))
         p = subprocess.run([sys.executable, str(SCRIPTS / "relay.py"), "send", "--to", "notes"] + list(args),
                            capture_output=True, text=True, env=env)
         log = t / "bin" / "prompts.log"
@@ -2447,15 +2493,14 @@ class Timed(unittest.TestCase):
         t = Path(tempfile.mkdtemp())
         (t / "bin").mkdir()
         stub = t / "bin" / "herdr"
-        stub.write_text(TIMED_HERDR.format(python=sys.executable))
-        stub.chmod(0o755)
+        make_stub(stub, TIMED_HERDR.format(python=sys.executable))
         (t / "bin" / "world.json").write_text(json.dumps({
             "agents": [dict(self.idle, tab_id="w1:t1"), dict(self.idle, pane_id="w2:p1", tab_id="w2:t1")],
             "tabs": [{"tab_id": "w1:t1", "label": "outreach"}, {"tab_id": "w2:t1", "label": "notes"}],
             "screens": screens}))
         (t / "cfg").mkdir()
         (t / "state").mkdir()
-        env = dict(os.environ, PATH="{}:{}".format(t / "bin", os.environ["PATH"]), HERDR_PLUGIN_CONFIG_DIR=str(t / "cfg"),
+        env = dict(os.environ, PATH=bin_path(t / "bin"), HERDR_PLUGIN_CONFIG_DIR=str(t / "cfg"),
                    HERDR_PLUGIN_STATE_DIR=str(t / "state"))
         return t, env
 
@@ -2548,12 +2593,9 @@ class Timed(unittest.TestCase):
 class Setup(unittest.TestCase):
     def setUp(self):
         self.t = Path(tempfile.mkdtemp())
-        stub = self.t / "bin" / "herdr"
-        stub.parent.mkdir()
-        stub.write_text("#!/bin/sh\necho 'config: ok'\n")
-        stub.chmod(0o755)
+        stub = py_stub(self.t / "bin" / "herdr", 'print("config: ok")')
         self.cfg = self.t / "plugin-config"
-        self.env = dict(os.environ, PATH="{}:{}".format(stub.parent, os.environ["PATH"]),
+        self.env = dict(os.environ, PATH=bin_path(stub.parent),
                         HERDR_PLUGIN_CONFIG_DIR=str(self.cfg))
 
     def setup(self, *args):
@@ -2676,10 +2718,9 @@ class CoordinatorHome(unittest.TestCase):
     def test_a_resumed_coordinator_is_known_by_its_pane(self):
         bin_ = self.t / "bin"
         bin_.mkdir()
-        (bin_ / "herdr").write_text(ENSURE_HERDR.format(python=sys.executable))
-        (bin_ / "herdr").chmod(0o755)
+        make_stub((bin_ / "herdr"), ENSURE_HERDR.format(python=sys.executable))
         (bin_ / "state.json").write_text(json.dumps({"agents": ["idle"]}))
-        path = "{}:{}".format(bin_, os.environ["PATH"])
+        path = bin_path(bin_)
         self.assertEqual(self.guard(self.home, HERDR_PANE_ID="w1:p1", PATH=path), "",
                          "the grooveherdr space's chat pane, resumed without its env")
         self.assertIn("only the grooveherdr session writes here", self.guard(self.home, HERDR_PANE_ID="w2:p1", PATH=path))
@@ -3017,15 +3058,13 @@ class Runner(unittest.TestCase):
         self.bin = self.t / "bin"
         self.bin.mkdir()
         self.env = dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=str(self.cfg),
-                        PATH="{}:{}".format(self.bin, os.environ["PATH"]))
+                        PATH=bin_path(self.bin))
         p = subprocess.run([sys.executable, str(SCRIPTS / "runner.py")], capture_output=True, text=True, env=self.env)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.run_path = p.stdout.strip()
 
-    def herdr_stub(self, body):
-        stub = self.bin / "herdr"
-        stub.write_text("#!/bin/sh\n" + body + "\n")
-        stub.chmod(0o755)
+    def herdr_stub(self, code):
+        py_stub(self.bin / "herdr", code)
 
     def test_it_runs_scripts_from_the_folder_herdr_reports(self):
         self.assertEqual(self.run_path, str(self.cfg / "run"))
@@ -3034,13 +3073,13 @@ class Runner(unittest.TestCase):
         (root / "scripts" / "hello.py").write_text("import sys; print('hello from', sys.argv[1:])\n")
         listing = {"result": {"plugins": [{"plugin_id": "other", "plugin_root": "/nope"},
                                           {"plugin_id": "grooveherdr", "plugin_root": str(root)}]}}
-        self.herdr_stub("echo '{}'".format(json.dumps(listing)))
+        self.herdr_stub("print({!r})".format(json.dumps(listing)))
         p = subprocess.run([self.run_path, "hello.py", "a", "b"], capture_output=True, text=True, env=self.env)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(p.stdout.strip(), "hello from ['a', 'b']")
 
     def test_it_falls_back_to_the_folder_it_was_written_from(self):
-        self.herdr_stub("exit 1")
+        self.herdr_stub("sys.exit(1)")
         report = self.t / "report.json"
         report.write_text(json.dumps(report_with(["blocked"])))
         p = subprocess.run([self.run_path, "board.py", "--once", "--report", str(report)], capture_output=True,
@@ -3060,11 +3099,10 @@ class Drafts(unittest.TestCase):
         sys.path.insert(0, str(SCRIPTS))
         self.t = Path(tempfile.mkdtemp())
         (self.t / "bin").mkdir()
-        (self.t / "bin" / "herdr").write_text(TIMED_HERDR.format(python=sys.executable))
-        (self.t / "bin" / "herdr").chmod(0o755)
+        make_stub((self.t / "bin" / "herdr"), TIMED_HERDR.format(python=sys.executable))
         for d in ("cfg", "state"):
             (self.t / d).mkdir()
-        self.env = dict(os.environ, PATH="{}:{}".format(self.t / "bin", os.environ["PATH"]),
+        self.env = dict(os.environ, PATH=bin_path(self.t / "bin"),
                         HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"), HERDR_PLUGIN_STATE_DIR=str(self.t / "state"))
 
     def world(self, screens):
@@ -3227,14 +3265,13 @@ class Targets(unittest.TestCase):
     def test_relay_refuses_a_shared_label_and_timed_says_so_once(self):
         t = Path(tempfile.mkdtemp())
         (t / "bin").mkdir()
-        (t / "bin" / "herdr").write_text(TIMED_HERDR.format(python=sys.executable))
-        (t / "bin" / "herdr").chmod(0o755)
+        make_stub((t / "bin" / "herdr"), TIMED_HERDR.format(python=sys.executable))
         idle = {"agent_status": "idle", "interactive_ready": True}
         (t / "bin" / "world.json").write_text(json.dumps({
             "agents": [dict(a, **idle) for a in self.AGENTS], "tabs": self.TABS,
             "workspaces": [{"workspace_id": k, "label": v} for k, v in self.SPACES.items()],
             "screens": {"w1:p1": "❯\xa0", "w2:p1": "❯\xa0"}}))
-        env = dict(os.environ, PATH="{}:{}".format(t / "bin", os.environ["PATH"]))
+        env = dict(os.environ, PATH=bin_path(t / "bin"))
         send = [sys.executable, str(SCRIPTS / "relay.py"), "send", "--said", "hi", "--record", "none", "--to"]
         r = subprocess.run(send + ["coordinator"], capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 2)
@@ -3290,12 +3327,11 @@ class Upgrade(unittest.TestCase):
         (self.t / "bin").mkdir()
         claude = self.t / "bin" / "claude"
         # `claude plugin update` records the new version, as Claude Code does
-        claude.write_text("#!{}\nimport json, sys\np = {!r}\nd = json.load(open(p))\nif sys.argv[1:3] == ['plugin', 'update']:\n"
+        make_stub(claude, "#!{}\nimport json, sys\np = {!r}\nd = json.load(open(p))\nif sys.argv[1:3] == ['plugin', 'update']:\n"
                           "    d['plugins']['groove@groove'][0]['version'] = '2.6.0'\n    json.dump(d, open(p, 'w'))\n"
                           "open({!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n".format(
                               sys.executable, str(self.installed), str(self.t / "claude.log")))
-        claude.chmod(0o755)
-        self.env = dict(os.environ, PATH="{}:{}".format(self.t / "bin", os.environ["PATH"]),
+        self.env = dict(os.environ, PATH=bin_path(self.t / "bin"),
                         CLAUDE_CONFIG_DIR=str(self.t / "claude"))
 
     def migrations(self, extra):
@@ -3438,14 +3474,13 @@ class RestartAndHeartbeats(unittest.TestCase):
     def test_restart_waits_for_working_sessions(self):
         t = Path(tempfile.mkdtemp())
         (t / "bin").mkdir()
-        (t / "bin" / "herdr").write_text(TIMED_HERDR.format(python=sys.executable))
-        (t / "bin" / "herdr").chmod(0o755)
+        make_stub((t / "bin" / "herdr"), TIMED_HERDR.format(python=sys.executable))
         (t / "bin" / "world.json").write_text(json.dumps({
             "agents": [dict(self.idle, tab_id="w1:t1", agent_status="working", workspace_id="w1"),
                        {"pane_id": "w9:p1", "agent_status": "working", "tab_id": "w9:t1"}],
             "tabs": [{"tab_id": "w1:t1", "label": "loop"}, {"tab_id": "w9:t1", "label": "grooveherdr"}],
             "workspaces": [{"workspace_id": "w1", "label": "Area one"}], "screens": {}}))
-        env = dict(os.environ, PATH="{}:{}".format(t / "bin", os.environ["PATH"]), HERDR_PANE_ID="w9:p1",
+        env = dict(os.environ, PATH=bin_path(t / "bin"), HERDR_PANE_ID="w9:p1",
                    HERDR_PLUGIN_STATE_DIR=str(t))
         run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "restart_herdr.py"), "--dry-run"] + list(a),  # noqa: E731
                                         capture_output=True, text=True, env=env)
@@ -3464,9 +3499,8 @@ class Coordination(unittest.TestCase):
         self.t = Path(tempfile.mkdtemp())
         for d in ("bin", "cfg", "state"):
             (self.t / d).mkdir()
-        (self.t / "bin" / "herdr").write_text(TIMED_HERDR.format(python=sys.executable))
-        (self.t / "bin" / "herdr").chmod(0o755)
-        self.env = dict(os.environ, PATH="{}:{}".format(self.t / "bin", os.environ["PATH"]),
+        make_stub((self.t / "bin" / "herdr"), TIMED_HERDR.format(python=sys.executable))
+        self.env = dict(os.environ, PATH=bin_path(self.t / "bin"),
                         HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"), HERDR_PLUGIN_STATE_DIR=str(self.t / "state"),
                         HERDR_PANE_ID="w2:p1")
 
@@ -3738,6 +3772,10 @@ else:
 """
 
 
+CLAUDE_LOG = ('with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "claude.log"), "a") as f:\n'
+              '    f.write(" ".join(sys.argv[1:]) + "\\n")')
+
+
 class NewSpace(unittest.TestCase):
     """newspace.py sets up a new groovespace: folder, git, an identity the user picked, groove, the registry, a space."""
 
@@ -3750,10 +3788,8 @@ class NewSpace(unittest.TestCase):
         t = self.t
         self.bin = t / "bin"
         self.bin.mkdir()
-        (self.bin / "herdr").write_text(NEW_HERDR.format(python=sys.executable))
-        (self.bin / "claude").write_text("#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/claude.log\"\n")
-        for f in ("herdr", "claude"):
-            (self.bin / f).chmod(0o755)
+        make_stub(self.bin / "herdr", NEW_HERDR.format(python=sys.executable))
+        py_stub(self.bin / "claude", CLAUDE_LOG)
         self.world({"screen": self.TRUST})
         self.work = t / "work"
         self.work.mkdir()
@@ -3763,7 +3799,7 @@ class NewSpace(unittest.TestCase):
         (claude / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"groove@groove": [
             {"scope": "project", "projectPath": str(self.folder.resolve()), "installPath": str(ROOT)}]}}))
         (t / "config").mkdir()
-        self.env = dict(os.environ, PATH="{}:/usr/bin:/bin".format(self.bin), HOME=str(t / "home"),
+        self.env = dict(os.environ, PATH=bin_path(self.bin, rest=system_path()), HOME=str(t / "home"),
                         CLAUDE_CONFIG_DIR=str(t / "claude-config"), HERDR_PLUGIN_CONFIG_DIR=str(t / "config"),
                         HERDR_PLUGIN_STATE_DIR=str(t / "state"), XDG_CACHE_HOME=str(t / "cache"),
                         GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", EMAIL="", GIT_CONFIG_COUNT="1",
@@ -3908,9 +3944,9 @@ class NewSpace(unittest.TestCase):
         import common
         nobin = self.t / "nobin"
         nobin.mkdir()
-        os.symlink(self.bin / "claude", nobin / "claude")
+        py_stub(nobin / "claude", CLAUDE_LOG)
         cases = {"--no-space": (["--no-space"], self.env, {"screen": self.TRUST}),
-                 "herdr missing": ([], dict(self.env, PATH="{}:/usr/bin:/bin".format(nobin)), {"screen": self.TRUST}),
+                 "herdr missing": ([], dict(self.env, PATH=bin_path(nobin, rest=system_path())), {"screen": self.TRUST}),
                  "failed space": ([], self.env, {"screen": self.TRUST, "fail_create": True})}
         for i, (why, (args, env, world)) in enumerate(cases.items()):
             with self.subTest(why=why):
