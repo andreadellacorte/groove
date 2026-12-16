@@ -3720,6 +3720,9 @@ if args[:2] == ["pane", "list"]:
     out({{"panes": w.get("panes", [])}})
 elif args[:2] == ["workspace", "list"]:
     out({{"workspaces": w.get("workspaces", [])}})
+elif args[:2] == ["workspace", "create"] and w.get("fail_create"):
+    print(json.dumps({{"error": {{"code": "internal", "message": "no room"}}}}))
+    sys.exit(1)
 elif args[:2] == ["workspace", "create"]:
     out({{"root_pane": {{"pane_id": "w9:p1"}}, "workspace": {{"workspace_id": "w9"}}, "tab": {{"tab_id": "w9:t1"}}}})
 elif args[:2] == ["agent", "get"]:
@@ -3855,7 +3858,7 @@ class NewSpace(unittest.TestCase):
         start = next(c for c in calls if c[:3] == ["agent", "start", "new"])
         hello = start[start.index("--") + 1]
         self.assertIn("You're this groovespace's coordinator (new)", hello)
-        self.assertIn("introduce yourself", hello, "its first turn says what it's for and what to ask it")
+        self.assertIn("introduce yourself", hello.lower(), "its first turn says what it's for and what to ask it")
         identity = (self.folder / ".groove" / "IDENTITY.md").read_text()
         self.assertIn("## Coordinator\n\nThis groovespace's coordinator is the session in the `new` tab", identity)
         self.assertIn("session messaging", identity)
@@ -3866,6 +3869,60 @@ class NewSpace(unittest.TestCase):
         sys.path.insert(0, str(SCRIPTS))
         import common
         self.assertEqual(common.roles_of(str(self.folder))["coordinator"], ["new"], "recorded in .groove/index.md (#119)")
+
+    def test_no_identity_commits_nothing_and_says_why(self):
+        """#127: with no identity the Coordinator section was committed anyway, under the author git makes up on macOS,
+        as the repo's first commit. #129: the role's line read ✓ though it wasn't committed."""
+        env = {k: v for k, v in self.env.items() if not k.startswith("GIT_CONFIG_") or k == "GIT_CONFIG_GLOBAL"}
+        env.update(GIT_CONFIG_NOSYSTEM="1")  # no useConfigOnly: git may make an author up, as on macOS
+        r = subprocess.run([sys.executable, str(SCRIPTS / "newspace.py"), str(self.folder), "--no-identity",
+                            "--include-temp"], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ℹ IDENTITY.md: a Coordinator section, not committed (no git identity)", r.stdout)
+        self.assertIn("ℹ roles: new is the coordinator, not committed (no git identity)", r.stdout)
+        self.assertNotIn("✓ roles", r.stdout)
+        self.assertNotEqual(subprocess.run(["git", "-C", str(self.folder), "rev-parse", "-q", "--verify", "HEAD"],
+                                           capture_output=True, env=env).returncode, 0, "no commit at all")
+        sys.path.insert(0, str(SCRIPTS))
+        import common
+        saved = {k: os.environ.get(k) for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "EMAIL",
+                                                 "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL")}
+        try:
+            os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", EMAIL="")
+            for k in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+                os.environ.pop(k, None)
+            self.assertFalse(common.has_identity(str(self.folder)), "whatever git would make up")
+            git(self.folder, "config", "user.email", "me@example.com")
+            self.assertTrue(common.has_identity(str(self.folder)))
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_no_session_no_shape(self):
+        """#128: the shape describes a session, so it's written only once one was started: herdr missing,
+        --no-space and a failed space all leave IDENTITY and roles: alone, and say how to add it later."""
+        sys.path.insert(0, str(SCRIPTS))
+        import common
+        nobin = self.t / "nobin"
+        nobin.mkdir()
+        os.symlink(self.bin / "claude", nobin / "claude")
+        cases = {"--no-space": (["--no-space"], self.env, {"screen": self.TRUST}),
+                 "herdr missing": ([], dict(self.env, PATH="{}:/usr/bin:/bin".format(nobin)), {"screen": self.TRUST}),
+                 "failed space": ([], self.env, {"screen": self.TRUST, "fail_create": True})}
+        for i, (why, (args, env, world)) in enumerate(cases.items()):
+            with self.subTest(why=why):
+                folder = self.work / "case{}".format(i)
+                self.world(world)
+                r = subprocess.run([sys.executable, str(SCRIPTS / "newspace.py"), str(folder), "--no-identity",
+                                    "--include-temp"] + args, capture_output=True, text=True, env=env)
+                self.assertIn(r.returncode, (0, 1), r.stderr)
+                self.assertNotIn("## Coordinator", (folder / ".groove" / "IDENTITY.md").read_text())
+                self.assertEqual(common.roles_of(str(folder))["coordinator"], [])
+                self.assertIn("ℹ shape: no Claude session was started here", r.stdout)
+                self.assertIn('"make the case{} tab the coordinator of case{}"'.format(i, i), r.stdout)
 
     def test_bare_keeps_todays_behaviour(self):
         r = self.new("--no-identity", "--bare")

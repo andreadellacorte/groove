@@ -4,6 +4,16 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.23.2] - 2026-12-16
+
+### 🐞 Fixes
+
+- **`/grooveherdr:new --no-identity` commits nothing (#127).** On macOS, git makes an author up from the host name, so the Coordinator section went in as the repo's first commit under an author nobody picked. It's now committed only when the repo has an identity the user set: git's environment or config, or EMAIL. That's `common.has_identity()`, which `roles.py` uses too.
+- **"Not committed" is said plainly (#129).** The role's line read `✓` though `roles.py` hadn't committed it, and the Coordinator section's line showed git's raw error. Both now say `not committed (no git identity)` in groove's words. `roles.py` gives "no git identity" first, since nothing can be committed without one.
+- **The coordinator is recorded only for a session that exists (#128).** The shape is written once this run has started a session (one waiting on Claude's trust question counts). With herdr missing, `--no-space` or a space that couldn't be made, neither IDENTITY's Coordinator section nor `roles: coordinator` is written. An `ℹ shape:` line says what to name the tab and what to ask the grooveherdr later. Claude's opening prompt now says what a coordinator does itself, so it doesn't depend on the section being there yet.
+
+Nothing to migrate.
+
 ## [0.23.1] - 2026-12-16
 
 ### 🐞 Fixes
