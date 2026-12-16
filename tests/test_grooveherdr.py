@@ -2938,11 +2938,40 @@ class Arrange(unittest.TestCase):
             self.assertEqual((closed, change["session"]), (["abc-1"], "abc-1"))
         finally:
             self.a.board_session, board.session_plan, board.close_session = saved
-        self.assertIn("reopened week-prep in notes", self.a.undo_close(change))
+        with self.assertRaises(self.a.Refused) as e:
+            self.a.undo_close(change)
+        self.assertIn("wasn't saved (it had no messages)", str(e.exception), "seen live: nothing to resume")
+        saved_check = self.a.saved_conversation
+        self.a.saved_conversation = lambda sid: True
+        try:
+            self.assertIn("reopened week-prep in notes", self.a.undo_close(change))
+        finally:
+            self.a.saved_conversation = saved_check
         calls = [json.loads(l) for l in (self.t / "bin" / "calls.log").read_text().splitlines()]
         start = next(c for c in calls if c[:2] == ["agent", "start"])
         self.assertEqual(start[-3:], ["--", "--resume", "abc-1"])
+        self.assertEqual(start[start.index("--timeout") + 1], "120000", "resuming takes longer than herdr's 30 s")
         self.assertTrue(re.match(r"^[a-z][a-z0-9_-]*$", start[2]), "a name herdr takes")
+
+    def test_a_failed_resume_leaves_no_empty_tab(self):
+        change = {"do": "close", "label": "week-prep", "session": "abc-1", "cwd": "/repo", "agent_name": "",
+                  "from": {"space": "notes", "workspace_id": "w1"}}
+        saved = (self.a.saved_conversation, self.a.call)
+        real_call = self.a.call
+
+        def call(*args, **kw):
+            if args[:2] == ("agent", "start"):
+                raise self.a.Refused("timed out waiting for agent startup")
+            return real_call(*args, **kw)
+        self.a.saved_conversation, self.a.call = (lambda sid: True), call
+        try:
+            with self.assertRaises(self.a.Refused) as e:
+                self.a.undo_close(change)
+        finally:
+            self.a.saved_conversation, self.a.call = saved
+        self.assertIn("by hand: claude --resume abc-1 in /repo", str(e.exception))
+        self.assertEqual([t["label"] for t in self.world()["tabs"] if t["workspace_id"] == "w1"], ["notes", "week-prep"],
+                         "the tab made for it was closed again")
 
 
 class Roles(unittest.TestCase):

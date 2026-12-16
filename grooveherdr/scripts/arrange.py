@@ -34,6 +34,7 @@ import groovespaces  # noqa: E402
 from common import herdr, herdr_json, load_file  # noqa: E402
 
 KEEP = 30
+RESUME_WAIT = 120  # seconds herdr waits for a resumed Claude session to be ready
 AGENT_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 
@@ -64,9 +65,9 @@ def save_log(changes):
 
 # ---------------------------------------------------------------- herdr
 
-def call(*args):
+def call(*args, timeout=30):
     """herdr's result, or Refused with herdr's own words."""
-    code, data = herdr(*args)
+    code, data = herdr(*args, timeout=timeout)
     if code != 0 or "error" in data:
         raise Refused("herdr {}: {}".format(" ".join(args[:2]), (data.get("error") or data.get("raw") or data)))
     return data.get("result") or {}
@@ -208,9 +209,20 @@ def close(target, batch, yes=False, dry_run=False):
     return change, text
 
 
+def saved_conversation(sid):
+    """Whether Claude Code saved this session's conversation: a session closed before its first message has none,
+    and `claude --resume` then has nothing to open (seen live)."""
+    import glob
+    roots = [os.environ.get("CLAUDE_CONFIG_DIR") or "", os.path.expanduser("~/.claude")]
+    return any(glob.glob(os.path.join(r, "projects", "*", sid + ".jsonl")) for r in roots if r)
+
+
 def undo_close(c, dry_run=False):
     if not c.get("session"):
         raise Refused("{} had no Claude session to resume".format(c["label"]))
+    if not saved_conversation(c["session"]):
+        raise Refused("{}'s conversation wasn't saved (it had no messages), so there's nothing to resume".format(
+            c["label"]))
     src = c["from"]
     if not any(w.get("workspace_id") == src["workspace_id"] for w in spaces()):
         raise Refused("{} was in {}, which no longer exists".format(c["label"], src["space"]))
@@ -223,7 +235,13 @@ def undo_close(c, dry_run=False):
     made = call("tab", "create", "--workspace", src["workspace_id"], "--cwd", c.get("cwd") or os.path.expanduser("~"),
                 "--label", c["label"], "--no-focus")
     pane = (made.get("root_pane") or {}).get("pane_id")
-    call("agent", "start", name, "--kind", "claude", "--pane", pane, "--", "--resume", c["session"])
+    try:  # resuming loads the conversation first: more than herdr's default 30 s before it's ready (seen live)
+        call("agent", "start", name, "--kind", "claude", "--pane", pane, "--timeout", str(RESUME_WAIT * 1000), "--",
+             "--resume", c["session"], timeout=RESUME_WAIT + 30)
+    except Refused as e:
+        herdr("tab", "close", (made.get("tab") or {}).get("tab_id") or "")  # no empty tab left behind
+        raise Refused("couldn't resume {} ({}); by hand: claude --resume {} in {}".format(
+            c["label"], e, c["session"], c.get("cwd") or "its folder"))
     return "reopened {} in {}, resuming its Claude session".format(c["label"], src["space"])
 
 
