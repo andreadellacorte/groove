@@ -6,6 +6,14 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-16
+
+**Upgrading:** nothing to migrate. A repo without `roles:` is unchanged.
+
+### ✨ New
+
+- **A session is told its role at session start (#130).** When `roles:` in `.groove/index.md` (written by grooveherdr's `/grooveherdr:roles`) names this session, groove's session start adds one short section after IDENTITY.md: "You are this groovespace's coordinator …", or one of its loops or desks. It names the session by its tab label, its agent name or `<space>/<tab label>`, asked of herdr in the pane: `tab list` first, then `agent list` or `workspace list` only when needed, two seconds each at most. It runs on resume, after `/clear` and after compaction too, so a coordinator doesn't forget what it is. Nothing is added, and herdr isn't asked, with no roles, outside herdr, or when herdr doesn't answer.
+
 ### 📚 Docs
 
 - **How groove and grooveherdr fit together (#118).** `docs/concepts.md`, linked from both READMEs, covers several things on one page with a picture:

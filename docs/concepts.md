@@ -61,7 +61,7 @@ Each groovespace keeps its own record in git:
 ## What runs where
 
 - **groove's hooks run in every session, separately.** A session loads groove's hooks and session rules when it starts, from the plugin installed for its repo:
-  - session start: the rules and the repo's context;
+  - session start: the rules and the repo's context, and a session's role when `roles:` names it (its tab label or agent name, asked of herdr in the pane), so a coordinator still knows after `/clear` or compaction;
   - stop: the worklog gate, the log capture, the end-of-day reminder.
 
   It keeps that version until it restarts, `/clear`s, or reloads plugins. After an upgrade, `check_resume.py --reload` (offered by `/grooveherdr:upgrade`) reloads idle sessions without a turn, but groove's opening context stays the old one until `/clear`.
