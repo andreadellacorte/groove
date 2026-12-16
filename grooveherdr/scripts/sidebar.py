@@ -14,9 +14,13 @@ herdr's socket API (Windows), herdr keeps its own order.
 Tokens, all under the source `plugin:grooveherdr`:
   gh_group                      the space's label, on its first row only: a header line
   gh_mark_<mark>, gh_title_<mark>   the board's mark (● working, ? asking, ◆ unread, ○ idle) and the session's name,
-                                in that state's colour; <mark> is working, asking, unread or idle
-  gh_role                       ★ coordinator, ↻ loop, ◷ desk (roles in the groovespace's .groove/index.md)
+                                in that state's colour; <mark> is working, asking, unread or idle. The name starts
+                                with its role's mark, if it has one: ★ coordinator, ↻ loop, ◷ desk (roles in the
+                                groovespace's .groove/index.md). herdr puts " · " between segments, so a separate
+                                role segment read "○ · ★ · notes"; in the name it's "○ · ★ notes"
   gh_order                      the sort key
+
+The panel's header says "grooveboard" (the view's label), next to herdr's own "agents".
 
   sidebar.py status | publish [--dry-run] | clear      (the board publishes on its own; these are for checks)
 Python 3.9, standard library only.
@@ -38,7 +42,8 @@ ROLE = {"coordinator": "★", "loop": "↻", "desk": "◷"}
 # the board's own colours (board.COLORS_256: xterm 223, 211, 151, 245), so board and sidebar read the same
 COLOR = {"working": "#ffd7af", "asking": "#ff87af", "unread": "#afd7af", "idle": "#8a8a8a", "group": "#a8abbd",
          "role": "#c3a6e8"}
-NAMES = ["gh_group", "gh_role", "gh_order"] + ["gh_mark_" + m for m in MARKS] + ["gh_title_" + m for m in MARKS]
+LABEL = "grooveboard"  # the Agents panel's header, set with the view
+NAMES = ["gh_group", "gh_role", "gh_order"]  # gh_role: written by the first version, still cleared + ["gh_mark_" + m for m in MARKS] + ["gh_title_" + m for m in MARKS]
 VIEW_EVERY = 60  # seconds between setting the panel's order again (herdr forgets it on restart)
 
 
@@ -48,7 +53,7 @@ def cell(token, fg, bold=False):
 
 def rows():
     """The `[ui.sidebar.agents]` table setup.py writes: a header line for a space's first row, then the row."""
-    line = [cell("gh_mark_" + m, COLOR[m], m != "idle") for m in MARKS] + [cell("gh_role", COLOR["role"])] + \
+    line = [cell("gh_mark_" + m, COLOR[m], m != "idle") for m in MARKS] + \
         [cell("gh_title_" + m, COLOR[m], m in ("working", "asking")) for m in MARKS]
     return ("[ui.sidebar.agents]\n"
             "rows = [\n"
@@ -76,10 +81,9 @@ def tokens(model):
         if not pane or pane in out:
             continue
         mark = s.get("mark") if s.get("mark") in MARKS else "idle"
-        t = {"gh_order": "{:06d}".format(order), "gh_mark_" + mark: GLYPH[mark] + " ",
-             "gh_title_" + mark: s.get("name") or pane}
-        if ROLE.get(s.get("role")):
-            t["gh_role"] = ROLE[s["role"]] + " "
+        role = ROLE.get(s.get("role") or "")
+        t = {"gh_order": "{:06d}".format(order), "gh_mark_" + mark: GLYPH[mark],
+             "gh_title_" + mark: "{}{}".format(role + " " if role else "", s.get("name") or pane)}
         space = s.get("space") or ""
         if space not in seen:  # its space's first row carries the header
             seen.add(space)
@@ -113,7 +117,7 @@ def set_view():
         return False
     try:
         import space
-        res = space.rpc("agent.view.set", {"source": SOURCE, "label": "grooveherdr",
+        res = space.rpc("agent.view.set", {"source": SOURCE, "label": LABEL,
                                            "sort": [{"field": {"token": "gh_order"}, "order": "asc"}]})
         return "error" not in res
     except Exception:

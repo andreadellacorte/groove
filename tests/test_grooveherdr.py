@@ -2732,10 +2732,10 @@ class Sidebar(unittest.TestCase):
     def test_tokens_in_the_boards_order_with_the_grooveherdr_first(self):
         t = self.s.tokens(self.model)
         self.assertEqual(sorted(t, key=lambda p: t[p]["gh_order"]), ["w9:p1", "w2:p1", "w2:p2"], "pinned, then the board")
-        self.assertEqual(t["w2:p1"], {"gh_order": "000001", "gh_mark_working": "● ", "gh_title_working": "notes",
-                                      "gh_role": "★ ", "gh_group": "notes"})
+        self.assertEqual(t["w2:p1"], {"gh_order": "000001", "gh_mark_working": "●", "gh_title_working": "★ notes",
+                                      "gh_group": "notes"}, "the role's mark leads the name: herdr joins segments with ·")
         self.assertNotIn("gh_group", t["w2:p2"], "one header per space")
-        self.assertEqual((t["w2:p2"]["gh_mark_unread"], t["w2:p2"]["gh_title_unread"]), ("◆ ", "gt-0012"))
+        self.assertEqual((t["w2:p2"]["gh_mark_unread"], t["w2:p2"]["gh_title_unread"]), ("◆", "gt-0012"))
         self.assertEqual(self.s.GLYPH, self.b.GLYPH, "one set of marks, board and sidebar")
 
     def test_only_what_changed_is_reported(self):
@@ -2755,7 +2755,7 @@ class Sidebar(unittest.TestCase):
             pub.publish(moved, now=1002.0)
             self.assertEqual(len(calls), 1)
             args = calls[0]
-            self.assertIn("gh_mark_idle=○ ", args)
+            self.assertIn("gh_mark_idle=○", args)
             self.assertEqual([args[i + 1] for i, x in enumerate(args) if x == "--clear-token"],
                              ["gh_mark_working", "gh_title_working"], "the old state's tokens cleared")
             calls.clear()
@@ -2770,7 +2770,7 @@ class Sidebar(unittest.TestCase):
 
     def test_rows_pass_herdrs_own_check_when_herdr_is_here(self):
         rows = self.s.rows()
-        for token in self.s.NAMES[:1] + ["gh_mark_asking", "gh_title_idle", "gh_role"]:
+        for token in self.s.NAMES[:1] + ["gh_mark_asking", "gh_title_idle"]:
             self.assertIn('"${}"'.format(token), rows)
         if shutil.which("herdr"):
             path = Path(tempfile.mkdtemp()) / "config.toml"
