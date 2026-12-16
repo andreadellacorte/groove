@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""grooveherdr's look in herdr's own left sidebar: the Agents panel in the board's order and marks, so a separate
-sidebar plugin isn't needed. Turned on with `setup.py sidebar on` ("use grooveherdr's sidebar").
+"""The grooveboard: the board in herdr's own left sidebar, so no separate sidebar plugin is needed. Turned on with
+`setup.py sidebar on` ("use grooveherdr's sidebar"). The approach, the token rows and the working spinner come from
+kriuchkov/herdr-scope (MIT), done again here with the board's marks, colours and order.
 
-herdr draws each Agents row from a template in its config.toml (`[ui.sidebar.agents] rows`), filled with tokens a
-plugin reports for each pane (`herdr pane report-metadata --token name=value`). A segment whose token is unset
-draws nothing, so each state has its own coloured token and only the current one is set. setup.py writes the
-template (ROWS), and the board, which runs all the time, reports the tokens each time it reloads (publishing),
-only for panes whose tokens changed. The panel's order is an `agent.view.set` sorted on `gh_order`: the
-grooveherdr first, then every space in herdr's order with its sessions in tab order, as the board lists them. herdr
-keeps a view in memory only, so it's set again every minute (and after a herdr restart). Where Python can't reach
-herdr's socket API (Windows), herdr keeps its own order.
+herdr's sidebar has two parts, a fixed half each, and an empty part keeps its half (seen on herdr 0.9.5), so:
+  - spaces (top), the board itself: each space in herdr's order, its label, then its sessions in tab order, each
+    with the board's mark (● working, ? asking, ◆ unread, ○ idle) and its name in that state's colour. A name
+    starts with its role's mark: ★ coordinator, ↻ loop, ◷ desk (roles in the groovespace's .groove/index.md). Up to
+    SPACE_LINES sessions a space, then "+N more". A click on a space focuses the space;
+  - agents (bottom, headed "grooveboard"): every session with its space, the grooveherdr first, then the board's
+    order of need (asking, unread, working, idle; board.ORDER) and within it the board's order. herdr's own
+    attention order would miss what only the board knows: an unread reply that asks something is asking. A click
+    goes to the session.
+A working session's mark is herdr-scope's braille spinner (⣷⣯⣟⡿⢿⣻⣽⣾, a step every 150 ms) where herdr's socket
+API can be reached; on Windows it stays ●.
 
-Tokens, all under the source `plugin:grooveherdr`:
-  gh_group                      the space's label, on its first row only: a header line
-  gh_mark_<mark>, gh_title_<mark>   the board's mark (● working, ? asking, ◆ unread, ○ idle) and the session's name,
-                                in that state's colour; <mark> is working, asking, unread or idle. The name starts
-                                with its role's mark, if it has one: ★ coordinator, ↻ loop, ◷ desk (roles in the
-                                groovespace's .groove/index.md). herdr puts " · " between segments, so a separate
-                                role segment read "○ · ★ · notes"; in the name it's "○ · ★ notes"
-  gh_order                      the sort key
-
-The panel's header says "grooveboard" (the view's label), next to herdr's own "agents".
+How: setup.py writes the row templates (rows()); herdr fills them with tokens reported per workspace and per pane
+under the source `plugin:grooveherdr`, and a segment whose token is unset draws nothing, so each state has its own
+coloured token and only the current one is set. The board, which runs all the time, hands each model it loads to
+one background thread (publishing()), which reports only what changed, steps the spinner, sets the panel's order
+every minute (herdr keeps a view in memory only) and sends everything again every few minutes, so tokens herdr
+lost come back. One thread does all of it, so the spinner can't race a state change.
 
   sidebar.py status | publish [--dry-run] | clear      (the board publishes on its own; these are for checks)
 Python 3.9, standard library only.
@@ -28,7 +28,9 @@ Python 3.9, standard library only.
 import argparse
 import json
 import os
+import socket
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,31 +38,53 @@ sys.path.insert(0, HERE)
 from common import herdr  # noqa: E402
 
 SOURCE = "plugin:grooveherdr"
+LABEL = "grooveboard"  # the Agents section's header, set with the view
 MARKS = ("working", "asking", "unread", "idle")
+NEED = {"asking": 0, "unread": 1, "working": 2, "idle": 3}  # board.ORDER: what needs you first
 GLYPH = {"working": "●", "asking": "?", "unread": "◆", "idle": "○"}  # board.GLYPH: one language, board and sidebar
+SPIN = ("⣷", "⣯", "⣟", "⡿", "⢿", "⣻", "⣽", "⣾")  # herdr-scope's working spinner
+SPIN_STEP = 0.15
 ROLE = {"coordinator": "★", "loop": "↻", "desk": "◷"}
 # the board's own colours (board.COLORS_256: xterm 223, 211, 151, 245), so board and sidebar read the same
-COLOR = {"working": "#ffd7af", "asking": "#ff87af", "unread": "#afd7af", "idle": "#8a8a8a", "group": "#a8abbd",
-         "role": "#c3a6e8"}
-LABEL = "grooveboard"  # the Agents panel's header, set with the view
-NAMES = ["gh_group", "gh_role", "gh_order"]  # gh_role: written by the first version, still cleared + ["gh_mark_" + m for m in MARKS] + ["gh_title_" + m for m in MARKS]
-VIEW_EVERY = 60  # seconds between setting the panel's order again (herdr forgets it on restart)
+COLOR = {"working": "#ffd7af", "asking": "#ff87af", "unread": "#afd7af", "idle": "#8a8a8a", "group": "#a8abbd"}
+SPACE_LINES = 15  # herdr takes 16 rows a template: the space's label and 15 sessions
+PER_REPORT = 16  # tokens one report may carry
+VIEW_EVERY = 60  # seconds between setting the panel's order again
+RESEND_EVERY = 300  # seconds between sending everything again
+CHECK_EVERY = 2.0  # seconds between looks at whether the sidebar is on
 
+
+# ---------------------------------------------------------------- the templates
 
 def cell(token, fg, bold=False):
     return '{{ token = "${}", fg = "{}", bold = {}, dim = false }}'.format(token, fg, "true" if bold else "false")
 
 
-def rows():
-    """The `[ui.sidebar.agents]` table setup.py writes: a header line for a space's first row, then the row."""
-    line = [cell("gh_mark_" + m, COLOR[m], m != "idle") for m in MARKS] + \
-        [cell("gh_title_" + m, COLOR[m], m in ("working", "asking")) for m in MARKS]
-    return ("[ui.sidebar.agents]\n"
-            "rows = [\n"
-            "  [{}],\n"
-            "  [{}],\n"
-            "]\n").format(cell("gh_group", COLOR["group"], True), ", ".join(line))
+def line(prefix):
+    """One session line: its mark and its name, a coloured token for each state (only the current one is set)."""
+    return [cell(prefix + "mark_" + m, COLOR[m], m != "idle") for m in MARKS] + \
+        [cell(prefix + "title_" + m, COLOR[m], m in ("working", "asking")) for m in MARKS]
 
+
+def rows():
+    """What setup.py writes in grooveherdr's block: the spaces as the board, and the agents needs-you first."""
+    space = ["  [{}]".format(cell("gh_space", COLOR["group"], True))]
+    space += ["  [{}]".format(", ".join(line("gh_s{}_".format(i)))) for i in range(1, SPACE_LINES + 1)]
+    agents = "  [{}, \"workspace\"]".format(", ".join(line("gh_")))
+    return ("[ui.sidebar.spaces]\nrows = [\n" + ",\n".join(space) + ",\n]\n\n"
+            "[ui.sidebar.agents]\nrows = [\n" + agents + ",\n]\n")
+
+
+def space_names():
+    return ["gh_space"] + ["gh_s{}_{}_{}".format(i, kind, m) for i in range(1, SPACE_LINES + 1)
+                           for kind in ("mark", "title") for m in MARKS]
+
+
+def pane_names():
+    return ["gh_order"] + ["gh_{}_{}".format(kind, m) for kind in ("mark", "title") for m in MARKS]
+
+
+# ---------------------------------------------------------------- what to show
 
 def enabled():
     try:
@@ -70,117 +94,249 @@ def enabled():
         return False
 
 
+def title(s):
+    role = ROLE.get(s.get("role") or "")
+    return "{}{}".format(role + " " if role else "", s.get("name") or s.get("pane_id") or "")
+
+
 def tokens(model):
-    """{pane_id: {token: value}} for every session the board shows, in the board's order: the grooveherdr first."""
+    """(spaces, panes): {workspace_id: {token: value}} and {pane_id: {token: value}} for the board's model."""
     import board
+    spaces, panes, order = {}, {}, 0
     sessions = [s for sp in model.get("spaces", []) for s in sp.get("sessions", [])]
     chat = [s for s in sessions if s.get("agent_name") == board.COORDINATOR]
-    out, seen, order = {}, set(), 0
-    for s in chat + [s for s in sessions if s not in chat]:
-        pane = s.get("pane_id")
-        if not pane or pane in out:
+    for s in chat + [s for s in sessions if s not in chat]:  # the grooveherdr first, then the board's order
+        if s.get("pane_id") and s["pane_id"] not in panes:
+            mark = s.get("mark") if s.get("mark") in MARKS else "idle"
+            rank = 0 if s in chat else NEED[mark] + 1  # the grooveherdr pinned, then what needs you first
+            panes[s["pane_id"]] = {"gh_order": "{}{:06d}".format(rank, order), "gh_mark_" + mark: GLYPH[mark],
+                                   "gh_title_" + mark: title(s)}
+            order += 1
+    for sp in model.get("spaces", []):
+        ws = sp.get("workspace_id")
+        if not ws:
             continue
-        mark = s.get("mark") if s.get("mark") in MARKS else "idle"
-        role = ROLE.get(s.get("role") or "")
-        t = {"gh_order": "{:06d}".format(order), "gh_mark_" + mark: GLYPH[mark],
-             "gh_title_" + mark: "{}{}".format(role + " " if role else "", s.get("name") or pane)}
-        space = s.get("space") or ""
-        if space not in seen:  # its space's first row carries the header
-            seen.add(space)
-            t["gh_group"] = space
-        out[pane] = t
-        order += 1
+        t = {"gh_space": sp.get("space") or ws}
+        shown, more = sp.get("sessions", []), 0
+        if len(shown) > SPACE_LINES:
+            shown, more = shown[:SPACE_LINES - 1], len(shown) - SPACE_LINES + 1
+        for i, s in enumerate(shown, 1):
+            mark = s.get("mark") if s.get("mark") in MARKS else "idle"
+            t["gh_s{}_mark_{}".format(i, mark)] = GLYPH[mark]
+            t["gh_s{}_title_{}".format(i, mark)] = title(s)
+        if more:
+            t["gh_s{}_title_idle".format(SPACE_LINES)] = "+{} more".format(more)
+        spaces[ws] = t
+    return spaces, panes
+
+
+def changes(now, before, names):
+    """{token: value, or None to clear} taking a target from `before` to `now`."""
+    out = {k: v for k, v in now.items() if before.get(k) != v}
+    out.update({k: None for k in before if k not in now and k in names})
     return out
 
 
-def report(pane, now, before, dry_run=False):
-    """Set this pane's tokens to `now`: the changed ones set, the ones it no longer has cleared."""
-    args = ["pane", "report-metadata", pane, "--source", SOURCE]
-    for name in sorted(now):
-        if before.get(name) != now[name]:
-            args += ["--token", "{}={}".format(name, now[name])]
-    for name in sorted(set(before) - set(now)):
-        args += ["--clear-token", name]
-    if len(args) == 5:
-        return True
-    if dry_run:
-        print(" ".join(args))
-        return True
-    code, data = herdr(*args)
-    return code == 0 and "error" not in data
+def frame(step):
+    return SPIN[step % len(SPIN)]
 
 
-def set_view():
-    """The Agents panel sorted on gh_order: False where the socket API can't be reached (Windows: a named pipe)."""
-    import socket
-    if not hasattr(socket, "AF_UNIX"):
-        return False
-    try:
-        import space
-        res = space.rpc("agent.view.set", {"source": SOURCE, "label": LABEL,
-                                           "sort": [{"field": {"token": "gh_order"}, "order": "asc"}]})
-        return "error" not in res
-    except Exception:
-        return False
+# ---------------------------------------------------------------- talking to herdr
 
-
-class Publisher:
-    """What the board keeps between reloads: the tokens each pane has now, and when the view was last set."""
+class Socket:
+    """herdr's socket API over one connection kept open (the spinner sends a few reports a step), reopened when it
+    drops."""
 
     def __init__(self):
-        self.sent, self.view_at = {}, 0.0
+        self.s, self.buf = None, b""
 
-    def publish(self, model, now=None, dry_run=False):
+    def call(self, method, params):
+        for attempt in (1, 2):
+            try:
+                if self.s is None:
+                    import space
+                    self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    self.s.settimeout(5)
+                    self.s.connect(space.socket_path())
+                    self.buf = b""
+                self.s.sendall((json.dumps({"id": "grooveherdr:sidebar", "method": method, "params": params}) +
+                                "\n").encode())
+                while b"\n" not in self.buf:
+                    chunk = self.s.recv(65536)
+                    if not chunk:
+                        raise OSError("closed")
+                    self.buf += chunk
+                answer, self.buf = self.buf.split(b"\n", 1)
+                return json.loads(answer.decode() or "{}")
+            except Exception:
+                self.close()
+                if attempt == 2:
+                    return {"error": "no answer"}
+        return {"error": "no answer"}
+
+    def close(self):
+        try:
+            if self.s:
+                self.s.close()
+        except Exception:
+            pass
+        self.s = None
+
+
+class Transport:
+    """Reports go over the socket where Python has AF_UNIX, else through herdr's CLI (no spinner, no view then:
+    Windows, where herdr's API is a named pipe)."""
+
+    def __init__(self, live=None):
+        self.sock = Socket() if (live if live is not None else hasattr(socket, "AF_UNIX")) else None
+
+    def report(self, kind, target, changed):
+        items, ok = list(changed.items()), True
+        for i in range(0, len(items), PER_REPORT):
+            part = dict(items[i:i + PER_REPORT])
+            if self.sock:
+                key = "pane_id" if kind == "pane" else "workspace_id"
+                res = self.sock.call(kind + ".report_metadata", {key: target, "source": SOURCE, "tokens": part})
+                ok = ok and "error" not in res
+            else:
+                args = [kind, "report-metadata", target, "--source", SOURCE]
+                for k, v in sorted(part.items()):
+                    args += ["--clear-token", k] if v is None else ["--token", "{}={}".format(k, v)]
+                code, data = herdr(*args)
+                ok = ok and code == 0 and "error" not in data
+        return ok
+
+    def view(self):
+        if not self.sock:
+            return False
+        res = self.sock.call("agent.view.set", {"source": SOURCE, "label": LABEL,
+                                                "sort": [{"field": {"token": "gh_order"}, "order": "asc"}]})
+        return "error" not in res
+
+    def live(self):
+        return self.sock is not None
+
+
+# ---------------------------------------------------------------- the publisher
+
+class Publisher:
+    """What's been sent, kept between models: per workspace and per pane. spin() animates the spinner."""
+
+    def __init__(self, transport=None):
+        self.t = transport or Transport()
+        self.sent = {"workspace": {}, "pane": {}}
+        self.view_at = self.resend_at = 0.0
+
+    def publish(self, model, now=None):
         now = time.time() if now is None else now
-        want = tokens(model)
-        for pane in set(want) | set(self.sent):
-            if report(pane, want.get(pane, {}), self.sent.get(pane, {}), dry_run) or dry_run:
-                if pane in want:
-                    self.sent[pane] = dict(want[pane])
+        if now - self.resend_at >= RESEND_EVERY:  # tokens herdr lost (a restart) come back
+            self.sent = {"workspace": {}, "pane": {}}
+            self.resend_at = now
+        spaces, panes = tokens(model)
+        for kind, want, names in (("workspace", spaces, set(space_names())), ("pane", panes, set(pane_names()))):
+            for target in set(want) | set(self.sent[kind]):
+                diff = changes(want.get(target, {}), self.sent[kind].get(target, {}), names)
+                if diff and not self.t.report(kind, target, diff):
+                    continue
+                if target in want:
+                    self.sent[kind][target] = dict(want[target])
                 else:
-                    self.sent.pop(pane, None)
-        if now - self.view_at >= VIEW_EVERY and not dry_run:
-            set_view()
+                    self.sent[kind].pop(target, None)
+        if now - self.view_at >= VIEW_EVERY:
+            self.t.view()
             self.view_at = now
-        return want
+        return spaces, panes
+
+    def spin(self, step):
+        """The spinner's next frame on every working mark. It's sent, not remembered, so publish() still knows the
+        state: it set ●, and clears the token when the session stops working."""
+        if not self.t.live():
+            return 0
+        n, glyph = 0, frame(step)
+        for kind in ("workspace", "pane"):
+            for target, toks in self.sent[kind].items():
+                working = {k: glyph for k in toks if k.endswith("mark_working")}
+                if working:
+                    self.t.report(kind, target, working)
+                    n += 1
+        return n
+
+
+def record(spaces, panes):
+    try:
+        import groovespaces
+        path = os.path.join(groovespaces.state_dir(), "sidebar.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"at": time.time(), "pid": os.getpid(), "spaces": len(spaces), "sessions": len(panes)}, f)
+    except Exception:
+        pass
+
+
+class Runner(threading.Thread):
+    """The board's helper: the latest model in, everything published and animated from this one thread."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.model, self.version, self.done = None, 0, 0
+        self.pub = Publisher()
+
+    def hand(self, model):
+        self.model, self.version = model, self.version + 1
+
+    def run(self):
+        step, on, checked, recorded = 0, False, 0.0, 0.0
+        while True:
+            now = time.time()
+            try:
+                if now - checked >= CHECK_EVERY:
+                    on, checked = enabled(), now
+                if on and self.model is not None:
+                    if self.version != self.done or now - self.pub.view_at >= VIEW_EVERY:
+                        spaces, panes = self.pub.publish(self.model, now)
+                        self.done = self.version
+                        if now - recorded >= 10:
+                            record(spaces, panes)
+                            recorded = now
+                    self.pub.spin(step)
+            except Exception:
+                pass
+            step += 1
+            time.sleep(SPIN_STEP)
 
 
 def publishing(load):
-    """The board's load, publishing the sidebar after each reload while it's turned on. A failure never stops the
-    board: the sidebar just keeps what it had."""
-    pub = Publisher()
+    """The board's load, handing each model to the sidebar's thread (started on the first load). A failure never
+    stops the board: the sidebar just keeps what it had."""
+    runner = Runner()
 
     def wrapped(*args, **kwargs):
         model = load(*args, **kwargs)
         try:
-            if enabled():
-                pub.publish(model)
+            if not runner.is_alive():
+                runner.start()
+            runner.hand(model)
         except Exception:
             pass
         return model
     return wrapped
 
 
+# ---------------------------------------------------------------- by hand
+
 def clear():
-    """Every gh_* token off every agent pane, and the panel's order back to herdr's own."""
-    cleared = 0
+    """Every gh_* token off every space and agent pane, and the panel's order back to herdr's own."""
+    t, n = Transport(), 0
+    for w in herdr("workspace", "list")[1].get("result", {}).get("workspaces", []):
+        n += t.report("workspace", w["workspace_id"], {k: None for k in space_names()})
     for a in herdr("agent", "list")[1].get("result", {}).get("agents", []):
-        args = ["pane", "report-metadata", a["pane_id"], "--source", SOURCE]
-        for name in NAMES:
-            args += ["--clear-token", name]
-        cleared += herdr(*args)[0] == 0
-    import socket
-    if hasattr(socket, "AF_UNIX"):
-        try:
-            import space
-            space.rpc("agent.view.clear", {"source": SOURCE})
-        except Exception:
-            pass
-    return cleared
+        n += t.report("pane", a["pane_id"], {k: None for k in pane_names()})
+    if t.sock:
+        t.sock.call("agent.view.clear", {"source": SOURCE})
+    return n
 
 
 def main():
-    ap = argparse.ArgumentParser(description="grooveherdr's look in herdr's Agents panel")
+    ap = argparse.ArgumentParser(description="the grooveboard: the board in herdr's own sidebar")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     p = sub.add_parser("publish")
@@ -188,15 +344,29 @@ def main():
     sub.add_parser("clear")
     a = ap.parse_args()
     if a.cmd == "status":
-        print("grooveherdr's sidebar is {}".format("on" if enabled() else "off (setup.py sidebar on)"))
+        text = "the grooveboard is {}".format("on" if enabled() else "off (setup.py sidebar on)")
+        try:
+            import groovespaces
+            with open(os.path.join(groovespaces.state_dir(), "sidebar.json"), encoding="utf-8") as f:
+                last = json.load(f)
+            text += "; the board (pid {}) last published {:.0f}s ago: {} spaces, {} sessions".format(
+                last.get("pid"), time.time() - last.get("at", 0), last.get("spaces"), last.get("sessions"))
+        except Exception:
+            text += "; nothing published yet"
+        print(text)
         return
     if a.cmd == "clear":
-        print("cleared the sidebar tokens of {} session(s)".format(clear()))
+        print("cleared {} space(s) and session(s)".format(clear()))
         return
     import board
     import groovespaces
-    want = Publisher().publish(board.build_model(groovespaces.collect(history=False)), dry_run=a.dry_run)
-    print(json.dumps(want, indent=2, ensure_ascii=False) if a.dry_run else "published {} session(s)".format(len(want)))
+    model = board.build_model(groovespaces.collect(history=False))
+    if a.dry_run:
+        spaces, panes = tokens(model)
+        print(json.dumps({"spaces": spaces, "sessions": panes}, indent=2, ensure_ascii=False))
+        return
+    spaces, panes = Publisher().publish(model)
+    print("published {} space(s) and {} session(s)".format(len(spaces), len(panes)))
 
 
 if __name__ == "__main__":
