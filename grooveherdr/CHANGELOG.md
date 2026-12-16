@@ -4,6 +4,12 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.24.2] - 2026-12-16
+
+### 🐞 Fixes
+
+- **The watch gives the grooveherdr chat its agent name back when herdr loses it (#133).** After a resume or a server restart, herdr can report the chat with no agent name. 0.23.1 stopped the watch flagging it as another session in the home. Everything else that finds the grooveherdr by name still missed it: replies by session messaging, `relay.py`, and `agent get grooveherdr`. Now each awake tick checks the chat pane of the grooveherdr space, and when an agent runs there under another name or none, renames it `grooveherdr` (`herdr agent rename`). Nothing else is renamed, and a name another agent already holds is left alone.
+
 ## [0.24.0] - 2026-12-16
 
 ### ✨ New
