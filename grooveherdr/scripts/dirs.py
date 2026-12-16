@@ -61,22 +61,85 @@ def herdr(*parts: str) -> str:
 
 
 def plugin_config_dir() -> str:
-    """grooveherdr's config folder as herdr lays it out, for when herdr hasn't told us ($HERDR_PLUGIN_CONFIG_DIR)."""
-    return os.environ.get("HERDR_PLUGIN_CONFIG_DIR") or herdr("plugins", "config", "grooveherdr")
+    """grooveherdr's config folder as herdr lays it out, for when herdr hasn't told us ($HERDR_PLUGIN_CONFIG_DIR).
+    On Windows, settings kept in ~/.config/herdr/plugins/config/grooveherdr before 0.15.1 are brought in (#95)."""
+    if os.environ.get("HERDR_PLUGIN_CONFIG_DIR"):
+        return os.environ["HERDR_PLUGIN_CONFIG_DIR"]
+    d = herdr("plugins", "config", "grooveherdr")
+    if not os.environ.get("XDG_CONFIG_HOME"):
+        _merge_old(_home(".config", "herdr", "plugins", "config", "grooveherdr"), d)
+    return d
+
+
+def _merge_json(old_path: str, new_path: str) -> None:
+    """Fill gaps in a JSON object at `new_path` from the one at `old_path`, never overwriting: top-level keys the new
+    one lacks; for a key both have, entries the new one lacks (a dict's keys, or list items by their "id" or
+    "target"). That's how snoozes, pending items, timed prompts and keep-alive entries carry over."""
+    import json
+    try:
+        with open(old_path, encoding="utf-8") as f:
+            old = json.load(f)
+        with open(new_path, encoding="utf-8") as f:
+            new = json.load(f)
+    except (OSError, ValueError):
+        return
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return
+    for key, value in old.items():
+        if key not in new:
+            new[key] = value
+        elif isinstance(value, dict) and isinstance(new[key], dict):
+            for k, v in value.items():
+                new[key].setdefault(k, v)
+        elif isinstance(value, list) and isinstance(new[key], list):
+            def ident(x: object) -> object:
+                return (x.get("id") or x.get("target")) if isinstance(x, dict) else None
+            have = {ident(x) for x in new[key]} - {None}
+            new[key] += [x for x in value if ident(x) is not None and ident(x) not in have]
+    with open(new_path, "w", encoding="utf-8") as f:
+        json.dump(new, f, indent=2)
+        f.write("\n")
+
+
+def _merge_old(old: str, new: str) -> None:
+    """Windows: bring an old grooveherdr folder (from before 0.15.1) into the new one, once.
+    - The new one doesn't exist: the old one is moved there.
+    - Both exist (a newer board ticked first and made the new one): files the new one lacks are copied over, JSON files
+      both have are merged (new entries win, old ones fill gaps), and the old folder is renamed `<old>.moved`, so it
+      happens once and nothing is lost (#95).
+    A failure leaves both as they are, to try again next time."""
+    if not WINDOWS or not os.path.isdir(old) or os.path.normcase(os.path.abspath(old)) == os.path.normcase(
+            os.path.abspath(new)):
+        return
+    try:
+        if not os.path.exists(new):
+            os.makedirs(os.path.dirname(new), exist_ok=True)
+            shutil.move(old, new)
+            return
+        for here, _, files in os.walk(old):
+            rel = os.path.relpath(here, old)
+            there = new if rel == "." else os.path.join(new, rel)
+            os.makedirs(there, exist_ok=True)
+            for name in files:
+                src, dst = os.path.join(here, name), os.path.join(there, name)
+                if not os.path.exists(dst):
+                    shutil.copy2(src, dst)
+                elif name.endswith(".json"):
+                    _merge_json(src, dst)
+        moved = old + ".moved"
+        n = 1
+        while os.path.exists(moved):
+            n += 1
+            moved = "{}.moved{}".format(old, n)
+        os.rename(old, moved)
+    except OSError:
+        pass
 
 
 def _move_old_state(new: str) -> None:
-    """Windows: move ~/.local/state/grooveherdr, where 0.15.0 and earlier kept the watch, the registry and the
-    heartbeat, to `new`, once: only while `new` doesn't exist. A failed move leaves both as they are."""
-    old = _home(".local", "state", "grooveherdr")
-    if not WINDOWS or os.path.exists(new) or not os.path.isdir(old) or os.path.normcase(
-            os.path.abspath(old)) == os.path.normcase(os.path.abspath(new)):
-        return
-    try:
-        os.makedirs(os.path.dirname(new), exist_ok=True)
-        shutil.move(old, new)
-    except OSError:
-        pass
+    """Windows: ~/.local/state/grooveherdr, where 0.15.0 and earlier kept the watch, the registry and the heartbeat,
+    into `new` (see _merge_old)."""
+    _merge_old(_home(".local", "state", "grooveherdr"), new)
 
 
 def state_dir(create: bool = False) -> str:

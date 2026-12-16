@@ -382,15 +382,58 @@ class PlatformDirs(unittest.TestCase):
         self.assertEqual(new, home / "AppData" / "Local" / "grooveherdr")
         self.assertEqual((new / "watch.json").read_text(), '{"daily_woken": "2026-12-15"}')
         self.assertFalse(old.exists())
-        old.mkdir(parents=True)  # an old folder back again doesn't overwrite the new one
+        old.mkdir(parents=True)  # an old folder back again doesn't overwrite the new one (#95: it's merged in)
         (old / "watch.json").write_text("{}")
         self.d.state_dir()
-        self.assertEqual((new / "watch.json").read_text(), '{"daily_woken": "2026-12-15"}')
-        self.assertTrue((old / "watch.json").exists())
+        self.assertEqual(json.loads((new / "watch.json").read_text()), {"daily_woken": "2026-12-15"})
+        self.assertFalse(old.exists())
+        self.assertTrue((old.parent / "grooveherdr.moved" / "watch.json").exists(), "kept, renamed, so it's done once")
         self.d.WINDOWS = False  # and Linux and macOS never move it
         os.environ["XDG_STATE_HOME"] = str(home / "xdg")
         self.d.state_dir()
         self.assertFalse((home / "xdg" / "grooveherdr").exists())
+
+    def test_windows_merges_an_old_folder_into_a_new_one(self):
+        """#95: when a newer board had already made the new state folder, the old one's snapshot, snoozes and pending
+        items stayed behind. Now what the new folder lacks is brought over, never overwriting, and the old folder is
+        renamed so it happens once. The config fallback does the same."""
+        self.d.WINDOWS = True
+        home = Path(tempfile.mkdtemp())
+        for k in ("HOME", "USERPROFILE"):
+            self.addCleanup(os.environ.__setitem__ if k in os.environ else os.environ.pop, k, *(
+                [os.environ[k]] if k in os.environ else [None]))
+        os.environ.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "Local"),
+                          APPDATA=str(home / "Roaming"))
+        old, new = home / ".local" / "state" / "grooveherdr", home / "Local" / "grooveherdr"
+        old.mkdir(parents=True)
+        new.mkdir(parents=True)
+        (old / "watch.json").write_text(json.dumps({
+            "snoozed": {"notes": {"until": None}, "api": {"until": 1}},
+            "pending": [{"id": "p1", "what": "old window"}, {"id": "p2", "what": "only in the old one"}],
+            "daily_woken": {"start": "2026-12-14"}}))
+        (old / "groovespaces.json").write_text('{"groovespaces": ["/old"]}')
+        (old / "board-seen.json").write_text("{}")
+        (new / "watch.json").write_text(json.dumps({"snoozed": {"api": {"until": 2}},
+                                                    "pending": [{"id": "p1", "what": "new window"}]}))
+        (new / "groovespaces.json").write_text('{"groovespaces": ["/new"]}')
+        self.assertEqual(Path(self.d.state_dir()), new)
+        merged = json.loads((new / "watch.json").read_text())
+        self.assertEqual(merged["snoozed"], {"api": {"until": 2}, "notes": {"until": None}}, "the new one wins")
+        self.assertEqual([p["what"] for p in merged["pending"]], ["new window", "only in the old one"])
+        self.assertEqual(merged["daily_woken"], {"start": "2026-12-14"})
+        self.assertEqual((new / "board-seen.json").read_text(), "{}", "a file only the old one had")
+        self.assertEqual(json.loads((new / "groovespaces.json").read_text()), {"groovespaces": ["/new"]},
+                         "a list with no ids: the new one's stays")
+        self.assertFalse(old.exists())
+        self.assertTrue((old.parent / "grooveherdr.moved").is_dir())
+        old_cfg = home / ".config" / "herdr" / "plugins" / "config" / "grooveherdr"
+        old_cfg.mkdir(parents=True)
+        (old_cfg / "watch.json").write_text(json.dumps({"timed": [{"id": "t1", "at": "09:00"}],
+                                                        "keep_alive": [{"target": "loop"}]}))
+        new_cfg = Path(self.d.plugin_config_dir())
+        self.assertEqual(new_cfg, home / "Roaming" / "herdr" / "plugins" / "config" / "grooveherdr")
+        self.assertEqual(json.loads((new_cfg / "watch.json").read_text())["keep_alive"], [{"target": "loop"}],
+                         "the config fallback brings old settings in too")
 
     def test_xdg_and_herdr_variables_win(self):
         for windows in (False, True):
