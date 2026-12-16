@@ -157,9 +157,10 @@ This groovespace's coordinator is the session in the `{label}` tab (`roles: coor
   never by typing into anyone's chat;
 - asks the user when only the user can decide.
 """
-HELLO = ("You're this groovespace's coordinator ({label}). Read the Coordinator section of .groove/IDENTITY.md, then "
-         "introduce yourself to the user in a few lines: what you're for here, and what they can ask you (opening a "
-         "worker for a task, where things stand, recording a decision). Keep it short, and don't start any work yet.")
+HELLO = ("You're this groovespace's coordinator ({label}): you keep track of the work here, open a worker for a task "
+         "with /groove:session-start, and answer the grooveherdr and other sessions by session messaging. Introduce "
+         "yourself to the user in a few lines: what you're for here, and what they can ask you (opening a worker for a "
+         "task, where things stand, recording a decision). Keep it short, and don't start any work yet.")
 
 
 def coordinator_section(root, label):
@@ -171,6 +172,8 @@ def coordinator_section(root, label):
         return "✓ IDENTITY.md already has a Coordinator section"
     with open(path, "a", encoding="utf-8") as f:
         f.write(("\n" if text and not text.endswith("\n") else "") + COORDINATOR.format(label=label))
+    if not common.has_identity(root):  # on macOS git would make an author up, for the repo's first commit (#127)
+        return "ℹ IDENTITY.md: a Coordinator section, not committed (no git identity)"
     code, out = run(["git", "-C", root, "commit", "-q", "-m",
                      common.commit_message(root, "groove: the coordinator's role (grooveherdr new)"), "--",
                      ".groove/IDENTITY.md"], timeout=30)
@@ -184,26 +187,33 @@ def record_role(root, label):
     if not os.path.isfile(script):
         return "ℹ roles: this grooveherdr has no roles.py yet, so the coordinator isn't recorded in index.md"
     code, out = run([sys.executable, script, "set", root, "coordinator", label], timeout=60)
-    return "✓ roles: {} is the coordinator".format(label) if code == 0 else "ℹ roles: not recorded ({})".format(last(out))
+    if code != 0:
+        return "ℹ roles: not recorded ({})".format(last(out))
+    held = re.search(r"not committed(?: \(([^)]*)\))?", out)  # roles.py's own words (#129)
+    if held:
+        return "ℹ roles: {} is the coordinator, not committed ({})".format(label, held.group(1) or "see roles.py")
+    return "✓ roles: {} is the coordinator".format(label)
 
 
 def open_space(folder, label, shape=True):
     """Create the space and start Claude in it: with `shape`, as the groovespace's coordinator, its tab named after
-    the groovespace and its first turn an introduction. Lines to print, and whether it failed."""
+    the groovespace and its first turn an introduction. (lines to print, whether it failed, whether this run started
+    a session: one waiting on Claude's trust question counts)."""
     if not shutil.which("herdr"):
-        return ["ℹ herdr isn't on PATH: no space made (open one on {} yourself)".format(folder)], False
+        return ["ℹ herdr isn't on PATH: no space made (open one on {} yourself)".format(folder)], False, False
     existing = space_of(folder)
     if existing:
-        return ["✓ herdr: a space already runs in this folder ({}), so no second one".format(existing)], False
+        return ["✓ herdr: a space already runs in this folder ({}), so no second one".format(existing)], False, False
     taken = space.find_space(label)
     if taken:
         return ["✗ herdr: a space labelled {} already exists for another folder: run again with --label <name>".format(
-            label)], True
+            label)], True, False
     code, data = space.herdr("workspace", "create", "--cwd", folder, "--label", label, "--no-focus")
     result = data.get("result") or {}
     pane = (result.get("root_pane") or {}).get("pane_id")
     if code != 0 or not pane:
-        return ["✗ herdr: couldn't create the space: {}".format((data.get("error") or {}).get("message") or data)], True
+        return ["✗ herdr: couldn't create the space: {}".format((data.get("error") or {}).get("message") or data)], \
+            True, False
     time.sleep(1.0)  # let the new pane's shell reach its prompt
     name = agent_name(label)
     tab = (result.get("tab") or {}).get("tab_id")
@@ -215,16 +225,16 @@ def open_space(folder, label, shape=True):
     err = data.get("error") or {}
     lines = ["✓ herdr: space {} created".format(label)]
     if code == 0:
-        return lines + ["✓ herdr: Claude session {} started in it".format(name)], False
+        return lines + ["✓ herdr: Claude session {} started in it".format(name)], False, True
     if err.get("code") == "agent_not_ready":
         rc, screen = run(["herdr", "agent", "read", name, "--source", "visible"], timeout=15)
         if TRUST.search(screen or ""):
             return lines + ["ℹ trust: Claude, in the {} space, is asking whether to trust {}. That's the user's to "
                             "answer, in that space: grooveherdr never answers it. Then session {} is ready.".format(
-                                label, folder, name)], False
+                                label, folder, name)], False, True
         return lines + ["ℹ herdr: Claude session {} started, but it's waiting for input in the {} space: have a "
-                        "look there".format(name, label)], False
-    return lines + ["✗ herdr: couldn't start Claude in it: {}".format(err.get("message") or data)], True
+                        "look there".format(name, label)], False, True
+    return lines + ["✗ herdr: couldn't start Claude in it: {}".format(err.get("message") or data)], True, False
 
 
 def main():
@@ -314,14 +324,19 @@ def main():
     root = groovespaces.register(folder, a.registry)
     lines.append("✓ listed as a groovespace" if root else "✗ couldn't list it as a groovespace")
 
-    if not a.bare:
-        lines.append(coordinator_section(folder, label))
-    failed = False
+    failed, started = False, False
     if not a.no_space:
-        more, failed = open_space(folder, label, shape=not a.bare)
+        more, failed, started = open_space(folder, label, shape=not a.bare)
         lines += more
-        if not a.bare and not failed:
-            lines.append(record_role(folder, label))
+    # the shape describes a session, so it's written only once this run has started one: IDENTITY's Coordinator
+    # section and roles: coordinator are both there, or both missing (#128)
+    if not a.bare and started:
+        lines.append(coordinator_section(folder, label))
+        lines.append(record_role(folder, label))
+    elif not a.bare:
+        lines.append("ℹ shape: no Claude session was started here, so no coordinator is recorded. Once one runs in a "
+                     "tab named {} (herdr's tab label), ask the grooveherdr to \"make the {} tab the coordinator of "
+                     "{}\", or run newspace.py again with herdr".format(label, label, os.path.basename(folder)))
     print("\n".join(lines))
     sys.exit(1 if failed else 0)
 

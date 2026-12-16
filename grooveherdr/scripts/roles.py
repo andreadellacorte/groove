@@ -44,12 +44,9 @@ def git(root, *args):
 
 
 def has_identity(root):
-    """Whether commits here have an author the user set: git's environment or config. Without it, git on macOS
-    makes one up from the host name, so we don't commit."""
-    if os.environ.get("GIT_AUTHOR_EMAIL") or os.environ.get("GIT_COMMITTER_EMAIL"):
-        return True
-    code, email = git(root, "config", "--get", "user.email")
-    return code == 0 and bool(email)
+    """common.has_identity: newspace, roles and admin-install decide the same way whether to commit (#127)."""
+    import common
+    return common.has_identity(root)
 
 
 def quoted(name):
@@ -99,10 +96,10 @@ def save(root, roles, subject):
         return "written (not a git repository)"
     if git(root, "check-ignore", "-q", ".groove/index.md")[0] == 0:
         return "written (kept out of git by .gitignore)"
+    if not has_identity(root):  # first: without one nothing can be committed, whatever else is the case
+        return "written, not committed (no git identity)"
     if dirty:
         return "written, not committed (.groove/index.md already had uncommitted changes)"
-    if not has_identity(root):
-        return "written, not committed (no git identity)"
     git(root, "add", "--", ".groove/index.md")
     code, out = git(root, "commit", "-q", "-m", commit_message(root, subject), "--", ".groove/index.md")
     return "written and committed" if code == 0 else "written, not committed ({})".format(out[:120])

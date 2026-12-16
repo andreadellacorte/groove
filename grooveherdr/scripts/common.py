@@ -122,6 +122,17 @@ def herdr_json(*args: str, timeout: float = 15) -> Dict[str, Any]:
     return herdr_call(*args, timeout=timeout)[1]
 
 
+def has_identity(root: str) -> bool:
+    """Whether commits in this repo have an author the user set: git's environment (GIT_AUTHOR_EMAIL,
+    GIT_COMMITTER_EMAIL), the repo's git config (includeIf rules too), or EMAIL, as groove's admin-install decides.
+    Not whether git would commit: on macOS git makes an author up from the host name, and the commit goes out under
+    it (#127)."""
+    if os.environ.get("GIT_AUTHOR_EMAIL") or os.environ.get("GIT_COMMITTER_EMAIL"):
+        return True
+    code, email = run(["git", "-C", root, "config", "--get", "user.email"])
+    return (code == 0 and bool(email.strip())) or bool(os.environ.get("EMAIL", "").strip())
+
+
 def commit_message(root: str, subject: str) -> str:
     """A commit message in a groovespace's convention: `commits.template` in its .groove/index.md, with {subject}
     standing for the message grooveherdr would write (a template without it is added as a suffix). groove's own reader
