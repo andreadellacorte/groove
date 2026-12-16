@@ -33,7 +33,7 @@ Workers need no role: `/groove:session-start` names them after their task. A ses
    - `roles.py remove <groovespace> <session>`.
    
    A session has one role at a time. Setting a new one moves it.
-3. **Never guess a role.** Record only what the user said. Suggest one in a line ("the notes tab looks like this groovespace's lead: make it the coordinator?") and wait for a yes.
+3. **Never guess a role.** Record only what the user said. `roles.py suggest` proposes roles for groovespaces that have none (the grooveherdr chat or a `coordinator` tab as coordinator, keep-alive targets as loops): show its commands and wait for a yes. Suggest one in a line ("the notes tab looks like this groovespace's lead: make it the coordinator?") and wait for a yes.
 4. **Tell the session.** Send it its new role by session messaging (SendMessage to its `ListAgents` name), in one or two lines: what it is now, and that it's recorded in that groovespace's `.groove/index.md`. A coordinator also hears that it answers the grooveherdr and opens workers with `/groove:session-start`.
 5. **Report** what was written and whether it was committed. "Not committed" says why: no git identity, or uncommitted changes in that file already.
 

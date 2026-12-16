@@ -158,6 +158,11 @@ def apply(root, dry_run=False):
             return 1
         lines.append("✓ groove-version {} → {}, committed".format(old or "?", new))
     lines.append("Running sessions keep groove {} until they restart or resume.".format(old or "?"))
+    try:  # the grooveherdr chat runs this mid-turn: the watch reloads it once it's idle (#154)
+        import names
+        names.reload_chat_due()
+    except Exception:
+        pass
     print("\n".join(lines))
     return 0
 

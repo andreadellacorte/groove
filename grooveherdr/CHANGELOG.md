@@ -4,6 +4,33 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-16
+
+Five fixes from a review of a week's use.
+
+### 🐛 Fixed
+
+- **Session names survive a herdr restart (#152).** Claude Code keeps a session's name across a resume only when it was set with `/rename`. Its automatic names are lost, and it can save a generated title over a name, so messaging a session by name broke after a restart.
+  - The watch's tick (names.py) now gives every Claude session with no saved name, or a generated title (words with spaces), its tab's name with `/rename`. That's the tab label, or `<groovespace>-<tab>` when tabs share one (`coordinator`, say).
+  - It waits until the session is idle, ready and has nothing typed. `/rename` is a local command and costs no turn.
+  - A plain name someone chose stays.
+  - The watch skill messages sessions by those names.
+  - Claude Code has no setting that stops it renaming sessions. `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` skips its title generation, but whether it also protects names is untested.
+- **Keep-alive's resume after a herdr restart is retried until it's sent (#153).** The board's first tick after a restart could run while herdr was still restoring panes. The resume prompt failed, but the restart was already counted as handled, so a loop waited for its heartbeat to go stale instead.
+  - The resume now waits until the session's screen reads back.
+  - A prompt that isn't sent leaves the state as it was, so the next check tries again.
+- **The grooveherdr chat is reloaded after an upgrade (#154).** `check_resume.py --reload` moves the other sessions to the new plugins, but not the chat that runs it, mid-turn.
+  - `upgrade.py apply`, and the grooveherdr's own update (`names.py reload-chat`), now mark the chat due.
+  - The watch sends it `/reload-plugins` once it's idle.
+- **A CI job GitHub cancelled before it ran a step is pending, not failing (#156).** No runner came, so nothing was tested. The watch asks GitHub for the job's steps once per cancelled job.
+
+### ✨ New
+
+- **Roles are proposed where none are set (#155).** Roles shipped but stayed empty until someone thought to set them, so nothing that reads them ran.
+  - `roles.py suggest` proposes them from what's there: the grooveherdr chat, or a `coordinator` tab, or a groovespace's only session as coordinator, and keep-alive targets as loops. It never names a bare `coordinator`.
+  - The morning brief says "no roles set" for a groovespace with sessions and none set.
+  - The status and roles skills propose the commands and run them only on a yes.
+
 ## [0.28.0] - 2026-12-16
 
 ### 🔧 Changed
