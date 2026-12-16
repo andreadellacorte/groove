@@ -82,6 +82,12 @@ Skill instructions can only be checked by running them in Claude Code; do that b
 
 **End to end under herdr** (`tests/herdr/run.py`, not in CI: it drives real Claude Code sessions and costs tokens): groove's hooks under herdr and the herdr session skills, run in an isolated herdr session against the released plugin, or against a checkout with `--plugin-dir`. Run it before releasing changes to the hooks or the session skills, and after upgrading herdr. See [tests/herdr/README.md](tests/herdr/README.md).
 
+**Pull requests from forks.** The repo keeps GitHub's default: CI on a first-time contributor's pull request waits until a maintainer approves it. Once a contributor has had a pull request merged, their runs start on their own. To approve:
+- from the pull request's Checks tab, "Approve and run";
+- or with `gh`: `gh run list --repo andreadellacorte/groove --branch <their branch>` for the run id, then `gh api -X POST repos/andreadellacorte/groove/actions/runs/<id>/approve`.
+
+Read the diff before approving: the workflow runs the fork's code. When a fork's pull request can't run CI, test its changes through an integration branch in this repo instead, as #94 did for #92 and #93.
+
 ## Versioning
 
 The version lives only in `.claude-plugin/plugin.json`. Claude Code compares it to decide whether users have an update, so users only get changes when it goes up.
