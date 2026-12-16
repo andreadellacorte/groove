@@ -1013,6 +1013,31 @@ class CheckResume(unittest.TestCase):
             else:
                 os.environ["HERDR_PLUGIN_STATE_DIR"] = saved[2]
 
+
+class RegistrySpellings(unittest.TestCase):
+    """#95: on Windows groovespace_of() gave git's C:/Users/... until it used realpath, and the registry kept that
+    beside realpath's spelling. A folder is read as its real path, once: listed once, and forgotten in any spelling."""
+
+    def test_each_groovespace_once_whatever_its_spelling(self):
+        t = Path(tempfile.mkdtemp())
+        for name in ("hub", "gone"):
+            make_repo(t / name, "---\ngroove-version: 2.1.0\n---\n")
+
+        def other(p):  # the same folder spelled another way: git's forward slashes on Windows, a "." elsewhere
+            return p.as_posix() if os.name == "nt" else os.path.join(str(p.parent), ".", p.name)
+        registry = t / "registry.json"
+        registry.write_text(json.dumps({"groovespaces": [str(t / "hub"), other(t / "hub"), str(t / "gone")],
+                                        "forgotten": [other(t / "gone")]}))
+        p = subprocess.run([sys.executable, str(SCRIPTS / "groovespaces.py"), "--json", "--include-temp", "--no-live",
+                            "--no-history", "--claude-dir", str(t / "claude"), "--registry", str(registry)],
+                           capture_output=True, text=True, env=dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=str(t / "cfg")))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual([g["name"] for g in json.loads(p.stdout)["groovespaces"]], ["hub"])
+        saved = json.loads(registry.read_text())
+        self.assertEqual((saved["groovespaces"], saved["forgotten"]),
+                         ([os.path.realpath(t / "hub")], [os.path.realpath(t / "gone")]), "written back once, as real paths")
+
+
 class UpgradePane(unittest.TestCase):
     """#85: herdr's `pane split --cwd <repo>` opened the home folder on Windows, so step 6's admin-update ran in the
     wrong place. upgrade.py pane checks the folder, changes to it in the pane's shell, and says when it couldn't."""

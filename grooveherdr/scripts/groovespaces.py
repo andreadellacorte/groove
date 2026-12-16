@@ -252,9 +252,12 @@ def is_temp(path):
 
 
 def load_registry(path):
-    """(groovespaces, forgotten): the roots seen so far, and the ones the user dropped with --forget."""
+    """(groovespaces, forgotten): the roots seen so far, and the ones the user dropped with --forget. Each as its real
+    path, once: on Windows a registry written before groovespace_of() used realpath can hold a groovespace twice, in
+    git's spelling with forward slashes and in realpath's (#95)."""
     data = load_json(read(path)) or {}
-    pick = lambda key: [p for p in data.get(key, []) if isinstance(p, str)]  # noqa: E731
+    pick = lambda key: list(dict.fromkeys(  # noqa: E731
+        os.path.realpath(p) for p in data.get(key, []) if isinstance(p, str) and p))
     return pick("groovespaces"), pick("forgotten")
 
 
