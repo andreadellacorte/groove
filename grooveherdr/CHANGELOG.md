@@ -7,6 +7,7 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 ### 🐞 Fixes
 
 - **On Windows, a groovespace found through git is the same folder as everywhere else (#95).** `groovespace_of()` took the root from git, which writes `C:/Users/...` with forward slashes, while the registry, `--forget`, `--add` and `installed_plugins.json` hold `C:\Users\...`. So `--forget` didn't drop a groovespace seen in a pane or in history, one listed with `--add` could show twice, its project-scope groove install wasn't matched, `check_resume.py` keyed it under the other spelling, and `/grooveherdr:new` called a groovespace's own folder "inside the groovespace". The root is now the real path, as the other folders are. Found by running grooveherdr's whole test suite on Windows.
+- **On Windows, a relayed or timed decision names its record with one kind of slash (#95).** `relay.py send --decision` and `timed.py add --decision` took the repo from git too, so the prompt said `Recorded: D-0004 in C:/Users/...\.groove\memory\decisions.md`. It's now `C:\Users\...\.groove\memory\decisions.md`.
 
 ## [0.24.0] - 2026-12-16
 
