@@ -228,7 +228,14 @@ def snapshot(report, cfg, own_pane=None, prs=None, board=""):
             "behind": dict({g["name"]: list(g.get("needs_upgrade") or []) for g in report.get("groovespaces", [])},
                            grooveherdr=list((report.get("grooveherdr") or {}).get("behind", []))),
             "prs": prs or {}, "board": board,
-            "in_home": sorted(a for g in report.get("groovespaces", []) for a in g.get("others_in_home") or [])}
+            # by pane (#133); in_home_names says who each is
+            "in_home": sorted(p for g in report.get("groovespaces", []) for p in home_panes(g)),
+            "in_home_names": {p: n for g in report.get("groovespaces", []) for p, n in home_panes(g).items()}}
+
+
+def home_panes(g):
+    """{pane: name} of the other sessions in the grooveherdr's home. A report from before #133 has names only."""
+    return g.get("others_in_home_panes") or {n: n for n in g.get("others_in_home") or []}
 
 
 # ---------------------------------------------------------------- the diff
@@ -270,9 +277,12 @@ def diff(old, new):
         for n, pr in before.items():
             if n not in prs:
                 events.append({"kind": "pr-closed", "repo": repo, "number": n, "title": pr["title"]})
-    for name in new.get("in_home", []):
-        if name not in old.get("in_home", []):
-            events.append({"kind": "in-home", "agent": name})
+    was = old.get("in_home", [])
+    names = new.get("in_home_names") or {}
+    if "in_home_names" in old or not was:  # a snapshot from before #133 kept names: take this one as the baseline
+        for pane in new.get("in_home", []):
+            if pane not in was:
+                events.append({"kind": "in-home", "agent": names.get(pane, pane), "pane": pane})
     if new.get("board") == "down" and old.get("board") != "down":
         events.append({"kind": "board"})
     order = ["asking", "in-home", "pr-failing", "pr-ready", "finished", "behind", "board", "pr-new", "pr-closed", "gone"]

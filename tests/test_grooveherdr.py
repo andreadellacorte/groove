@@ -2707,16 +2707,45 @@ class CoordinatorHome(unittest.TestCase):
         g = groovespaces.status(home, str(self.t), panes, {}, home)
         self.assertTrue(g["home"])
         self.assertEqual(g["others_in_home"], ["coder"], "the grooveherdr itself isn't flagged")
+        self.assertEqual(g["others_in_home_panes"], {"w1:p2": "coder"})
         self.assertEqual(groovespaces.status(home, str(self.t), panes, {}, "")["others_in_home"], [])
+
+    def test_the_grooveherdr_chat_is_known_without_its_agent_name(self):
+        """#133: herdr reported the chat pane with no agent name, so it was flagged as another session in the home,
+        under its terminal title."""
+        sys.path.insert(0, str(SCRIPTS))
+        import groovespaces
+        home = os.path.realpath(str(self.home))
+        chat = {"pane_id": "w4:p1", "cwd": home, "agent": "claude", "agent_name": None, "label": "chat",
+                "workspace_id": "w4", "terminal_title_stripped": "Herdr left sidebar collapse"}
+        elsewhere = dict(chat, pane_id="w5:p1", workspace_id="w5", terminal_title_stripped="another chat")
+        g = groovespaces.status(home, str(self.t), [chat, elsewhere], {"w4": "grooveherdr", "w5": "Area one"}, home)
+        self.assertEqual(g["others_in_home_panes"], {"w5:p1": "another chat"},
+                         "the chat pane of the grooveherdr space is the grooveherdr; a `chat` pane elsewhere isn't")
+        self.assertTrue(groovespaces.is_coordinator_pane(chat, {"w4": "Grooveherdr"}), "the space label, any case")
 
     def test_the_watch_reports_a_new_agent_in_the_home(self):
         sys.path.insert(0, str(SCRIPTS))
         import watch
         events = watch.diff({"agents": {}, "behind": {}, "in_home": []},
-                            {"agents": {}, "behind": {}, "in_home": ["coder"]})
-        self.assertEqual(events, [{"kind": "in-home", "agent": "coder"}])
+                            {"agents": {}, "behind": {}, "in_home": ["w1:p2"], "in_home_names": {"w1:p2": "coder"}})
+        self.assertEqual(events, [{"kind": "in-home", "agent": "coder", "pane": "w1:p2"}])
         self.assertIn("only the grooveherdr writes there", watch.describe(events[0]))
         self.assertIn("in-home", watch.NOTIFY)
+
+    def test_a_session_in_the_home_is_reported_once_whatever_its_title(self):
+        """#133: the in-home list was keyed by a title that changes with every tool call, so it fired on most ticks."""
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        snap = lambda names: {"agents": {}, "behind": {}, "in_home": sorted(names), "in_home_names": names}  # noqa: E731
+        before = snap({"w1:p2": "Herdr left sidebar collapse"})
+        self.assertEqual(watch.diff(before, snap({"w1:p2": "powershell.exe"})), [], "same pane, new title")
+        self.assertEqual([e["pane"] for e in watch.diff(before, snap({"w1:p2": "x", "w1:p3": "coder"}))], ["w1:p3"])
+        legacy = {"agents": {}, "behind": {}, "in_home": ["Herdr left sidebar collapse"]}
+        self.assertEqual(watch.diff(legacy, before), [], "a snapshot from before #133 is a baseline")
+        report = {"groovespaces": [{"name": "hub", "others_in_home_panes": {"w1:p2": "coder"}, "agents_detail": []}]}
+        new = watch.snapshot(report, {"follow": []})
+        self.assertEqual((new["in_home"], new["in_home_names"]), (["w1:p2"], {"w1:p2": "coder"}))
 
 
 class Roles(unittest.TestCase):
