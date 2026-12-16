@@ -143,7 +143,7 @@ BOARD_HEADER = "grooveherdr board ·"  # the first line the board draws, curses 
 
 def board_running(pane_id):
     """Whether the board runs in the pane: board.py in its foreground processes, or else, unless only a shell runs
-    there, the board's header on its screen. On Windows process-info can come back without argv, and the launch
+    there, the board's record of its pid (board.pid), or the board's header on its screen. On Windows process-info can come back without argv, and the launch
     command typed into a live board went to a session as a message (#91)."""
     code, data = herdr("pane", "process-info", "--pane", pane_id)
     found = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
@@ -152,6 +152,8 @@ def board_running(pane_id):
     names = {shell_name((p.get("argv") or [p.get("name", "")])[0] or p.get("name", "")) for p in found}
     if names and names <= SHELLS:
         return False
+    if recorded_board(pane_id):  # the board's own record (#95), for when the screen read fails or is empty
+        return True
     code, screen = herdr_text("pane", "read", pane_id, "--source", "visible")
     return code == 0 and BOARD_HEADER in screen
 
@@ -168,6 +170,17 @@ def ensure_board(workspace_id):
         return "the board pane is busy; left alone"
     run_board(pane["pane_id"])
     return "restarted"
+
+
+def recorded_board(pane_id):
+    """Whether <state dir>/board.pid says a board runs in this pane, with a pid that's still running."""
+    import groovespaces
+    try:
+        with open(os.path.join(groovespaces.state_dir(), "board.pid"), encoding="utf-8") as f:
+            pid = (json.load(f) or {}).get(pane_id)
+        return bool(pid) and procs.pid_alive(pid)
+    except Exception:
+        return False
 
 
 def board_modal():

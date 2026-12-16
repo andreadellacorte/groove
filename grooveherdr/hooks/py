@@ -6,6 +6,10 @@
 # report a version, so a placeholder is skipped. $GROOVE_PYTHON, when set, runs the script with no such check (a
 # command, may have args): it's the one you chose, and each hook saves starting a Python just to ask its version (#91).
 # Python runs in UTF-8 mode unless PYTHONUTF8 is already set, so a Windows code page can't break reading or printing.
+# It keeps no cache of the Python it found (#95, decided): the check is one short Python start per hook (about
+# 17 ms on macOS), and a cached path would be exec'd without that check, so an interpreter that broke after it was
+# cached (an OS upgrade, a half-removed install) would break every hook with nothing to notice. $GROOVE_PYTHON skips
+# the check for anyone who wants that saving.
 # grooveherdr/hooks/py is a copy of this file (grooveherdr installs as its own plugin); a test keeps them the same.
 # With no usable Python it says so on stderr and exits 1, which Claude Code shows without blocking the session.
 

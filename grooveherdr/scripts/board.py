@@ -57,6 +57,34 @@ COORDINATOR = "grooveherdr"
 TASK_ID = re.compile(r"^[A-Za-z]+-\d+(\.\d+)*$")
 
 
+def pid_path():
+    return os.path.join(groovespaces.state_dir(), "board.pid")
+
+
+def record_pid(running=True):
+    """<state dir>/board.pid: {herdr pane id: pid} for each board running in a pane, so space.py can tell a live board
+    even when herdr's process list comes back without command lines (Windows) and its screen read fails or is empty
+    (#95). Added when the board starts, removed when it ends (a reload keeps the same pid). A pid that's no longer
+    running doesn't count."""
+    pane = os.environ.get("HERDR_PANE_ID")
+    if not pane:
+        return
+    try:
+        path = pid_path()
+        data = groovespaces.load_json(groovespaces.read(path)) or {}
+        if running:
+            data[pane] = os.getpid()
+        elif data.get(pane) == os.getpid():
+            data.pop(pane)
+        else:
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except Exception:
+        pass
+
+
 def modal_path():
     return os.path.join(groovespaces.state_dir(), "board-modal")
 
@@ -771,13 +799,20 @@ def main():
         model = load(full=True)
         print(json.dumps(model, indent=2, default=str) if a.json else render_text(model))
         return
+    record_pid(True)
+    reloading = False
     try:
-        import curses  # noqa: F401
-    except ImportError:
-        run_text(load, a.interval, tick=None if a.report else start_tick)
-        return
-    if run_ui(load, a.interval, tick=None if a.report else start_tick) == "reload":
-        reload_in_place()
+        try:
+            import curses  # noqa: F401
+        except ImportError:
+            run_text(load, a.interval, tick=None if a.report else start_tick)
+            return
+        reloading = run_ui(load, a.interval, tick=None if a.report else start_tick) == "reload"
+    finally:
+        if not reloading:
+            record_pid(False)
+    if reloading:
+        reload_in_place()  # the same pid goes on running the board, so its record stays
 
 
 if __name__ == "__main__":
