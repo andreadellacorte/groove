@@ -4,6 +4,17 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.24.3] - 2026-12-16
+
+### 🔧 Changes
+
+- **No more beans.** grooveherdr no longer reads groove 1.x's beans task store:
+  - `groovespaces.py` counts Backlog.md tasks only, and a repo without a Backlog.md store shows `none`;
+  - "tasks still in beans" is no longer a reason to upgrade;
+  - `/grooveherdr:upgrade` no longer runs its own dry run of the beans move. `/groove:admin-update`'s 1.x → 2.0 migration still does one, and every groovespace on this machine is past it.
+
+Nothing to migrate.
+
 ## [0.24.0] - 2026-12-16
 
 ### ✨ New

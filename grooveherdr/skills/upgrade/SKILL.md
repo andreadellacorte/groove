@@ -21,12 +21,11 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
 
 ## Steps
 
-1. **Find it.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --json` and pick the groovespace by name or path. Note `groove_version`, `plugin_installed`, `plugin_available`, `plugin_available_path`, `task_store`, `agents` and `agents_detail`. If `needs_upgrade` is empty, say it's up to date and stop. Warn if `HERDR_ENV` isn't set: without herdr, this skill can update the repo but can't watch its agents or run step 6 in a pane.
+1. **Find it.** Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --json` and pick the groovespace by name or path. Note `groove_version`, `plugin_installed`, `plugin_available`, `plugin_available_path`, `agents` and `agents_detail`. If `needs_upgrade` is empty, say it's up to date and stop. Warn if `HERDR_ENV` isn't set: without herdr, this skill can update the repo but can't watch its agents or run step 6 in a pane.
 2. **Preflight.**
    - Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" check <path> --json`: `clean`, `migrations` (the rows `/groove:admin-update` would run) and `target`.
    - The tree must be clean (`clean`). Otherwise list the files (`dirty`) and stop: an upgrade lands as one commit on a clean tree.
    - **No migration** (`migrations` is empty): skip the idle gate. Ask as in step 4, then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" apply <path>` in place of steps 5–7. It updates the plugin for the repo, moves `groove-version:` and commits that one file. Then offer the reload (below), and go on to step 8. Its exit codes: 0 done, 1 a step failed (show its line), 2 the tree isn't clean, 3 a migration is due after all (follow the steps below).
-   - If `task_store` is `beans`, dry-run the task move with the new version's script: `python3 -I "<plugin_available_path>/migrations/scripts/to-2.0.0.py" --repo <path>`. Keep its `would:` lines for step 4.
    - Check that the new version adds groove's context on resume: `<plugin_available_path>/hooks/hooks.json`'s SessionStart matcher contains `resume`. If it doesn't, sessions resumed by a herdr restart keep the old rules; say so in step 4, and plan `/clear` in those sessions instead of a restart.
 3. **Idle gate** (only when a migration is due). Every agent in `agents_detail` must be `idle` or `done`. For any that is `working`, `blocked` or `unknown`, list it (space, title) and wait for it with `herdr agent wait <pane> --until idle --until done --timeout 600000`. A `blocked` agent needs the user: show where it is and stop. Never interrupt or answer an agent.
 4. **Ask the user** with AskUserQuestion, so a lead running in herdr shows as blocked until they decide. Show:
@@ -44,7 +43,6 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
    - When it is idle, read its last report. It must say every pending migration was applied.
 7. **Check and commit.**
    - `groove-version:` in `<path>/.groove/index.md` is the new version.
-   - For a beans repo: `.beans.yml` is gone and `backlog.config.yml` exists.
    - If the tree isn't clean (the upgrade session may have committed already), commit everything with the message `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" message <path> "chore: groove <old> → <new> (admin-update)"` prints: the groovespace's commit convention (`commits.template` in its index.md), or that subject as it is. Never push.
    - Then close the pane you opened in step 6, and only that one: `herdr pane close <pane id>`.
 8. **Offer the restart.** Live sessions in the groovespace still run the old groove. A herdr restart resumes them on the new one; herdr restores every space, tab and pane.
