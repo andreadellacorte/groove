@@ -53,7 +53,7 @@ The board lists every herdr space in herdr's order, including spaces where no Cl
   - `○` **idle:** waiting for your next message, nothing new.
 - **NEEDS YOU** gathers the asking and unread sessions. Each groovespace keeps a line, with its flags (behind, uncommitted). The header says whether the watch is on.
 
-Keys: `↑↓` select, `enter` go to the session, `p` peek at its last lines, `m` send it a message, `x` close the session, `X` close its space, `g` go to the grooveherdr chat, `r` refresh, `R` reload the board's code after an update (in the same pane), `q` quit.
+Keys: `↑↓` (or the mouse wheel) select, `enter` or a click go to the session, `p` peek at its last lines, `m` send it a message, `x` close the session, `X` close its space, `g` go to the grooveherdr chat, `r` refresh, `R` reload the board's code after an update (in the same pane), `q` quit.
 
 **Closing** asks first, naming everything that will close: for a space, every tab with its sessions or `shell`.
 - **Idle or done sessions** get `/exit` first, so Claude saves them. The confirmation shows the `claude --resume <id>` that brings one back, and `closed-sessions.log` in grooveherdr's state folder keeps it.

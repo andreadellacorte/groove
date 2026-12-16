@@ -1181,6 +1181,41 @@ class Board(unittest.TestCase):
         import board
         self.board = board
 
+    def test_a_click_goes_to_the_session_on_that_line(self):
+        """Clicking a session in the board goes to it, as enter does; the wheel moves the selection."""
+        class Curses:  # what draw() and mouse() use of the curses module, without a terminal
+            A_BOLD, A_DIM, BUTTON1_PRESSED, BUTTON4_PRESSED, BUTTON5_PRESSED = 1, 2, 4, 8, 16
+            error = Exception
+
+        class Screen:
+            def __init__(self):
+                self.lines = {}
+
+            def getmaxyx(self):
+                return 40, 120
+
+            def erase(self):
+                self.lines = {}
+
+            def addnstr(self, y, x, text, n, attr=0):
+                self.lines[y] = self.lines.get(y, "") + text
+
+            def refresh(self):
+                pass
+        model = self.board.build_model(report_with(["idle", "blocked", "working"]))
+        scr = Screen()
+        hits = self.board.draw(scr, Curses, model, 0, {}, "")
+        self.assertTrue(hits, "draw says which line shows which selection")
+        for y, n in hits.items():
+            self.assertIn(model["order"][n]["name"], scr.lines[y], "line {} shows the session it selects".format(y))
+        y = next(y for y, n in hits.items() if model["order"][n]["name"] == "thread 2")
+        sel, go = self.board.mouse((0, 5, y, 0, Curses.BUTTON1_PRESSED), hits, 0, Curses)
+        self.assertEqual((model["order"][sel]["name"], go), ("thread 2", True))
+        self.assertEqual(self.board.mouse((0, 5, 0, 0, Curses.BUTTON1_PRESSED), hits, 3, Curses), (3, False),
+                         "a click on the header goes nowhere")
+        self.assertEqual(self.board.mouse((0, 5, y, 0, Curses.BUTTON5_PRESSED), hits, 3, Curses), (4, False))
+        self.assertEqual(self.board.mouse((0, 5, y, 0, Curses.BUTTON4_PRESSED), hits, 3, Curses), (2, False))
+
     def test_needs_you_lists_asking_then_unread_and_selection_starts_there(self):
         model = self.board.build_model(report_with(["idle", "done", "working", "blocked", "idle"]))
         self.assertEqual([a["mark"] for a in model["needs_you"]], ["asking", "unread"],

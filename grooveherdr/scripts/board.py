@@ -12,7 +12,7 @@ A session is in one of four states, the words grooveherdr and groove use everywh
         ◆ unread    finished a turn you haven't looked at: herdr's own `done`, which clears once you focus the pane
         ○ idle      waiting for your next message, nothing new
 
-Keys:  ↑↓ (or k j) select    enter  go to the session    p  peek at its last lines    m  send it a message
+Keys:  ↑↓ (or k j) select    enter (or a click)  go to the session    p  peek at its last lines    m  send it a message
        x  close the session  X      close its space      g  go to the grooveherdr      r  refresh    q  quit
        R  reload the board's code (after an update: it starts again in the same pane, from the plugin's current folder)
 Closing asks first and names everything that will close. herdr closes a space with its last tab, so when a session
@@ -495,6 +495,23 @@ def run_text(load, interval, tick=None, rounds=None):
             time.sleep(interval)
 
 
+def mouse(event, hits, sel, curses):
+    """What a mouse event does on the board: (selection, whether to go there). A left press on a row selects it and
+    goes there, as enter does; the wheel moves the selection; anything else does nothing. `event` is
+    curses.getmouse()'s (id, x, y, z, bstate); `hits` is draw()'s map of screen lines to selections."""
+    _, _, y, _, state = event
+    press = getattr(curses, "BUTTON1_PRESSED", 0) | getattr(curses, "BUTTON1_CLICKED", 0)
+    up = getattr(curses, "BUTTON4_PRESSED", 0)
+    down = getattr(curses, "BUTTON5_PRESSED", 0x200000)  # older curses modules don't name the wheel's down button
+    if state & up:
+        return sel - 1, False
+    if state & down:
+        return sel + 1, False
+    if state & press and y in hits:
+        return hits[y], True
+    return sel, False
+
+
 def run_ui(load, interval, tick=None):
     import curses
 
@@ -516,6 +533,15 @@ def run_ui(load, interval, tick=None):
                 n += 2
         colors["_selected"] = selected
         scr.timeout(250)
+        # a click goes to a session (herdr passes mouse events to a pane app that asks for them, ui.mouse_capture);
+        # presses, not clicks, so a click acts at once rather than after curses' wait for a double click
+        try:
+            curses.mousemask(getattr(curses, "BUTTON1_PRESSED", 0) | getattr(curses, "BUTTON4_PRESSED", 0)
+                             | getattr(curses, "BUTTON5_PRESSED", 0x200000))
+            curses.mouseinterval(0)
+        except Exception:
+            pass
+        hits = {}
         model, loaded, sel, message = load(full=True), time.time(), 0, ""
         full_at = time.time()
 
@@ -548,13 +574,24 @@ def run_ui(load, interval, tick=None):
                     full_at = time.time()
             order = model["order"]
             sel = max(0, min(sel, len(order) - 1)) if order else 0
-            draw(scr, curses, model, sel, colors, message)
+            hits = draw(scr, curses, model, sel, colors, message) or {}
             key = scr.getch()
             if key == -1:
                 continue
             message = ""
+            clicked = False
+            if key == getattr(curses, "KEY_MOUSE", None):
+                try:
+                    sel, clicked = mouse(curses.getmouse(), hits, sel, curses)
+                except curses.error:
+                    continue
+                sel = max(0, min(sel, len(order) - 1)) if order else 0
+                if not clicked:
+                    continue
             item = order[sel] if order else None
             is_session = bool(item) and item.get("kind") == "session"
+            if clicked and not is_session:
+                continue  # an empty space's row: selected, nothing to go to
             if key in (ord("q"), 27):
                 return None
             if key == ord("R"):
@@ -568,7 +605,7 @@ def run_ui(load, interval, tick=None):
             elif key == ord("g"):
                 code, out = herdr("agent", "focus", COORDINATOR)
                 message = "went to the grooveherdr" if code == 0 else "no agent named grooveherdr"
-            elif is_session and key in (curses.KEY_ENTER, 10, 13):
+            elif is_session and (clicked or key in (curses.KEY_ENTER, 10, 13)):
                 code, out = herdr("agent", "focus", item["pane_id"])
                 message = "went to {}".format(item["name"]) if code == 0 else out[:120]
                 if code == 0:
@@ -667,10 +704,14 @@ def draw(scr, curses, model, sel, colors, message):
     # rows with an item are selectable, in the same sequence as model["order"]: the selection is the sel-th of them
     # (a session under NEEDS YOU and in its space is two rows, and only the selected one is highlighted)
     slots = [i for i, r in enumerate(rows) if r[1] is not None]
+    slot_of = {row: n for n, row in enumerate(slots)}
     sel_row = slots[sel] if 0 <= sel < len(slots) else 0
     top = max(0, sel_row - (h - 4) // 2)
     selected = colors.get("_selected", {})
+    hits = {}  # screen line -> the selection that line shows, for a mouse click
     for y, (segs, item) in enumerate(rows[top:top + h - 3]):
+        if item is not None:
+            hits[y] = slot_of[top + y]
         x = 0
         chosen = top + y == sel_row and item is not None
         for i, (text, attr) in enumerate(segs):
@@ -691,12 +732,14 @@ def draw(scr, curses, model, sel, colors, message):
                 scr.addnstr(y, x, " " * (w - 1 - x), w - 1 - x, selected.get(item.get("mark", "idle"), curses.A_BOLD))
             except curses.error:
                 pass
-    footer = message or "↑↓ select · enter go · p peek · m message · x close session · X close space · g grooveherdr · r refresh · q quit"
+    footer = message or ("↑↓ select · enter or click go · p peek · m message · x close session · X close space · "
+                         "g grooveherdr · r refresh · q quit")
     try:
         scr.addnstr(h - 1, 0, footer, w - 1, curses.A_DIM)
     except curses.error:
         pass
     scr.refresh()
+    return hits
 
 
 def show(scr, curses, title, text):
