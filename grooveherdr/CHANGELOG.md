@@ -4,6 +4,10 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+### 🐞 Fixes
+
+- **On Windows, a groovespace found through git is the same folder as everywhere else (#95).** `groovespace_of()` took the root from git, which writes `C:/Users/...` with forward slashes, while the registry, `--forget`, `--add` and `installed_plugins.json` hold `C:\Users\...`. So `--forget` didn't drop a groovespace seen in a pane or in history, one listed with `--add` could show twice, its project-scope groove install wasn't matched, `check_resume.py` keyed it under the other spelling, and `/grooveherdr:new` called a groovespace's own folder "inside the groovespace". The root is now the real path, as the other folders are. Found by running grooveherdr's whole test suite on Windows.
+
 ## [0.24.0] - 2026-12-16
 
 ### ✨ New

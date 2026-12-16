@@ -121,7 +121,9 @@ def groovespace_of(path):
         code, out = run(["git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"])
         common = out.strip()
         if code == 0 and common.endswith("/.git"):
-            main = os.path.dirname(common)
+            # git answers with forward slashes on Windows (C:/Users/...): realpath gives the form every other folder
+            # here has, so the root matches --forget's, the registry's and installed_plugins.json's (#95)
+            main = os.path.realpath(os.path.dirname(common))
             if os.path.isfile(os.path.join(main, ".groove", "index.md")):
                 root = main
         if root is None:
