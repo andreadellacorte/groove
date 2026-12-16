@@ -10,6 +10,24 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 - **The watch gives the grooveherdr chat its agent name back when herdr loses it (#133).** After a resume or a server restart, herdr can report the chat with no agent name. 0.23.1 stopped the watch flagging it as another session in the home. Everything else that finds the grooveherdr by name still missed it: replies by session messaging, `relay.py`, and `agent get grooveherdr`. Now each awake tick checks the chat pane of the grooveherdr space, and when an agent runs there under another name or none, renames it `grooveherdr` (`herdr agent rename`). Nothing else is renamed, and a name another agent already holds is left alone.
 
+## [0.24.1] - 2026-12-16
+
+### 🐞 Fixes
+
+- **Windows: an old grooveherdr folder is merged into a new one, not left behind (#95).** The state folder moved from `~/.local/state/grooveherdr` to `%LOCALAPPDATA%` in 0.15.1, but only while the new one didn't exist. A newer board that ticked first left the old snapshot, snoozes and pending items behind. Now, when both exist:
+  - files the new folder lacks are copied over;
+  - JSON files in both are merged, with the new entries winning and the old ones filling gaps (snoozes, pending items, timed prompts, keep-alive entries);
+  - the old folder is renamed `<old>.moved`, so it happens once.
+
+  The plugin config fallback (`~/.config/herdr/plugins/config/grooveherdr`, used only when herdr can't report its config folder) does the same.
+- **The board records its pid (#95).** `<state dir>/board.pid` maps each pane to the board running in it. It's written when the board starts, kept through a reload, and removed when it ends. `space.py` then tells a live board even when herdr's process list has no command lines (Windows) and the screen read fails. A pane where only a shell runs is still taken as no board, and a pid that's no longer running doesn't count.
+
+### 🔧 Changes
+
+- **The hook launcher keeps no cache of the Python it found, now as a decision with its reason (#95).** The check is one short Python start per hook (about 17 ms on macOS). A cached path would be exec'd unchecked, so an interpreter that broke after it was cached would break every hook. `$GROOVE_PYTHON` skips the check.
+
+Nothing to migrate.
+
 ## [0.24.0] - 2026-12-16
 
 ### ✨ New
