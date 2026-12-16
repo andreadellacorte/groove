@@ -5,6 +5,8 @@ Adds groove's context at session start, on resume and fork, after /clear and aft
   1. groove's rules (instructions/*.md in the plugin), budget-tested in tests/
   2. a few status lines computed from the repo (each one fails on its own, silently)
   3. .groove/IDENTITY.md, unless the repo's CLAUDE.md already imports it
+  4. this session's role, when the repo's `roles:` (written by grooveherdr) names it: its tab label or agent name,
+     asked of herdr in the pane (#130). So a coordinator still knows it's the coordinator after /clear or compaction
 
 No network calls. Silent outside groove repos (no .groove/index.md).
 Python 3.9 compatible.
@@ -16,7 +18,7 @@ import os
 import re
 import sys
 from datetime import date
-from typing import Callable, Dict, List
+from typing import Any, Callable, Dict, List
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
@@ -26,7 +28,7 @@ sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
 WINDOWS = os.name == "nt"
 WINDOWS_RULE = ('On Windows, run the `python3 ...` commands skills give as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/py" ...`: '
                 '`python3` may be the Microsoft Store placeholder.')
-from groove import NO_WINDOW, Frontmatter, config, legacy_setup, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
+from groove import NO_WINDOW, Frontmatter, capture, config, legacy_setup, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
 
 
 def python3_works() -> bool:
@@ -175,12 +177,60 @@ def identity() -> str:
     return "## Identity (.groove/IDENTITY.md)\n\n" + text
 
 
+ROLES = (("coordinator", "coordinator"), ("loops", "loop"), ("desks", "desk"))
+
+
+def herdr_list(what: str) -> List[Dict[str, Any]]:
+    """`herdr <what> list`'s items in this pane's herdr, [] when herdr isn't there or takes over two seconds."""
+    code, out = capture([os.environ.get("HERDR_BIN_PATH") or "herdr", what[:-1], "list"], timeout=2)
+    try:
+        items = json.loads(out).get("result", {}).get(what) if code == 0 else []
+    except Exception:
+        return []
+    return [i for i in items or [] if isinstance(i, dict)]
+
+
+def role_line(cfg: Frontmatter) -> str:
+    """The line telling a session its role in this groovespace (#130), from `roles:` in .groove/index.md (written by
+    grooveherdr's /grooveherdr:roles): "" with no roles, outside herdr, or when no role names this session. A
+    session is named by its tab label, its agent name or <space>/<tab label>, as grooveherdr names it."""
+    roles = cfg.get("roles")
+    tab_id, pane = os.environ.get("HERDR_TAB_ID", ""), os.environ.get("HERDR_PANE_ID", "")
+    if not isinstance(roles, dict) or not (tab_id or pane):
+        return ""
+    wanted = {role: [str(n).strip() for n in (v if isinstance(v, list) else [v]) if str(n).strip()]
+              for key, role in ROLES for v in [roles.get(key) or []]}
+    if not any(wanted.values()):
+        return ""
+    tab = next((t for t in herdr_list("tabs") if t.get("tab_id") == tab_id), {})
+    label = str(tab.get("label") or "").strip()
+    names = {label.lower()} if label and not label.isdigit() else set()
+
+    def match() -> str:
+        return next((role for role, ns in wanted.items() if any(n.lower() in names for n in ns)), "")
+
+    if not match() and pane:  # its agent name, then <space>/<tab label>
+        names |= {str(a.get("name") or "").lower() for a in herdr_list("agents") if a.get("pane_id") == pane} - {""}
+    if not match() and label and any("/" in n for ns in wanted.values() for n in ns):
+        space = next((w for w in herdr_list("workspaces") if w.get("workspace_id") == tab.get("workspace_id")), {})
+        names.add("{}/{}".format(space.get("label") or "", label).lower())
+    role = match()
+    if not role:
+        return ""
+    what = {"coordinator": "this groovespace's coordinator: you lead it, answer the grooveherdr, and open workers "
+                           "with /groove:session-start",
+            "loop": "one of this groovespace's loops: you run all the time",
+            "desk": "one of this groovespace's desks: you do its standing jobs"}[role]
+    return "## Your role\n\nYou are {} (the `{}` tab; `roles:` in .groove/index.md). IDENTITY.md says more.".format(
+        what, label or "this")
+
+
 def build() -> str:
     if not read(os.path.join(ROOT, ".groove", "index.md")):
         return ""
     cfg = config(ROOT)
     parts = ["<!-- groove {} -->".format(plugin_version())]
-    parts_of: List[Callable[[], str]] = [lambda: rules(cfg), lambda: status_lines(cfg), identity]
+    parts_of: List[Callable[[], str]] = [lambda: rules(cfg), lambda: status_lines(cfg), identity, lambda: role_line(cfg)]
     for fn in parts_of:
         try:
             part = fn()

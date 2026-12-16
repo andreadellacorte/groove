@@ -2772,7 +2772,10 @@ class Roles(unittest.TestCase):
         self.report.write_text(json.dumps({"groovespaces": [{"name": "notes", "path": str(self.root), "agents_detail": [
             {"pane_id": "w1:p1", "name": "", "tab": "notes", "workspace": "Notes"},
             {"pane_id": "w1:p2", "name": "outreach", "tab": "Outreach", "workspace": "Notes"}]}]}))
-        self.env = dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"), HERDR_PLUGIN_STATE_DIR=str(self.t / "st"))
+        # no global or system git config, and a throwaway HOME: the machine's own identity mustn't count (#131)
+        (self.t / "home").mkdir()
+        self.env = dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"), HERDR_PLUGIN_STATE_DIR=str(self.t / "st"),
+                        HOME=str(self.t / "home"), GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", EMAIL="")
 
     def roles(self, *args):
         p = subprocess.run([sys.executable, str(SCRIPTS / "roles.py")] + list(args) + ["--report", str(self.report)],
@@ -2811,7 +2814,7 @@ class Roles(unittest.TestCase):
 
     def test_not_committed_without_an_identity_or_over_local_changes(self):
         git(self.root, "config", "--unset", "user.email")
-        env = {k: v for k, v in self.env.items() if not k.startswith("GIT_")}
+        env = {k: v for k, v in self.env.items() if not k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
         p = subprocess.run([sys.executable, str(SCRIPTS / "roles.py"), "set", "notes", "coordinator", "notes", "--report",
                             str(self.report)], capture_output=True, text=True, env=env)
         self.assertIn("written, not committed (no git identity)", p.stdout)
