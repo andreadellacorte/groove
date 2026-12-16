@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-16
+
+### ✨ New
+
+- **Click a session in the board to go to it.** The board turns on mouse reporting, and herdr passes mouse events to a pane app that asks for them (`ui.mouse_capture`, on by default). A click on a session's row selects it and goes there, as enter does: focusing it, which also marks it read. The mouse wheel moves the selection. Presses act at once, without curses' wait for a double click.
+
+Nothing to migrate.
+
 ## [0.24.4] - 2026-12-16
 
 ### 🐞 Fixes
