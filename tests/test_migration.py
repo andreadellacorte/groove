@@ -1,6 +1,7 @@
 """The 2.x → 3.0 migration script: the last cleanup of what groove 0.x and 1.x left behind."""
 import json
 import os
+import stat
 import subprocess
 import sys
 import unittest
@@ -199,6 +200,38 @@ class Edges(unittest.TestCase):
         (repo / ".claude" / "settings.json").write_text(text)
         self.assertEqual(migrate(repo).stdout.strip(), "✓ nothing to migrate")
         self.assertEqual((repo / ".claude" / "settings.json").read_text(), text)
+
+
+class ReadOnlyAndJunctions(unittest.TestCase):
+    """#96: on Windows a read-only file can't be deleted as it is, and a junction isn't a symlink to os.path.islink."""
+
+    def test_read_only_leftovers_go(self):
+        repo = make_repo("---\ngroove-version: 2.9.1\n---\n")
+        skill = repo / ".agents" / "skills" / "groove-daily-start"
+        hooks = repo / ".groove" / "hooks" / "claude"
+        skill.mkdir(parents=True)
+        hooks.mkdir(parents=True)
+        for f in (skill / "SKILL.md", hooks / "session-capture.sh"):
+            f.write_text("x\n")
+            os.chmod(str(f), stat.S_IREAD)
+        result = migrate(repo)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(skill.exists())
+        self.assertFalse(hooks.exists())
+
+    @unittest.skipUnless(sys.platform == "win32", "directory junctions are Windows's")
+    def test_a_junction_goes_and_its_target_stays(self):
+        repo = make_repo("---\ngroove-version: 2.9.1\n---\n")
+        target = repo / "elsewhere" / "groove-daily-start"
+        target.mkdir(parents=True)
+        (target / "SKILL.md").write_text("x\n")
+        link = repo / ".claude" / "skills" / "groove-daily-start"
+        link.parent.mkdir(parents=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+        result = migrate(repo)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(os.path.lexists(str(link)))
+        self.assertTrue((target / "SKILL.md").exists(), "the junction's target stays")
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 
 GROOVE_SOURCE = "andreadellacorte/groove"
@@ -52,11 +53,39 @@ def change(what, act=None):
     done.append(what)
 
 
+def is_link(path):
+    """A symlink, or on Windows a directory junction (what links a folder there without symlink rights), which
+    os.path.islink doesn't count before Python 3.12 (#96). Removing it leaves what it points to alone."""
+    if os.path.islink(path):
+        return True
+    try:
+        return bool(getattr(os.lstat(path), "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
+    except OSError:
+        return False
+
+
+def writable_retry(func, path, _exc):
+    """rmtree's error handler: a read-only file (or folder) can't be deleted on Windows; make it writable and try
+    again (#96)."""
+    os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+    func(path)
+
+
 def remove(path):
-    if os.path.islink(path) or os.path.isfile(path):
-        os.remove(path)
+    if is_link(path):
+        try:
+            os.remove(path)  # a file symlink, a directory symlink or a junction (Windows removes the link only)
+        except OSError:
+            os.rmdir(path)
+    elif os.path.isfile(path):
+        try:
+            os.remove(path)
+        except PermissionError:
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+            os.remove(path)
     elif os.path.isdir(path):
-        shutil.rmtree(path)
+        handler = {"onexc": writable_retry} if sys.version_info >= (3, 12) else {"onerror": writable_retry}
+        shutil.rmtree(path, **handler)
 
 
 def load_json(path):
