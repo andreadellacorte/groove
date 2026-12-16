@@ -3976,6 +3976,53 @@ class Shape(unittest.TestCase):
         self.assertIn("— idle, last active 6 days ago", self.shape("suggest"), "text: each change with its reason")
 
 
+class BoardPid(unittest.TestCase):
+    """#95: a pid record for the board, for when herdr's process list has no command lines and the screen read fails."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import board
+        import space
+        self.b, self.s = board, space
+        self.saved = {k: os.environ.get(k) for k in ("HERDR_PLUGIN_STATE_DIR", "HERDR_PANE_ID")}
+        os.environ["HERDR_PLUGIN_STATE_DIR"] = tempfile.mkdtemp()
+        self.funcs = (space.herdr, space.herdr_text)
+
+    def tearDown(self):
+        self.s.herdr, self.s.herdr_text = self.funcs
+        for k, v in self.saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def world(self, names):
+        """herdr's process-info with these foreground names and no command lines (as on Windows), and no screen."""
+        self.s.herdr = lambda *a, **k: (0, {"result": {"process_info": {"foreground_processes": [
+            {"name": n} for n in names]}}})
+        self.s.herdr_text = lambda *a, **k: (1, "")
+
+    def test_the_record_tells_a_live_board(self):
+        os.environ["HERDR_PANE_ID"] = "w1:p2"
+        self.b.record_pid(True)
+        self.assertEqual(json.loads(Path(self.b.pid_path()).read_text()), {"w1:p2": os.getpid()})
+        self.world(["python"])
+        self.assertTrue(self.s.board_running("w1:p2"), "no argv, no screen: the record says it runs")
+        self.assertFalse(self.s.board_running("w9:p9"), "another pane")
+        self.world(["zsh"])
+        self.assertFalse(self.s.board_running("w1:p2"), "only a shell runs there: the board is gone, whatever the record")
+        self.b.record_pid(False)
+        self.assertEqual(json.loads(Path(self.b.pid_path()).read_text()), {})
+
+    def test_a_dead_pid_doesnt_count(self):
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        Path(self.b.pid_path()).parent.mkdir(parents=True, exist_ok=True)
+        Path(self.b.pid_path()).write_text(json.dumps({"w1:p2": gone.pid}))
+        self.world(["python"])
+        self.assertFalse(self.s.board_running("w1:p2"))
+
+
 NEW_HERDR = """#!{python}
 # A stand-in for herdr for newspace.py: world.json has panes, workspaces and the new session's screen. Every call is
 # logged to calls.log, one JSON list per line.
