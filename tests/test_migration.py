@@ -88,7 +88,53 @@ class Migration(unittest.TestCase):
         self.assertEqual(migrate(self.repo).strip(), "✓ nothing to migrate")
 
 
-PLUGIN_ON = {"enabledPlugins": {"groove@groove": True},
+def check(repo):
+    return subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--check"], capture_output=True, text=True)
+
+
+def tree(repo):
+    """Every path under the repo but .git, with each file's text: enough to see that nothing changed."""
+    out = {}
+    for d, dirs, files in os.walk(str(repo)):
+        dirs[:] = [x for x in dirs if x != ".git"]
+        for name in dirs + files:
+            path = os.path.join(d, name)
+            if os.path.isdir(path):
+                out[os.path.relpath(path, str(repo))] = ""
+                continue
+            with open(path, errors="replace") as f:
+                out[os.path.relpath(path, str(repo))] = f.read()
+    return out
+
+
+class Check(unittest.TestCase):
+    """--check, which /groove:admin-update's leftovers step runs instead of globbing in the shell (zsh fails the whole
+    command on a glob that matches nothing)."""
+
+    def test_lists_a_0x_setup_and_changes_nothing(self):
+        repo = legacy_repo()
+        before = tree(repo)
+        result = check(repo)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        for left in (".agents/skills/groove*", ".claude/skills/groove*", "hook commands in .claude/settings.json",
+                     ".groove/hooks/claude/"):
+            self.assertIn(left, result.stdout)
+        self.assertEqual(tree(repo), before)
+
+    def test_nothing_left_after_the_migration(self):
+        repo = legacy_repo()
+        migrate(repo)
+        result = check(repo)
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "✓ no groove 0.x leftovers"), result.stderr)
+
+    def test_a_2x_repo_has_nothing_left(self):
+        repo = make_repo()
+        before = tree(repo)
+        self.assertEqual(check(repo).returncode, 0)
+        self.assertEqual(tree(repo), before, "no memory folders or project settings written")
+
+
+PLUGIN_ON ={"enabledPlugins": {"groove@groove": True},
              "extraKnownMarketplaces": {"groove": {"source": {"source": "github", "repo": "andreadellacorte/groove"},
                                                    "autoUpdate": True}}}
 
