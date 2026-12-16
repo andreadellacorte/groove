@@ -53,23 +53,6 @@ groove-version: 2.0.0
 """
 
 
-def index_1x(storage, version="1.0.0"):
-    """A groove 1.x index.md, with the keys 2.0 dropped."""
-    return """---
-groove-version: {}
-tasks:
-  storage: {}
-  list_limit: 15
-memory:
-  review_days: 5
-git:
-  memory: commit-all
-  tasks: commit-all
-  hooks: commit-all
----
-""".format(version, storage)
-
-
 def plugin_version():
     return json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"]
 

@@ -1,4 +1,4 @@
-# groove's Backlog.md config. admin-install and the 1.x → 2.0 migration write it to the repo root as
+# groove's Backlog.md config. admin-install writes it to the repo root as
 # backlog.config.yml, replacing [PROJECT_NAME] and [PREFIX] (letters only, e.g. GRV).
 # Backlog.md reads a custom task folder only from a root config file. The last six keys are Backlog.md's own
 # defaults, written here so `backlog doctor` has nothing to add and leaves the committed file alone (#132).

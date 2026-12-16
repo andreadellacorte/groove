@@ -54,5 +54,5 @@ After all keys are confirmed:
 - Write `commits.template` only when it has a value, as a `commits:` section with `template: "<value>"` (quoted).
 - Write `graph.path` only when it has a value, and keep an existing value when the user doesn't change it. If a path is newly set, run `/groove:graph-install <path>` afterwards to create the folders
 
-- Leave keys groove 1.x had and 2.0 dropped (`tasks.*`, `memory.review_days`, `git.*`, `herdr.worktree_root`) out of the file; `/groove:admin-update` removes them.
+- Never write keys groove 2.0 dropped (`tasks.*`, `memory.review_days`, `git.*`, `herdr.worktree_root`); the 3.0 migration removed them.
 - Never write `.groove/.gitignore`: what gets committed is git's business. `/groove:admin-install` writes a starting one once; after that it's the user's file.

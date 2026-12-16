@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
 WINDOWS = os.name == "nt"
 WINDOWS_RULE = ('On Windows, run the `python3 ...` commands skills give as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/py" ...`: '
                 '`python3` may be the Microsoft Store placeholder.')
-from groove import NO_WINDOW, Frontmatter, capture, config, legacy_setup, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
+from groove import BELOW_2, NO_WINDOW, Frontmatter, below_2, capture, config, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
 
 
 def python3_works() -> bool:
@@ -108,8 +108,10 @@ def status_lines(cfg: Frontmatter) -> str:
 
     def version() -> str:
         installed, repo = plugin_version(), get(cfg, "groove-version", "0.0.0")
-        if legacy_setup(ROOT) or version_tuple(repo) < (1, 0, 0):
-            return "This repo still has the groove 0.x setup. Run `/groove:admin-update` to move it to the plugin."
+        old = below_2(cfg)
+        if old:
+            text = BELOW_2.format(old)
+            return text[0].upper() + text[1:] + "."
         if installed and version_tuple(repo) < version_tuple(installed):
             return "groove {} is installed but this repo is at {}. Run `/groove:admin-update` to apply its migrations.".format(installed, repo)
         return ""
