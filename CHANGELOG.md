@@ -6,6 +6,22 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+**Upgrading:** nothing to migrate. Restart or `/clear` running workers to get the new note; workers opened from now on get `GROOVE_WORKER` and `GROOVE_HUB` wherever they run. With grooveherdr, update it to 0.30.0 too, so sessions adopted as workers are told their coordinator.
+
+### ✨ New
+
+- **`groove.py coordinator [PATH]`: who coordinates this groovespace (#159).** `python3 "${CLAUDE_PLUGIN_ROOT}/lib/groove.py" coordinator` prints the session name of the coordinator for the groovespace PATH belongs to: as its hub, a task's worktree, or the repo an open task runs in (or a folder inside it). It reads the hub's `roles:` coordinator, and prints `grooveherdr` (with a note on stderr) when there's none. It exits 1 when PATH is in no groovespace this machine knows. A session that's unsure checks instead of guessing.
+- **Session start remembers each groovespace it runs in**, in `hubs.json` in groove's state folder (`$GROOVE_STATE_DIR`, else `~/.local/state/groove`, `%LOCALAPPDATA%\groove` on Windows). With grooveherdr installed, its registry counts too. That's how a session in a code repo finds its hub.
+- **A groovespace's sessions see its coordinator in their status lines** (`Coordinator: the session ...`), when `roles:` names one.
+
+### 🐞 Fixes
+
+- **A task's worker knows its hub and its coordinator, wherever it runs (#159).** A worker in a code repo without `.groove/` (GM-0004 in a monorepo, say) got no groove context at all, so asked to tell "the coordinator" something, it guessed.
+  - `/groove:session-start` now sets `GROOVE_WORKER` and `GROOVE_HUB` on the tab of every task that runs outside the hub, not only in a worktree.
+  - Session start gives the worker note in a folder with no `.groove/` too: when `GROOVE_WORKER` is set, or when the session id matches an open task's `session:` in a known groovespace (a session adopted as a worker after it started).
+  - The worker note names the coordinator and how to reach it ("Your coordinator is the session `X`: message it by Claude Code session messaging (SendMessage to that name)"), from the hub's `roles:`; with none, the hub's lead or the grooveherdr. So does the brief template, filled from `groove.py coordinator`.
+  - A worker in another groove repo's checkout (not the hub's) is now a worker there too: it gets the worker note instead of that repo's context, and its record stays in the hub.
+
 ## [3.0.0] - 2026-12-16
 
 **Upgrading:** one migration, 2.x → 3.0. Run `/groove:admin-update` after the plugin updates. On a repo with nothing left from 0.x or 1.x, it changes only `groove-version`. A repo below 2.0 goes through the last 2.x release first: see "upgrading from before 2.0" in the README.

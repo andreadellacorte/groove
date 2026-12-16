@@ -4,6 +4,18 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-16
+
+**Upgrading:** nothing to migrate. Update groove to 3.1.0 too: its session start tells workers in code repos their coordinator. On the first tick after the update, each session already adopted as a task's worker without its brief gets the message below once.
+
+### ✨ New
+
+- **Sessions adopted as a task's worker are told their task, hub and coordinator (#159).** A session relabelled with a task ID, or set as a task's `session:`, after it started never got the task's brief. Asked to tell "the coordinator" something, GM-0004 found no session called that and guessed.
+  - The watch's tick (names.py, beside the renames) finds every Claude session that is an open task's worker in a groovespace: by the task's `session:`, else by a tab labelled with the task ID.
+  - If its transcript never mentions the task's brief, it sends one message naming the task, the hub, the brief and the coordinator (the hub's `roles:` coordinator, else the grooveherdr), and how to reach it: SendMessage to that name.
+  - Only when the session is idle, ready and has nothing typed, and once per session (`told` in names.json). A session briefed by `/groove:session-start` gets nothing.
+- The board already shows each session's role (#119), the coordinator included; session names are unchanged, so other sessions still address it by the same name.
+
 ## [0.29.1] - 2026-12-16
 
 ### 🐛 Fixed

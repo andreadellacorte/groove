@@ -1,8 +1,12 @@
 """lib/groove.py, the readers the hooks and skill scripts share, and the scripts built on it."""
+import json
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import date
+from pathlib import Path
 
 from helpers import ROOT, SKILLS, make_repo, run_hook, with_section, INDEX, locale_encoded
 
@@ -163,6 +167,45 @@ class Decisions(unittest.TestCase):
         self.assertEqual((b["supersedes"], b["deviations"]), ("D-0001", []))
         self.assertEqual([(d["id"], v["n"]) for d, v in groove.deviations_due([a, b], "2026-12-08")], [("D-0001", 1)])
         self.assertEqual(groove.parse_decisions(""), [])
+
+
+class Coordinator(unittest.TestCase):
+    """`groove.py coordinator [PATH]`: the coordinator of PATH's groovespace, as hub, worktree or task repo."""
+
+    def setUp(self):
+        self.state = Path(tempfile.mkdtemp(prefix="groove-state-")) / "groove"
+        self.hub = make_repo(with_section(INDEX, "roles:\n  coordinator: [gs-lead, other]"))
+        self.code = make_repo(None)
+        (self.code / "pkg").mkdir()
+        write_task(self.hub, "GT-0004", "status: In Progress\nrepo: {}\nsession: s\n".format(self.code))
+
+    def run_cmd(self, path, hubs=()):
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "hubs.json").write_text(json.dumps({"hubs": [str(h) for h in hubs]}))
+        env = dict(os.environ, GROOVE_STATE_DIR=str(self.state))
+        env.pop("CLAUDE_PROJECT_DIR", None)
+        env.pop("GROOVE_WORKER", None)
+        env.pop("GROOVE_HUB", None)
+        return subprocess.run([sys.executable, str(ROOT / "lib" / "groove.py"), "coordinator", str(path)],
+                              capture_output=True, text=True, env=env)
+
+    def test_from_the_hub_a_task_repo_and_a_folder_in_it(self):
+        for path in (self.hub, self.code, self.code / "pkg"):
+            r = self.run_cmd(path, [self.hub])
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, "gs-lead"), (path, r.stderr))
+
+    def test_unknown_folder_and_no_coordinator(self):
+        r = self.run_cmd(self.code)
+        self.assertEqual(r.returncode, 1, "no known groovespace runs a task there")
+        self.assertIn("no groovespace", r.stderr)
+        (self.hub / ".groove" / "index.md").write_text(INDEX)
+        r = self.run_cmd(self.code, [self.hub])
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "grooveherdr"))
+        self.assertIn("names no coordinator", r.stderr)
+
+    def test_a_done_task_no_longer_ties_its_repo(self):
+        write_task(self.hub, "GT-0004", "status: Done\nrepo: {}\n".format(self.code))
+        self.assertEqual(self.run_cmd(self.code, [self.hub]).returncode, 1)
 
 
 class Typed(unittest.TestCase):

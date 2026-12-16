@@ -2907,6 +2907,50 @@ class Names(unittest.TestCase):
             self.n.apply(report, [idle, dict(chat, agent_status="idle")], chat_pane="w9:p1")
             self.assertNotIn(("w9:p1", "/reload-plugins"), sent, "the reload goes once")
 
+    def test_an_adopted_worker_is_told_its_task_hub_and_coordinator_once(self):
+        """#159: a session adopted as a task's worker (GM-0004 in a code repo) gets one message naming its coordinator;
+        a session briefed by /groove:session-start gets none."""
+        hub = Path(tempfile.mkdtemp())
+        (hub / ".groove" / "tasks" / "tasks").mkdir(parents=True)
+        (hub / ".groove" / "index.md").write_text("---\ngroove-version: 3.0.0\nroles:\n  coordinator: gs-lead\n---\n")
+        for tid, sid in (("GM-0004", "s1"), ("GM-0005", "s2"), ("GM-0006", ""), ("GM-0007", "s9")):
+            (hub / ".groove" / "tasks" / "tasks" / "{} - x.md".format(tid.lower())).write_text(
+                "---\nid: {}\ntitle: Launch\nstatus: {}\nrepo: /code/monorepo\nworktree: ''\nsession: {}\n---\n"
+                .format(tid, "Done" if tid == "GM-0007" else "In Progress", sid))
+        self.transcript("s1", "gm-0004")
+        self.transcript("s2", "gm-0005")
+        d = self.home / "projects" / "-x"
+        with open(d / "s2.jsonl", "a") as f:
+            f.write(json.dumps({"type": "user", "message": {"content": "Read {}/.groove/handoffs/GM-0005.brief.md and do "
+                                "the task it describes.".format(hub)}}) + "\n")
+        self.transcript("s3", "gm-0006")
+        self.transcript("s9", "gm-0007")
+        report = {"groovespaces": [{"name": "groovespace-monorepo", "path": str(hub), "agents_detail": []}],
+                  "other_agents": [{"pane_id": "w2:p{}".format(i), "tab": "GM-000{}".format(i), "workspace": "monorepo"}
+                                   for i in (4, 5, 6, 7)]}
+        agents = [{"pane_id": "w2:p{}".format(i), "agent": "claude", "agent_session": {"value": s},
+                   "interactive_ready": True, "agent_status": "idle"} for i, s in ((4, "s1"), (5, "s2"), (6, "s3"), (7, "s9"))]
+        state = Path(tempfile.mkdtemp()) / "names.json"
+        sent = []
+        with mock.patch.object(self.n, "state_path", lambda: str(state)), \
+                mock.patch.object(self.n, "typed", lambda pane: ""), \
+                mock.patch.object(self.n, "herdr_call", lambda *a, **kw: (sent.append(a[2:]) or True, {})):
+            lines = self.n.apply(report, agents)
+            told = [(p, m) for p, m in sent if m.startswith("grooveherdr:")]
+            self.assertEqual([p for p, _ in told], ["w2:p4", "w2:p6"],
+                             "by session, and by tab label when the task has no session yet; not the briefed one, "
+                             "not a Done task's")
+            msg = told[0][1]
+            for part in ("task GM-0004", str(hub), "coordinator is the session `gs-lead`", "SendMessage", "`.groove/`"):
+                self.assertIn(part, msg)
+            self.assertTrue(any("told the session in w2:p4 it works on GM-0004" in l for l in lines), lines)
+            sent.clear()
+            self.n.apply(report, agents)
+            self.assertEqual([m for _, m in sent if m.startswith("grooveherdr:")], [], "once per session")
+        (hub / ".groove" / "index.md").write_text("---\ngroove-version: 3.0.0\n---\n")
+        self.assertIn("names no coordinator", self.n.worker_message(report["groovespaces"][0],
+                                                                    {"id": "GM-0004", "title": "x", "repo": "", "worktree": ""}))
+
     def test_roles_are_suggested_where_none_are_set(self):
         import roles
         with mock.patch.object(roles, "kept_alive", lambda: {"outreach"}), \

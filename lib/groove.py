@@ -419,12 +419,84 @@ def deviations_due(all_decisions: List[Decision], today: str) -> List[Tuple[Deci
     return [(d, v) for d in all_decisions for v in d["deviations"] if v["state"] == "open" and v["review"] <= today]
 
 
-def worker(root: Optional[str] = None) -> Optional[Tuple[str, str]]:
-    """(task id, hub) when this session is a herdr worker in a task's worktree, else None. groove's hooks stand down
-    there (#22): the worktree has the hub's committed .groove/, but the worker's record belongs in the hub.
+# ---- groovespaces: hubs, workers, coordinators ------------------------------------------------------
 
-    $GROOVE_WORKER (and $GROOVE_HUB), set by /groove:session-start on a worktree's tab, say so directly. Without
-    them: a linked git worktree whose path is the `worktree:` of an open task in the main checkout."""
+def state_dir() -> str:
+    """groove's own state folder, outside any repo: $GROOVE_STATE_DIR, else <XDG state home>/groove (~/.local/state
+    on Linux and macOS, %LOCALAPPDATA% on Windows)."""
+    if os.environ.get("GROOVE_STATE_DIR"):
+        return os.environ["GROOVE_STATE_DIR"]
+    if os.environ.get("XDG_STATE_HOME"):
+        home = os.environ["XDG_STATE_HOME"]
+    elif sys.platform == "win32":
+        home = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    else:
+        home = os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(home, "groove")
+
+
+def hubs_file() -> str:
+    return os.path.join(state_dir(), "hubs.json")
+
+
+def _paths_in(path: str, key: str) -> List[str]:
+    try:
+        data = json.loads(read(path) or "{}")
+        items = data.get(key) if isinstance(data, dict) else None
+        return [str(p) for p in items or [] if isinstance(p, str)]
+    except Exception:
+        return []
+
+
+def known_hubs() -> List[str]:
+    """The groovespaces (hubs) this machine knows: the ones groove's session start has seen (hubs.json in
+    state_dir()), and, when grooveherdr is installed, its registry (grooveherdr/groovespaces.json beside groove's
+    state folder). Read as a file, never as code: groove works the same without grooveherdr. Only folders that still
+    have .groove/index.md, each once."""
+    other = os.path.join(os.path.dirname(state_dir()), "grooveherdr", "groovespaces.json")
+    out: List[str] = []
+    for p in _paths_in(hubs_file(), "hubs") + _paths_in(other, "groovespaces"):
+        real = os.path.realpath(os.path.expanduser(p))
+        if real not in out and os.path.isfile(os.path.join(real, ".groove", "index.md")):
+            out.append(real)
+    return out
+
+
+def remember_hub(root: str) -> None:
+    """List a groovespace in hubs.json, so sessions elsewhere (a task's code repo) can find their hub. Never raises."""
+    try:
+        real = os.path.realpath(root)
+        hubs = _paths_in(hubs_file(), "hubs")
+        if real in hubs:
+            return
+        os.makedirs(state_dir(), exist_ok=True)
+        tmp = hubs_file() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"hubs": sorted(set(hubs) | {real})}, f, indent=1)
+        os.replace(tmp, hubs_file())
+    except Exception:
+        pass
+
+
+def _task_folder(hub: str, t: Task) -> str:
+    """Where a task's worker runs: its worktree path, else its repo, else the hub; "" for a worktree not made yet."""
+    for key in ("worktree", "repo"):
+        path = str(t.get(key) or "").strip()
+        if path.lower() == "true":
+            return ""
+        if path:
+            return os.path.realpath(os.path.join(hub, os.path.expanduser(path)))
+    return os.path.realpath(hub)
+
+
+def worker(root: Optional[str] = None, session_id: str = "") -> Optional[Tuple[str, str]]:
+    """(task id, hub) when this session is a task's worker outside the hub, else None. groove's hooks stand down in a
+    worker (#22): its record belongs in the hub.
+
+    $GROOVE_WORKER (and $GROOVE_HUB), set by /groove:session-start on the tab of every task that runs outside the hub,
+    say so directly. Without them: a linked git worktree whose path is the `worktree:` of an open task in the main
+    checkout; else, given the Claude session id, an open task in a known groovespace whose `session:` is this session
+    and whose folder isn't that hub (a session adopted as a task's worker after it started)."""
     if os.environ.get("GROOVE_WORKER"):
         return os.environ["GROOVE_WORKER"], os.environ.get("GROOVE_HUB", "")
     root = os.path.realpath(root or project_root())
@@ -436,22 +508,83 @@ def worker(root: Optional[str] = None) -> Optional[Tuple[str, str]]:
             return os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else ""
         git_dir, common = rev("--git-dir"), rev("--git-common-dir")
     except Exception:
-        return None
-    if not git_dir or not common or git_dir == common:
-        return None  # not a linked worktree
-    hub = os.path.dirname(common)
-    for t in tasks(hub):
-        path = str(t.get("worktree") or "").strip()
-        if path and path.lower() != "true" and not is_done(t):
-            if os.path.realpath(os.path.join(hub, os.path.expanduser(path))) == root:
-                return str(t["id"]), hub
+        git_dir = common = ""
+    if git_dir and common and git_dir != common:  # a linked worktree
+        hub = os.path.dirname(common)
+        for t in tasks(hub):
+            path = str(t.get("worktree") or "").strip()
+            if path and path.lower() != "true" and not is_done(t):
+                if os.path.realpath(os.path.join(hub, os.path.expanduser(path))) == root:
+                    return str(t["id"]), hub
+    if session_id:
+        for hub in known_hubs():
+            if hub == root:
+                continue  # a session in the hub itself is an ordinary groove session there
+            for t in tasks(hub):
+                if str(t.get("session") or "").strip() == session_id and not is_done(t) and _task_folder(hub, t) != hub:
+                    return str(t["id"]), hub
     return None
+
+
+def hub_of(path: Optional[str] = None) -> str:
+    """The groovespace PATH belongs to: as a task worker ($GROOVE_HUB, or a task's worktree), as the hub itself, or as
+    the repo or worktree an open task of a known groovespace runs in (or a folder inside it); "" when none."""
+    root = os.path.realpath(path or project_root())
+    w = worker(root)
+    if w and w[1]:
+        return os.path.realpath(w[1])
+    if os.path.isfile(os.path.join(root, ".groove", "index.md")):
+        return root
+    best, depth = "", -1
+    for hub in known_hubs():
+        for t in tasks(hub):
+            folder = _task_folder(hub, t)
+            if folder and not is_done(t) and (root == folder or root.startswith(folder.rstrip(os.sep) + os.sep)):
+                if len(folder) > depth:
+                    best, depth = hub, len(folder)
+    return best
+
+
+FALLBACK_COORDINATOR = "grooveherdr"
+
+
+def coordinator(hub: str) -> Tuple[str, bool]:
+    """(session name, named): the coordinator a groovespace's `roles:` names in its .groove/index.md (the first, if a
+    list), or the grooveherdr (named False) when it names none."""
+    roles = config(hub).get("roles") if hub else None
+    value = roles.get("coordinator") if isinstance(roles, dict) else None
+    names = [str(n).strip() for n in (value if isinstance(value, list) else [value]) if n and str(n).strip()]
+    return (names[0], True) if names else (FALLBACK_COORDINATOR, False)
+
+
+def coordinator_line(hub: str) -> str:
+    """One sentence naming a groovespace's coordinator and how to reach it, for a session's context or a brief."""
+    name, named = coordinator(hub)
+    how = "message it by Claude Code session messaging (SendMessage to that name)"
+    if named:
+        return "Your coordinator is the session `{}`: {}.".format(name, how)
+    return ("This groovespace names no coordinator (no `roles:` coordinator in {}/.groove/index.md): report to the "
+            "hub's lead, or to the session `{}`: {}.").format(hub or "the hub", name, how)
 
 
 if __name__ == "__main__":
     # `groove.py worker [ROOT]`: exit 0 and print the task id when ROOT is a worker's worktree (for a shell)
+    # `groove.py coordinator [PATH]`: print the coordinator's session name for PATH's groovespace (hub, worktree or
+    # task repo); the grooveherdr when it names none (a note says so on stderr); exit 1 when PATH is in no groovespace
     if len(sys.argv) > 1 and sys.argv[1] == "worker":
         w = worker(sys.argv[2] if len(sys.argv) > 2 else None)
         if w:
             print(w[0])
         sys.exit(0 if w else 1)
+    if len(sys.argv) > 1 and sys.argv[1] == "coordinator":
+        target = sys.argv[2] if len(sys.argv) > 2 else None
+        hub = hub_of(target)
+        if not hub:
+            sys.stderr.write("groove: {} is in no groovespace this machine knows\n".format(
+                os.path.realpath(target or project_root())))
+            sys.exit(1)
+        name, named = coordinator(hub)
+        print(name)
+        if not named:
+            sys.stderr.write("groove: {} names no coordinator in roles:, so this is the grooveherdr\n".format(hub))
+        sys.exit(0)
