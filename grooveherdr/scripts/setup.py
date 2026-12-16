@@ -7,9 +7,10 @@ between marker lines, and nothing outside it is touched:
     the runner in grooveherdr's config folder (runner.py) so it keeps working after `herdr plugin update`
   - the Agents panel sorted by priority, so agents that need you come first (left out if config.toml
     already has a [ui] table, which can only be defined once)
-  - with `sidebar on` ("use grooveherdr's sidebar"): the Agents panel's rows in the board's marks and colours
-    (`[ui.sidebar.agents]`, sidebar.py), filled in by the board. Refused while another plugin's sidebar rows are
-    in config.toml (a table can only be defined once). `sidebar off` takes them out and clears what was published
+  - with `sidebar on` ("use grooveherdr's sidebar"): the grooveboard, the board in herdr's sidebar (sidebar.py):
+    the spaces as the board and the agents needs-you first (`[ui.sidebar.spaces]` and `[ui.sidebar.agents]`),
+    filled in by the board. Refused while another plugin's sidebar rows are in config.toml (a table can only be
+    defined once). `sidebar off` takes them out and clears what was published
 
 The tab-bar entry is a `[[ui.tab_bar_right]]` table. When config.toml sets `tab_bar_right` as an inline array
 under [ui] (`tab_bar_right = [{ type = "zoom" }, ...]`), TOML can't take both, so install first rewrites that
@@ -170,8 +171,8 @@ def convert_inline_tab_bar(text):
 
 
 def other_sidebar(text):
-    """Whether config.toml, outside grooveherdr's block, already has Agents panel rows (another sidebar plugin)."""
-    return re.search(r"(?m)^\[ui\.sidebar\.agents\]\s*$", without_block(text)) is not None
+    """Whether config.toml, outside grooveherdr's block, already has sidebar rows (another sidebar plugin)."""
+    return re.search(r"(?m)^\[ui\.sidebar\.(agents|spaces)\]\s*$", without_block(text)) is not None
 
 
 def sidebar_setting(value=None):

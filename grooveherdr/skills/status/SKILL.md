@@ -43,7 +43,7 @@ The user sees every groovespace (a repo with `.groove/`, with its worktrees) wit
      - A coordinator is `roles.py set`.
      - A weekly prompt is `timed.py add --days …`, then `timed.py remove <id>`.
 
-10. `sidebar on|off` ("use grooveherdr's sidebar", "put the board's look in herdr's sidebar", "turn the sidebar off"): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setup.py" sidebar on` (or `off`). herdr's own Agents panel then shows sessions as the board does: the grooveherdr first, then each space in order, with the board's marks and colours, role marks (★ coordinator, ↻ loop, ◷ desk), and a header per space. The board fills it in, so it needs the board running. If it's refused because another plugin's sidebar rows are in herdr's config (herdr-scope, say), tell the user, and take that plugin's rows out only after they say yes.
+10. `sidebar on|off` ("use grooveherdr's sidebar", "put the board's look in herdr's sidebar", "turn the sidebar off"): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setup.py" sidebar on` (or `off`). herdr's left sidebar then shows the grooveboard. Spaces, at the top, is the board itself: each space with its sessions beneath, with the board's marks and colours, role marks (★ coordinator, ↻ loop, ◷ desk), and a spinner on the working ones. Agents, at the bottom, lists every session, the grooveherdr first and then what needs the user; a click there goes to the session. herdr can't merge the two halves or hide one. The board fills it in, so it needs the board running. `sidebar.py status` says when the board last published. If it's refused because another plugin's sidebar rows are in herdr's config (herdr-scope, say), tell the user, and take that plugin's rows out only after they say yes.
 
 ## Where this runs
 

@@ -4,6 +4,19 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-16
+
+### ✨ New
+
+- **The grooveboard: the board in herdr's sidebar (#147).** herdr's sidebar has two halves of fixed size. An emptied half keeps its room: checked on herdr's real screen, with a throwaway herdr attached from another and its screen read as text. So both halves now carry the board:
+  - **Spaces (top) is the board itself.** Each space in herdr's order, its label, then its sessions beneath in tab order: the board's mark and the name in that state's colour, led by the role's mark. A space shows up to 15 sessions, then "+N more".
+  - **Agents (bottom), headed "grooveboard":** every session with its space. The grooveherdr comes first, then the board's order of need (asking, unread, working, idle), so what needs you is on top. A click goes to the session. The order is our own token (`gh_order`): herdr's attention order doesn't know an unread reply that asks something.
+  - **The working spinner** is herdr-scope's braille ⣷⣯⣟⡿⢿⣻⣽⣾, a step every 150 ms, in both halves.
+  - **A thread in the board** does the reporting, the spinner, the panel's order and a full resend every five minutes, so tokens herdr lost come back. It talks over one socket connection kept open, and one thread means the spinner can't race a state change. `sidebar.py status` says when the board last published.
+  - **Windows:** reports go through herdr's CLI, with no spinner and no sort.
+  - setup.py now refuses while another plugin has either `[ui.sidebar.spaces]` or `[ui.sidebar.agents]`.
+  - The approach and the spinner come from kriuchkov/herdr-scope (MIT).
+
 ## [0.26.0] - 2026-12-16
 
 ### ✨ New

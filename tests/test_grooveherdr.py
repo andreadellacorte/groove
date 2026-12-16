@@ -2711,67 +2711,102 @@ class Timed(unittest.TestCase):
 
 
 class Sidebar(unittest.TestCase):
-    """sidebar.py: the board's marks and order in herdr's own Agents panel, through tokens the board reports."""
+    """sidebar.py, the grooveboard: the board in herdr's own sidebar. Spaces (top) is the board itself, agents (bottom)
+    every session, what needs you first; tokens the board reports fill herdr's row templates."""
 
     def setUp(self):
         sys.path.insert(0, str(SCRIPTS))
         import board
         import sidebar
         self.b, self.s = board, sidebar
-        report = {"spaces": [{"workspace_id": "w2", "label": "notes", "tabs": [{"tab_id": "w2:t1"}, {"tab_id": "w2:t2"}]},
-                             {"workspace_id": "w9", "label": "grooveherdr", "tabs": [{"tab_id": "w9:t1"}]}],
-                  "groovespaces": [{"name": "notes", "agents_detail": [
-                      {"pane_id": "w2:p1", "workspace_id": "w2", "workspace": "notes", "tab_id": "w2:t1", "tab": "notes",
-                       "state": "working", "role": "coordinator"},
-                      {"pane_id": "w2:p2", "workspace_id": "w2", "workspace": "notes", "tab_id": "w2:t2", "tab": "gt-0012",
-                       "state": "done"}]}],
-                  "other_agents": [{"pane_id": "w9:p1", "workspace_id": "w9", "workspace": "grooveherdr", "tab_id": "w9:t1",
-                                    "tab": "", "name": "grooveherdr", "title": "chat", "state": "idle"}]}
-        self.model = board.build_model(report)
+        self.report = {
+            "spaces": [{"workspace_id": "w2", "label": "notes", "tabs": [{"tab_id": "w2:t1"}, {"tab_id": "w2:t2"}]},
+                       {"workspace_id": "w9", "label": "grooveherdr", "tabs": [{"tab_id": "w9:t1"}]}],
+            "groovespaces": [{"name": "notes", "agents_detail": [
+                {"pane_id": "w2:p1", "workspace_id": "w2", "workspace": "notes", "tab_id": "w2:t1", "tab": "notes",
+                 "state": "working", "role": "coordinator"},
+                {"pane_id": "w2:p2", "workspace_id": "w2", "workspace": "notes", "tab_id": "w2:t2", "tab": "gt-0012",
+                 "state": "done"}]}],
+            "other_agents": [{"pane_id": "w9:p1", "workspace_id": "w9", "workspace": "grooveherdr", "tab_id": "w9:t1",
+                              "tab": "", "name": "grooveherdr", "title": "chat", "state": "idle"}]}
+        self.model = board.build_model(self.report)
 
-    def test_tokens_in_the_boards_order_with_the_grooveherdr_first(self):
-        t = self.s.tokens(self.model)
-        self.assertEqual(sorted(t, key=lambda p: t[p]["gh_order"]), ["w9:p1", "w2:p1", "w2:p2"], "pinned, then the board")
-        self.assertEqual(t["w2:p1"], {"gh_order": "000001", "gh_mark_working": "●", "gh_title_working": "★ notes",
-                                      "gh_group": "notes"}, "the role's mark leads the name: herdr joins segments with ·")
-        self.assertNotIn("gh_group", t["w2:p2"], "one header per space")
-        self.assertEqual((t["w2:p2"]["gh_mark_unread"], t["w2:p2"]["gh_title_unread"]), ("◆", "gt-0012"))
+    class Fake:
+        def __init__(self):
+            self.calls, self.views = [], 0
+
+        def report(self, kind, target, changed):
+            self.calls.append((kind, target, dict(changed)))
+            return True
+
+        def view(self):
+            self.views += 1
+            return True
+
+        def live(self):
+            return True
+
+    def test_spaces_are_the_board(self):
+        spaces, _ = self.s.tokens(self.model)
+        self.assertEqual(spaces["w2"], {"gh_space": "notes", "gh_s1_mark_working": "●", "gh_s1_title_working": "★ notes",
+                                        "gh_s2_mark_unread": "◆", "gh_s2_title_unread": "gt-0012"},
+                         "the space, then its sessions in tab order, each its mark and name; the role's mark leads")
         self.assertEqual(self.s.GLYPH, self.b.GLYPH, "one set of marks, board and sidebar")
+        self.assertEqual(self.s.NEED, self.b.ORDER, "and one order of need")
+        crowded = {"spaces": [{"workspace_id": "w1", "space": "big", "sessions": [
+            {"pane_id": "w1:p{}".format(i), "name": "s{}".format(i), "mark": "idle"} for i in range(17)]}]}
+        big, _ = self.s.tokens(crowded)
+        self.assertEqual(big["w1"]["gh_s14_title_idle"], "s13")
+        self.assertEqual(big["w1"]["gh_s15_title_idle"], "+3 more", "a space's template has 16 rows")
+
+    def test_agents_need_first_with_the_grooveherdr_pinned(self):
+        _, panes = self.s.tokens(self.model)
+        self.assertEqual(sorted(panes, key=lambda p: panes[p]["gh_order"]), ["w9:p1", "w2:p2", "w2:p1"],
+                         "the grooveherdr, then unread before working")
+        self.assertEqual(panes["w2:p1"], {"gh_order": "3000001", "gh_mark_working": "●", "gh_title_working": "★ notes"})
 
     def test_only_what_changed_is_reported(self):
-        calls, saved = [], (self.s.herdr, self.s.set_view)
-        self.s.herdr = lambda *args: calls.append(args) or (0, {})
-        self.s.set_view = lambda: True
-        try:
-            pub = self.s.Publisher()
-            pub.publish(self.model, now=1000.0)
-            self.assertEqual(len(calls), 3, "every session, the first time")
-            calls.clear()
-            pub.publish(self.model, now=1001.0)
-            self.assertEqual(calls, [], "nothing changed: nothing sent")
-            moved = json.loads(json.dumps(self.model))
-            s = next(x for sp in moved["spaces"] for x in sp["sessions"] if x["pane_id"] == "w2:p1")
-            s["mark"] = "idle"
-            pub.publish(moved, now=1002.0)
-            self.assertEqual(len(calls), 1)
-            args = calls[0]
-            self.assertIn("gh_mark_idle=○", args)
-            self.assertEqual([args[i + 1] for i, x in enumerate(args) if x == "--clear-token"],
-                             ["gh_mark_working", "gh_title_working"], "the old state's tokens cleared")
-            calls.clear()
-            gone = json.loads(json.dumps(moved))
-            for sp in gone["spaces"]:
-                sp["sessions"] = [x for x in sp["sessions"] if x["pane_id"] != "w2:p2"]
-            pub.publish(gone, now=1003.0)
-            self.assertEqual([c[2] for c in calls], ["w2:p2"])
-            self.assertNotIn("--token", calls[0], "a session that went has its tokens cleared")
-        finally:
-            self.s.herdr, self.s.set_view = saved
+        fake = self.Fake()
+        pub = self.s.Publisher(fake)
+        pub.publish(self.model, now=1000.0)
+        self.assertEqual(sorted((k, t) for k, t, _ in fake.calls),
+                         [("pane", "w2:p1"), ("pane", "w2:p2"), ("pane", "w9:p1"), ("workspace", "w2"), ("workspace", "w9")])
+        self.assertEqual(fake.views, 1)
+        fake.calls.clear()
+        pub.publish(self.model, now=1001.0)
+        self.assertEqual(fake.calls, [], "nothing changed: nothing sent")
+        moved = json.loads(json.dumps(self.model))
+        s = next(x for sp in moved["spaces"] for x in sp["sessions"] if x["pane_id"] == "w2:p1")
+        s["mark"] = "idle"
+        pub.publish(moved, now=1002.0)
+        sent = {(k, t): c for k, t, c in fake.calls}
+        self.assertEqual(sent[("pane", "w2:p1")], {"gh_order": "4000001", "gh_mark_idle": "○", "gh_title_idle": "★ notes",
+                                                   "gh_mark_working": None, "gh_title_working": None},
+                         "the old state's tokens cleared, and it sorts with the idle ones now")
+        self.assertEqual(sent[("workspace", "w2")], {"gh_s1_mark_idle": "○", "gh_s1_title_idle": "★ notes",
+                                                     "gh_s1_mark_working": None, "gh_s1_title_working": None})
+        fake.calls.clear()
+        pub.publish(moved, now=1000.0 + self.s.RESEND_EVERY + 1)
+        self.assertEqual(len(fake.calls), 5, "every few minutes everything goes again, for tokens herdr lost")
+
+    def test_the_spinner_turns_only_working_marks_and_isnt_remembered(self):
+        fake = self.Fake()
+        pub = self.s.Publisher(fake)
+        pub.publish(self.model, now=1000.0)
+        fake.calls.clear()
+        self.assertEqual(pub.spin(3), 2, "the working session's line in its space, and its row in agents")
+        self.assertEqual(sorted(c for _, _, c in fake.calls for c in c.items()),
+                         [("gh_mark_working", self.s.SPIN[3]), ("gh_s1_mark_working", self.s.SPIN[3])])
+        self.assertEqual(pub.sent["pane"]["w2:p1"]["gh_mark_working"], "●", "publish() still knows the state")
+        dead = self.s.Publisher(self.s.Transport(live=False))
+        self.assertEqual(dead.spin(1), 0, "no socket (Windows): no spinner")
 
     def test_rows_pass_herdrs_own_check_when_herdr_is_here(self):
         rows = self.s.rows()
-        for token in self.s.NAMES[:1] + ["gh_mark_asking", "gh_title_idle"]:
-            self.assertIn('"${}"'.format(token), rows)
+        self.assertIn("[ui.sidebar.spaces]", rows)
+        self.assertIn("[ui.sidebar.agents]", rows)
+        self.assertIn('"$gh_s15_title_idle"', rows)
+        self.assertIn('"workspace"', rows, "the agents row ends with the session's space")
         if shutil.which("herdr"):
             path = Path(tempfile.mkdtemp()) / "config.toml"
             path.write_text(rows)
@@ -2817,7 +2852,7 @@ class Setup(unittest.TestCase):
         cfg = self.t / "config.toml"
         cfg.write_text('onboarding = false\n')
         self.setup("install", "--config", str(cfg))
-        cfg.write_text(cfg.read_text() + '\n# >>> HERDR-SCOPE-BEGIN sidebar\n[ui.sidebar.agents]\nrows = []\n')
+        cfg.write_text(cfg.read_text() + '\n# >>> HERDR-SCOPE-BEGIN sidebar\n[ui.sidebar.spaces]\nrows = []\n')
         before = cfg.read_text()
         p = subprocess.run([sys.executable, str(SCRIPTS / "setup.py"), "sidebar", "on", "--config", str(cfg)],
                            capture_output=True, text=True, env=self.env)
