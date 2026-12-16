@@ -2899,6 +2899,9 @@ class Names(unittest.TestCase):
             self.assertEqual((lines, sent), ([], []), "both busy: nothing sent")
             lines = self.n.apply(report, [idle, dict(chat, agent_status="idle")], chat_pane="w9:p1")
             self.assertEqual(sent, [("w1:p1", "/rename desk-one"), ("w9:p1", "/reload-plugins")])
+            self.assertTrue(self.n.ready({"agent": "claude", "agent_status": "idle", "interactive_ready": None}),
+                            "herdr has no readiness for an agent without a herdr name: idle is enough")
+            self.assertFalse(self.n.ready({"agent": "claude", "agent_status": "idle", "interactive_ready": False}))
             self.assertEqual(len(lines), 2)
             sent.clear()
             self.n.apply(report, [idle, dict(chat, agent_status="idle")], chat_pane="w9:p1")

@@ -109,7 +109,9 @@ def sessions_now(report):
 
 
 def ready(agent):
-    return agent.get("agent") == "claude" and agent.get("interactive_ready") and \
+    """Idle or done, and not known to be unready: herdr reports `interactive_ready` only for agents it has a name for,
+    and an unnamed one (null there) is the session most likely to need a name."""
+    return agent.get("agent") == "claude" and agent.get("interactive_ready") is not False and \
         agent.get("agent_status") in ("idle", "done")
 
 
@@ -208,8 +210,9 @@ def main():
         rows = []
         for ag in agents:
             sid = (ag.get("agent_session") or {}).get("value") or ""
-            rows.append({"pane_id": ag.get("pane_id"), "now": saved_name(sid) if sid else None,
-                         "wanted": want.get(ag.get("pane_id"), "")})
+            now = saved_name(sid) if sid else None
+            rows.append({"pane_id": ag.get("pane_id"), "now": now,
+                         "wanted": "" if chosen(now or "") else want.get(ag.get("pane_id"), "")})  # a chosen name stays
         if a.json:
             print(json.dumps(rows, indent=2))
         else:

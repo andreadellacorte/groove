@@ -123,7 +123,9 @@ def collect(since, claude_dir, data):
         elif state == "stale":
             entry["stale"].append("{} (groove {})".format(name, have) if have and installed else name)
             entry["stale_agents"].append({"name": name, "pane_id": ag.get("pane_id"), "session": sid, "have": have,
-                                          "status": ag.get("agent_status"), "ready": bool(ag.get("interactive_ready"))})
+                                          "status": ag.get("agent_status"),
+                                          # herdr reports readiness only for agents it has a name for (null otherwise)
+                                          "ready": ag.get("interactive_ready") is not False})
         else:
             entry["no_turn_yet"].append(name)
     return by_space
