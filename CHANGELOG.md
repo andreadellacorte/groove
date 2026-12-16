@@ -6,6 +6,14 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-16
+
+**Upgrading:** nothing to migrate. Repos set up before keep their `backlog.config.yml`; the first `backlog doctor` there adds the same keys once.
+
+### 🐞 Fixes
+
+- **`backlog doctor` no longer leaves `backlog.config.yml` modified (#132).** Backlog.md's doctor adds six default keys groove's template didn't have (`date_format`, `max_column_width`, `auto_open_browser`, `default_port`, `bypass_git_hooks`, `active_branch_days`). A plain admin-install runs its doctor before its commit, so it didn't show. A groovespace from `/grooveherdr:new` (whose install skips the doctor) got an uncommitted change at its first `/groove:admin-doctor`. The template now has those keys with Backlog.md's own values, so the doctor has nothing to add, then or later.
+
 ## [2.9.0] - 2026-12-16
 
 **Upgrading:** nothing to migrate. A repo without `roles:` is unchanged.
