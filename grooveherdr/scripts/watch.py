@@ -421,7 +421,7 @@ def loop_note(now):
 # ---------------------------------------------------------------- commands
 
 def task_ids(root):
-    """The task IDs (lower case) in a groovespace's Backlog.md folders, or None when it has none (groove 1.x)."""
+    """The task IDs (lower case) in a groovespace's Backlog.md folders, or None when it has no Backlog.md store."""
     folder = os.path.join(root or "", ".groove", "tasks")
     if not root or not os.path.isdir(folder):
         return None
@@ -630,6 +630,10 @@ def cmd_tick(a):
         print("skipped: checked {:.0f}s ago".format(time.time() - ticks[-1]))
         return
     r = run_check(a.report, notify=True)
+    if not a.report:
+        note = ensure_chat_name()
+        if note:
+            print(note)
     keep_alive()
     note = keep_awake()
     if note:
@@ -721,6 +725,24 @@ def cmd_check(a):
         print("upgrade due: {} (run /grooveherdr:upgrade {} --auto)".format(t, t))
     if warning:
         print("⚠ " + warning)
+
+
+def ensure_chat_name(pane=None):
+    """herdr can lose the grooveherdr chat's agent name, after a resume or a server restart (#133). Everything that
+    finds the grooveherdr by that name then misses it. Give it back: only the chat pane of the grooveherdr space, only
+    when an agent runs there under another name or none. Returns a line for the tick's log, or ""."""
+    pane = pane or coordinator_pane()
+    if not pane:
+        return ""
+    code, data = herdr("agent", "get", pane)
+    agent = (data.get("result") or {}).get("agent") if code == 0 else None
+    if not agent or agent.get("name") == COORDINATOR:
+        return ""
+    code, data = herdr("agent", "rename", pane, COORDINATOR)
+    if code != 0 or "error" in data:
+        return ""  # another agent may hold the name: the pane check (groovespaces.is_coordinator_pane) still knows it
+    return "the grooveherdr chat's agent was {}: renamed it {} again".format(
+        repr(agent.get("name")) if agent.get("name") else "unnamed", COORDINATOR)
 
 
 def coordinator_pane():

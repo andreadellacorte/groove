@@ -11,6 +11,37 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 - **On Windows, a groovespace found through git is the same folder as everywhere else (#95).** `groovespace_of()` took the root from git, which writes `C:/Users/...` with forward slashes, while the registry, `--forget`, `--add` and `installed_plugins.json` hold `C:\Users\...`. So `--forget` didn't drop a groovespace seen in a pane or in history, one listed with `--add` could show twice, its project-scope groove install wasn't matched, `check_resume.py` keyed it under the other spelling, and `/grooveherdr:new` called a groovespace's own folder "inside the groovespace". The root is now the real path, as the other folders are. The registry is read the same way, each folder once, so one already saved in both spellings is listed once, and one forgotten in either spelling stays forgotten. The next run writes it back that way. Found by running grooveherdr's whole test suite on Windows.
 - **On Windows, a relayed or timed decision names its record with one kind of slash (#95).** `relay.py send --decision` and `timed.py add --decision` took the repo from git too, so the prompt said `Recorded: D-0004 in C:/Users/...\.groove\memory\decisions.md`. It's now `C:\Users\...\.groove\memory\decisions.md`.
 
+## [0.24.3] - 2026-12-16
+
+### 🔧 Changes
+
+- **No more beans.** grooveherdr no longer reads groove 1.x's beans task store:
+  - `groovespaces.py` counts Backlog.md tasks only, and a repo without a Backlog.md store shows `none`;
+  - "tasks still in beans" is no longer a reason to upgrade;
+  - `/grooveherdr:upgrade` no longer runs its own dry run of the beans move. `/groove:admin-update`'s 1.x → 2.0 migration still does one, and every groovespace on this machine is past it.
+
+## [0.24.2] - 2026-12-16
+
+### 🐞 Fixes
+
+- **The watch gives the grooveherdr chat its agent name back when herdr loses it (#133).** After a resume or a server restart, herdr can report the chat with no agent name. 0.23.1 stopped the watch flagging it as another session in the home. Everything else that finds the grooveherdr by name still missed it: replies by session messaging, `relay.py`, and `agent get grooveherdr`. Now each awake tick checks the chat pane of the grooveherdr space, and when an agent runs there under another name or none, renames it `grooveherdr` (`herdr agent rename`). Nothing else is renamed, and a name another agent already holds is left alone.
+
+## [0.24.1] - 2026-12-16
+
+### 🐞 Fixes
+
+- **Windows: an old grooveherdr folder is merged into a new one, not left behind (#95).** The state folder moved from `~/.local/state/grooveherdr` to `%LOCALAPPDATA%` in 0.15.1, but only while the new one didn't exist. A newer board that ticked first left the old snapshot, snoozes and pending items behind. Now, when both exist:
+  - files the new folder lacks are copied over;
+  - JSON files in both are merged, with the new entries winning and the old ones filling gaps (snoozes, pending items, timed prompts, keep-alive entries);
+  - the old folder is renamed `<old>.moved`, so it happens once.
+
+  The plugin config fallback (`~/.config/herdr/plugins/config/grooveherdr`, used only when herdr can't report its config folder) does the same.
+- **The board records its pid (#95).** `<state dir>/board.pid` maps each pane to the board running in it. It's written when the board starts, kept through a reload, and removed when it ends. `space.py` then tells a live board even when herdr's process list has no command lines (Windows) and the screen read fails. A pane where only a shell runs is still taken as no board, and a pid that's no longer running doesn't count.
+
+### 🔧 Changes
+
+- **The hook launcher keeps no cache of the Python it found, now as a decision with its reason (#95).** The check is one short Python start per hook (about 17 ms on macOS). A cached path would be exec'd unchecked, so an interpreter that broke after it was cached would break every hook. `$GROOVE_PYTHON` skips the check.
+
 Nothing to migrate.
 
 ## [0.24.0] - 2026-12-16

@@ -199,10 +199,7 @@ class Groovespaces(unittest.TestCase):
             ".groove/tasks/tasks/hb-2 - Two.md": "---\nid: HB-2\nstatus: In Progress\n---\n",
         })
         git(t / "hub", "worktree", "add", "-q", "-b", "hb-1-one", str(t / "hub-wt"))
-        make_repo(t / "old", "---\ngroove-version: 1.0.1\n---\n", {
-            ".beans.yml": "beans:\n    path: .groove/tasks\n    prefix: OL-\n",
-            ".groove/tasks/ol-a1b2--one.md": "---\ntitle: One\nstatus: todo\n---\n",
-        })
+        make_repo(t / "old", "---\ngroove-version: 1.0.1\n---\n")
         make_repo(t / "seen", "---\ngroove-version: 2.1.0\n---\n")
         (t / "plain").mkdir()
         mapping = {"HUB": t / "hub", "WORKTREE": t / "hub-wt", "OTHER": t / "old", "PLAIN": t / "plain"}
@@ -238,9 +235,8 @@ class Groovespaces(unittest.TestCase):
         self.assertEqual(hub["tasks"], {"To Do": 1, "In Progress": 1})
         self.assertEqual(hub["needs_upgrade"], [])
         self.assertEqual(old["agents"]["idle"], 1)
-        self.assertEqual(old["task_store"], "beans")
+        self.assertEqual(old["task_store"], "none")
         self.assertIn("plugin 1.0.2 → 2.1.0", old["needs_upgrade"])
-        self.assertTrue(any("beans" in n for n in old["needs_upgrade"]))
         self.assertTrue(old["plugin_available_path"].endswith("2.1.0"))
 
     def test_every_space_with_its_tabs_and_tab_labels(self):
@@ -446,15 +442,58 @@ class PlatformDirs(unittest.TestCase):
         self.assertEqual(new, home / "AppData" / "Local" / "grooveherdr")
         self.assertEqual((new / "watch.json").read_text(), '{"daily_woken": "2026-12-15"}')
         self.assertFalse(old.exists())
-        old.mkdir(parents=True)  # an old folder back again doesn't overwrite the new one
+        old.mkdir(parents=True)  # an old folder back again doesn't overwrite the new one (#95: it's merged in)
         (old / "watch.json").write_text("{}")
         self.d.state_dir()
-        self.assertEqual((new / "watch.json").read_text(), '{"daily_woken": "2026-12-15"}')
-        self.assertTrue((old / "watch.json").exists())
+        self.assertEqual(json.loads((new / "watch.json").read_text()), {"daily_woken": "2026-12-15"})
+        self.assertFalse(old.exists())
+        self.assertTrue((old.parent / "grooveherdr.moved" / "watch.json").exists(), "kept, renamed, so it's done once")
         self.d.WINDOWS = False  # and Linux and macOS never move it
         os.environ["XDG_STATE_HOME"] = str(home / "xdg")
         self.d.state_dir()
         self.assertFalse((home / "xdg" / "grooveherdr").exists())
+
+    def test_windows_merges_an_old_folder_into_a_new_one(self):
+        """#95: when a newer board had already made the new state folder, the old one's snapshot, snoozes and pending
+        items stayed behind. Now what the new folder lacks is brought over, never overwriting, and the old folder is
+        renamed so it happens once. The config fallback does the same."""
+        self.d.WINDOWS = True
+        home = Path(tempfile.mkdtemp())
+        for k in ("HOME", "USERPROFILE"):
+            self.addCleanup(os.environ.__setitem__ if k in os.environ else os.environ.pop, k, *(
+                [os.environ[k]] if k in os.environ else [None]))
+        os.environ.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "Local"),
+                          APPDATA=str(home / "Roaming"))
+        old, new = home / ".local" / "state" / "grooveherdr", home / "Local" / "grooveherdr"
+        old.mkdir(parents=True)
+        new.mkdir(parents=True)
+        (old / "watch.json").write_text(json.dumps({
+            "snoozed": {"notes": {"until": None}, "api": {"until": 1}},
+            "pending": [{"id": "p1", "what": "old window"}, {"id": "p2", "what": "only in the old one"}],
+            "daily_woken": {"start": "2026-12-14"}}))
+        (old / "groovespaces.json").write_text('{"groovespaces": ["/old"]}')
+        (old / "board-seen.json").write_text("{}")
+        (new / "watch.json").write_text(json.dumps({"snoozed": {"api": {"until": 2}},
+                                                    "pending": [{"id": "p1", "what": "new window"}]}))
+        (new / "groovespaces.json").write_text('{"groovespaces": ["/new"]}')
+        self.assertEqual(Path(self.d.state_dir()), new)
+        merged = json.loads((new / "watch.json").read_text())
+        self.assertEqual(merged["snoozed"], {"api": {"until": 2}, "notes": {"until": None}}, "the new one wins")
+        self.assertEqual([p["what"] for p in merged["pending"]], ["new window", "only in the old one"])
+        self.assertEqual(merged["daily_woken"], {"start": "2026-12-14"})
+        self.assertEqual((new / "board-seen.json").read_text(), "{}", "a file only the old one had")
+        self.assertEqual(json.loads((new / "groovespaces.json").read_text()), {"groovespaces": ["/new"]},
+                         "a list with no ids: the new one's stays")
+        self.assertFalse(old.exists())
+        self.assertTrue((old.parent / "grooveherdr.moved").is_dir())
+        old_cfg = home / ".config" / "herdr" / "plugins" / "config" / "grooveherdr"
+        old_cfg.mkdir(parents=True)
+        (old_cfg / "watch.json").write_text(json.dumps({"timed": [{"id": "t1", "at": "09:00"}],
+                                                        "keep_alive": [{"target": "loop"}]}))
+        new_cfg = Path(self.d.plugin_config_dir())
+        self.assertEqual(new_cfg, home / "Roaming" / "herdr" / "plugins" / "config" / "grooveherdr")
+        self.assertEqual(json.loads((new_cfg / "watch.json").read_text())["keep_alive"], [{"target": "loop"}],
+                         "the config fallback brings old settings in too")
 
     def test_xdg_and_herdr_variables_win(self):
         for windows in (False, True):
@@ -2824,6 +2863,30 @@ class CoordinatorHome(unittest.TestCase):
         self.assertIn("only the grooveherdr writes there", watch.describe(events[0]))
         self.assertIn("in-home", watch.NOTIFY)
 
+    def test_the_chat_gets_its_agent_name_back(self):
+        """#133: herdr had lost the chat's agent name; the watch gives it back, and only there."""
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        calls, agents = [], {"w4:p1": {"name": None}}
+        saved = watch.herdr
+
+        def herdr(*args):
+            calls.append(args)
+            if args[:2] == ("agent", "get"):
+                return 0, {"result": {"agent": agents.get(args[2])}}
+            return 0, {"result": {}}
+        watch.herdr = herdr
+        try:
+            self.assertIn("unnamed: renamed it grooveherdr again", watch.ensure_chat_name("w4:p1"))
+            self.assertIn(("agent", "rename", "w4:p1", "grooveherdr"), calls)
+            agents["w4:p1"] = {"name": "grooveherdr"}
+            calls.clear()
+            self.assertEqual(watch.ensure_chat_name("w4:p1"), "", "already right: nothing renamed")
+            self.assertEqual([c[:2] for c in calls], [("agent", "get")])
+            self.assertEqual(watch.ensure_chat_name("w5:p9"), "", "no agent there: nothing")
+        finally:
+            watch.herdr = saved
+
     def test_a_session_in_the_home_is_reported_once_whatever_its_title(self):
         """#133: the in-home list was keyed by a title that changes with every tool call, so it fired on most ticks."""
         sys.path.insert(0, str(SCRIPTS))
@@ -4017,6 +4080,53 @@ class Shape(unittest.TestCase):
         self.assertIn("make t5 weekly: timed.py add --days fri --at 15:00 --to week-prep", weekly[0]["change"])
         self.assertTrue(any(x["kind"] == "keep-alive" and "outreach" in x["change"] for x in found))
         self.assertIn("— idle, last active 6 days ago", self.shape("suggest"), "text: each change with its reason")
+
+
+class BoardPid(unittest.TestCase):
+    """#95: a pid record for the board, for when herdr's process list has no command lines and the screen read fails."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import board
+        import space
+        self.b, self.s = board, space
+        self.saved = {k: os.environ.get(k) for k in ("HERDR_PLUGIN_STATE_DIR", "HERDR_PANE_ID")}
+        os.environ["HERDR_PLUGIN_STATE_DIR"] = tempfile.mkdtemp()
+        self.funcs = (space.herdr, space.herdr_text)
+
+    def tearDown(self):
+        self.s.herdr, self.s.herdr_text = self.funcs
+        for k, v in self.saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def world(self, names):
+        """herdr's process-info with these foreground names and no command lines (as on Windows), and no screen."""
+        self.s.herdr = lambda *a, **k: (0, {"result": {"process_info": {"foreground_processes": [
+            {"name": n} for n in names]}}})
+        self.s.herdr_text = lambda *a, **k: (1, "")
+
+    def test_the_record_tells_a_live_board(self):
+        os.environ["HERDR_PANE_ID"] = "w1:p2"
+        self.b.record_pid(True)
+        self.assertEqual(json.loads(Path(self.b.pid_path()).read_text()), {"w1:p2": os.getpid()})
+        self.world(["python"])
+        self.assertTrue(self.s.board_running("w1:p2"), "no argv, no screen: the record says it runs")
+        self.assertFalse(self.s.board_running("w9:p9"), "another pane")
+        self.world(["zsh"])
+        self.assertFalse(self.s.board_running("w1:p2"), "only a shell runs there: the board is gone, whatever the record")
+        self.b.record_pid(False)
+        self.assertEqual(json.loads(Path(self.b.pid_path()).read_text()), {})
+
+    def test_a_dead_pid_doesnt_count(self):
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        Path(self.b.pid_path()).parent.mkdir(parents=True, exist_ok=True)
+        Path(self.b.pid_path()).write_text(json.dumps({"w1:p2": gone.pid}))
+        self.world(["python"])
+        self.assertFalse(self.s.board_running("w1:p2"))
 
 
 NEW_HERDR = """#!{python}
