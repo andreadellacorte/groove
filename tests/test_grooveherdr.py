@@ -19,6 +19,9 @@ from helpers import ROOT, frontmatter, locale_encoded
 # herdr pane it reached the live server and typed into its panes (#91). So on Windows the real one is still taken off
 # PATH, and herdr's variables point at a server that isn't there.
 if os.name == "nt":
+    # %TEMP% can be a short 8.3 path (C:\Users\RUNNER~1\...), and the scripts resolve folders to their long names:
+    # temp folders made here start from the long name, so a folder a test made and one a script reports compare equal
+    tempfile.tempdir = os.path.realpath(tempfile.gettempdir())
     for _k in [k for k in os.environ if k.startswith("HERDR_")]:
         del os.environ[_k]
     os.environ["HERDR_SOCKET_PATH"] = os.path.join(tempfile.mkdtemp(prefix="grooveherdr-no-server-"), "herdr.sock")
@@ -52,7 +55,19 @@ def system_path():
     return os.pathsep.join(sorted({os.path.dirname(shutil.which("git") or "git"), os.path.dirname(sys.executable)}))
 
 
-SHIM = """#!{python}
+# grooveherdr's runner in its config folder (runner.py): `run`, or on Windows `run.py`, started with Python (#66)
+RUN = "run.py" if os.name == "nt" else "run"
+
+
+def run_argv(path):
+    """The command that runs the runner at `path`, as runner.runner_argv() gives it."""
+    return [sys.executable, str(path)] if os.name == "nt" else [str(path)]
+
+
+# The .exe launcher's script. Its first line is only a marker: distlib makes a launcher only for a script whose
+# shebang names python (`#!C:\...\python.exe` doesn't match its pattern, and the script was copied as it was, with no
+# .exe), and puts maker.executable in its place.
+SHIM = """#!python
 import os, runpy, sys
 script = os.path.splitext(os.path.abspath(sys.argv[0]))[0] + ".py"
 sys.argv[0] = script
@@ -74,10 +89,12 @@ def make_stub(path, source):
     path.with_suffix(".py").write_text(source, encoding="utf-8")
     from pip._vendor.distlib.scripts import ScriptMaker
     shim = Path(tempfile.mkdtemp())
-    (shim / path.name).write_text(SHIM.format(python=sys.executable), encoding="utf-8")
+    (shim / path.name).write_text(SHIM, encoding="utf-8")
     maker = ScriptMaker(str(shim), str(path.parent), add_launchers=True)
     maker.executable = sys.executable
-    maker.make(path.name)
+    made = maker.make(path.name)
+    if [os.path.normcase(f) for f in made] != [os.path.normcase(str(path.with_suffix(".exe")))]:
+        raise RuntimeError("no launcher made for {}: {}".format(path, made))
     return path
 
 
@@ -106,8 +123,8 @@ def make_repo(path, index, extra=None):
 
 def fixture(name, mapping):
     text = (FIXTURES / name).read_text()
-    for key, value in mapping.items():
-        text = text.replace("{" + key + "}", str(value))
+    for key, value in mapping.items():  # as a JSON string's contents: a Windows path's backslashes escaped
+        text = text.replace("{" + key + "}", json.dumps(str(value))[1:-1])
     return text
 
 
@@ -1350,7 +1367,7 @@ class Space(unittest.TestCase):
         self.assertEqual(root["first"]["label"], "chat")
         self.assertNotIn("command", root["first"], "the chat pane is a shell the Claude session starts in")
         self.assertEqual(root["second"]["label"], "board")
-        self.assertEqual(root["second"]["command"], [os.path.join(cfg, "run"), "board.py"],
+        self.assertEqual(root["second"]["command"], run_argv(os.path.join(cfg, RUN)) + ["board.py"],
                          "the board runs through the runner, not the plugin's install path")
 
 
@@ -1687,14 +1704,15 @@ class Freshness(unittest.TestCase):
 
 SLOW_GH = """#!{python}
 # A stand-in for gh: fast/repo answers, slow/repo hangs and leaves a child holding its output, bad/repo fails. The
-# hanging one becomes a marked sleep, as the sh version did, so a leftover is easy to find.
+# hanging one waits on a marked sleep, as the sh version did, so a leftover is easy to find. (Not os.execv: on Windows
+# that starts a new process and ends this one, and the stand-in would answer at once.)
 import os, subprocess, sys
 args = " ".join(sys.argv[1:])
 if "fast/repo" in args:
     print('[{"number": 7, "title": "ready", "isDraft": false, "mergeable": "MERGEABLE", "statusCheckRollup": []}]')
 elif "slow/repo" in args:
     subprocess.Popen([sys.executable, "-c", "import time; time.sleep(41)", "sleep-41.{mark}"])
-    os.execv(sys.executable, [sys.executable, "-c", "import time; time.sleep(42)", "sleep-42.{mark}"])
+    subprocess.call([sys.executable, "-c", "import time; time.sleep(42)", "sleep-42.{mark}"])
 else:
     sys.exit(1)
 """
@@ -1935,7 +1953,9 @@ class WatchTick(unittest.TestCase):
             caffeinate = t / "bin" / "caffeinate"
             py_stub(caffeinate, "pass")
             self.assertIn("held for 10 min", watch.keep_awake(1000.0, popen))
-            self.assertEqual(started, [[str(caffeinate), "-i", "-t", "600"]])
+            found = shutil.which("caffeinate")  # the stand-in, or on Windows its caffeinate.EXE launcher
+            self.assertEqual(Path(found).parent, caffeinate.parent)
+            self.assertEqual(started, [[found, "-i", "-t", "600"]])
             self.assertEqual(watch.keep_awake(1000.0 + 300, popen), "", "plenty left: not started again")
             self.assertIn("held", watch.keep_awake(1000.0 + 400, popen), "under two ticks left: renewed")
             self.assertEqual(len(started), 2)
@@ -2164,7 +2184,8 @@ class KeepAlive(unittest.TestCase):
         for status in ("working", "blocked"):
             busy = dict(self.idle, agent_status=status)
             self.assertEqual(self.k.decide(self.entry, busy, 45 * 60, "", {}, 1000.0)[0], [], status)
-            self.assertNotIn("prompt", [a[0] for a in self.k.decide(self.entry, busy, 300 * 60, "", {}, 1000.0)[0]],
+            # a later now: 300 minutes before 1000.0 is before 1970, which Windows' localtime() refuses
+            self.assertNotIn("prompt", [a[0] for a in self.k.decide(self.entry, busy, 300 * 60, "", {}, 100000.0)[0]],
                              "never typed into, however old the heartbeat")
         self.assertEqual([a[0] for a in self.k.decide(self.entry, self.idle, None, "", {}, 1000.0)[0]], ["prompt"],
                          "no heartbeat file at all counts as stale")
@@ -2610,11 +2631,15 @@ class Setup(unittest.TestCase):
         cfg.write_text(original)
         self.setup("install", "--config", str(cfg))
         text = cfg.read_text()
-        self.assertIn('command = "grooveherdr.open"', text)
+        self.assertIn('command = "grooveherdr.open{}"'.format("-windows" if os.name == "nt" else ""), text)
         self.assertIn('agent_panel_sort = "priority"', text)
-        self.assertIn('command = "{}/run groovespaces.py --line"'.format(self.cfg), text,
-                      "the tab-bar entry calls the runner in the plugin's config folder")
-        self.assertTrue(os.access(str(self.cfg / "run"), os.X_OK))
+        if os.name == "nt":  # run with cmd.exe /d /c: this Python and run.py, quoted as TOML has it (WindowsRunner)
+            self.assertIn("command = {}".format(json.dumps(subprocess.list2cmdline(run_argv(self.cfg / RUN) + [
+                "groovespaces.py", "--line"]))), text)
+        else:
+            self.assertIn('command = "{}/run groovespaces.py --line"'.format(self.cfg), text,
+                          "the tab-bar entry calls the runner in the plugin's config folder")
+        self.assertTrue(os.access(str(self.cfg / RUN), os.X_OK))
         self.assertIn("already set up", self.setup("install", "--config", str(cfg)))
         self.setup("remove", "--config", str(cfg))
         self.assertEqual(cfg.read_text(), original)
@@ -2871,9 +2896,7 @@ class Arrange(unittest.TestCase):
         self.a = arrange
         self.t = Path(tempfile.mkdtemp())
         (self.t / "bin").mkdir()
-        stub = self.t / "bin" / "herdr"
-        stub.write_text(ARRANGE_HERDR.format(python=sys.executable))
-        stub.chmod(0o755)
+        make_stub(self.t / "bin" / "herdr", ARRANGE_HERDR.format(python=sys.executable))
         world = {"workspaces": [{"workspace_id": "w1", "label": "notes"}, {"workspace_id": "w2", "label": "planning"},
                                 {"workspace_id": "w9", "label": "grooveherdr"}],
                  "tabs": [{"tab_id": "w1:t1", "workspace_id": "w1", "label": "notes"},
@@ -2891,7 +2914,7 @@ class Arrange(unittest.TestCase):
         (self.t / "bin" / "world.json").write_text(json.dumps(world))
         self.saved = {k: os.environ.get(k) for k in ("PATH", "HERDR_PLUGIN_STATE_DIR", "HERDR_PLUGIN_CONFIG_DIR",
                                                     "HERDR_WORKSPACE_ID", "HERDR_PANE_ID")}
-        os.environ.update(PATH="{}:{}".format(self.t / "bin", os.environ["PATH"]),
+        os.environ.update(PATH=bin_path(self.t / "bin"),
                           HERDR_PLUGIN_STATE_DIR=str(self.t / "state"), HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"))
         for k in ("HERDR_WORKSPACE_ID", "HERDR_PANE_ID"):  # this test may run inside herdr: not its spaces
             os.environ.pop(k, None)
@@ -3029,7 +3052,9 @@ class Roles(unittest.TestCase):
         self.t = Path(tempfile.mkdtemp())
         self.root = self.t / "notes"
         (self.root / ".groove").mkdir(parents=True)
-        (self.root / ".groove" / "index.md").write_text(self.INDEX)
+        # LF as committed: on Windows git's system config converts line endings for this commit, and roles.py runs
+        # without that config (self.env), where a CRLF copy would show as changed
+        (self.root / ".groove" / "index.md").write_bytes(self.INDEX.encode("utf-8"))
         git(self.root, "init", "-q")
         git(self.root, "config", "user.email", "t@example.com")
         git(self.root, "config", "user.name", "t")
@@ -3296,14 +3321,15 @@ class Runner(unittest.TestCase):
         py_stub(self.bin / "herdr", code)
 
     def test_it_runs_scripts_from_the_folder_herdr_reports(self):
-        self.assertEqual(self.run_path, str(self.cfg / "run"))
+        self.assertEqual(self.run_path, str(self.cfg / RUN))
         root = self.t / "installed" / "grooveherdr"
         (root / "scripts").mkdir(parents=True)
         (root / "scripts" / "hello.py").write_text("import sys; print('hello from', sys.argv[1:])\n")
         listing = {"result": {"plugins": [{"plugin_id": "other", "plugin_root": "/nope"},
                                           {"plugin_id": "grooveherdr", "plugin_root": str(root)}]}}
         self.herdr_stub("print({!r})".format(json.dumps(listing)))
-        p = subprocess.run([self.run_path, "hello.py", "a", "b"], capture_output=True, text=True, env=self.env)
+        p = subprocess.run(run_argv(self.run_path) + ["hello.py", "a", "b"], capture_output=True, text=True,
+                           env=self.env)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(p.stdout.strip(), "hello from ['a', 'b']")
 
@@ -3311,8 +3337,8 @@ class Runner(unittest.TestCase):
         self.herdr_stub("sys.exit(1)")
         report = self.t / "report.json"
         report.write_text(json.dumps(report_with(["blocked"])))
-        p = subprocess.run([self.run_path, "board.py", "--once", "--report", str(report)], capture_output=True,
-                           text=True, env=self.env)
+        p = subprocess.run(run_argv(self.run_path) + ["board.py", "--once", "--report", str(report)],
+                           capture_output=True, text=True, env=self.env)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("NEEDS YOU", p.stdout)
 
@@ -3769,15 +3795,16 @@ class Coordination(unittest.TestCase):
 
     def test_a_relayed_message_says_how_to_answer(self):
         self.world()
-        (self.t / "cfg" / "run").write_text("#!/bin/sh\n")
+        run = self.t / "cfg" / RUN
+        run.write_text("#!/bin/sh\n")
         r = self.script("relay.py", "send", "--to", "Area two/coordinator", "--said", "Stop at ten.", "--record", "none")
         self.assertEqual(r.returncode, 0, r.stderr)
         text = self.prompts()[0][1]
         self.assertTrue(text.endswith(
             "To answer the grooveherdr, send a message to the session named `grooveherdr` with Claude Code's session "
-            'messaging (SendMessage). If you can\'t, run: "{}" relay.py reply "<your answer>"'.format(self.t / "cfg" / "run")),
-            text)
-        (self.t / "cfg" / "run").unlink()
+            "messaging (SendMessage). If you can't, run: {} relay.py reply \"<your answer>\"".format(
+                " ".join('"{}"'.format(x) for x in run_argv(run)))), text)
+        run.unlink()
         self.script("relay.py", "send", "--to", "Area two/coordinator", "--said", "Again.", "--record", "none")
         self.assertTrue(self.prompts()[1][1].endswith("session messaging (SendMessage)."),
                         "without grooveherdr's runner, session messaging alone")
@@ -4028,7 +4055,9 @@ class NewSpace(unittest.TestCase):
         (claude / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"groove@groove": [
             {"scope": "project", "projectPath": str(self.folder.resolve()), "installPath": str(ROOT)}]}}))
         (t / "config").mkdir()
+        # USERPROFILE too: on Windows expanduser("~") reads it, not HOME
         self.env = dict(os.environ, PATH=bin_path(self.bin, rest=system_path()), HOME=str(t / "home"),
+                        USERPROFILE=str(t / "home"),
                         CLAUDE_CONFIG_DIR=str(t / "claude-config"), HERDR_PLUGIN_CONFIG_DIR=str(t / "config"),
                         HERDR_PLUGIN_STATE_DIR=str(t / "state"), XDG_CACHE_HOME=str(t / "cache"),
                         GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", EMAIL="", GIT_CONFIG_COUNT="1",
