@@ -4,6 +4,13 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-16
+
+### 🐛 Fixed
+
+- **Sessions without a herdr agent name are renamed and reloaded too (#152).** herdr reports `interactive_ready` only for agents it has a name for, and leaves it null for the others. 0.29.0's names, and `check_resume.py --reload`, took null as not ready. So an unnamed session, the one most likely to need a name, was never renamed, and never moved to new plugins by `--reload`. Now idle or done is enough unless herdr says it isn't ready.
+- **`names.py show` no longer marks a name someone chose as about to change.** `apply` never changed it.
+
 ## [0.29.0] - 2026-12-16
 
 Five fixes from a review of a week's use.
