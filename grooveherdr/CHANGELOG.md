@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-16
+
+### 🔧 Changed
+
+- **The grooveboard moves to herdr's agents part, where a session can be clicked (#147).** In herdr's spaces part a click focuses the whole space, so 0.27.0's board up there couldn't take you to a session. Only a row in the agents part can. Checked on herdr's real screen with a click on a session row.
+  - **Agents, headed "grooveboard", is the board.** Each space's header sits on its first session, then the rest beneath, lined up with it (herdr-scope's zero-width-space indent), in the board's order, the grooveherdr's space first. Marks, role marks, colours and the working spinner are as before.
+  - **Spaces is herdr's own again, a line a space.** herdr can't hide it, but the line between the parts can be dragged up with the mouse, and herdr remembers where, per terminal window.
+  - 0.27.0's tokens in the spaces part are cleared once, when the board first publishes.
+
 ## [0.27.0] - 2026-12-16
 
 ### ✨ New

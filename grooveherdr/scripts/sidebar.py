@@ -3,24 +3,24 @@
 `setup.py sidebar on` ("use grooveherdr's sidebar"). The approach, the token rows and the working spinner come from
 kriuchkov/herdr-scope (MIT), done again here with the board's marks, colours and order.
 
-herdr's sidebar has two parts, a fixed half each, and an empty part keeps its half (seen on herdr 0.9.5), so:
-  - spaces (top), the board itself: each space in herdr's order, its label, then its sessions in tab order, each
-    with the board's mark (● working, ? asking, ◆ unread, ○ idle) and its name in that state's colour. A name
-    starts with its role's mark: ★ coordinator, ↻ loop, ◷ desk (roles in the groovespace's .groove/index.md). Up to
-    SPACE_LINES sessions a space, then "+N more". A click on a space focuses the space;
-  - agents (bottom, headed "grooveboard"): every session with its space, the grooveherdr first, then the board's
-    order of need (asking, unread, working, idle; board.ORDER) and within it the board's order. herdr's own
-    attention order would miss what only the board knows: an unread reply that asks something is asking. A click
-    goes to the session.
+herdr's sidebar has two parts: spaces on top, agents below. Only an agent's row can be clicked to go to that session
+(a click in spaces focuses the space), and neither part can be hidden, but the line between them can be dragged
+(seen on herdr 0.9.5; herdr doesn't document it, and grooveherdr can't set it). So:
+  - agents (headed "grooveboard") is the board: a header for each space, in herdr's order, then its sessions in
+    tab order, each with the board's mark (● working, ? asking, ◆ unread, ○ idle) and its name in that state's
+    colour. A name starts with its role's mark: ★ coordinator, ↻ loop, ◷ desk (roles in the groovespace's
+    .groove/index.md). The grooveherdr comes first. A click goes to the session;
+  - spaces is herdr's own, one line a space, so it can be dragged small.
 A working session's mark is herdr-scope's braille spinner (⣷⣯⣟⡿⢿⣻⣽⣾, a step every 150 ms) where herdr's socket
 API can be reached; on Windows it stays ●.
 
-How: setup.py writes the row templates (rows()); herdr fills them with tokens reported per workspace and per pane
-under the source `plugin:grooveherdr`, and a segment whose token is unset draws nothing, so each state has its own
+How: setup.py writes the row templates (rows()); herdr fills the agents rows with tokens reported per pane under
+the source `plugin:grooveherdr`, and a segment whose token is unset draws nothing, so each state has its own
 coloured token and only the current one is set. The board, which runs all the time, hands each model it loads to
 one background thread (publishing()), which reports only what changed, steps the spinner, sets the panel's order
 every minute (herdr keeps a view in memory only) and sends everything again every few minutes, so tokens herdr
-lost come back. One thread does all of it, so the spinner can't race a state change.
+lost come back. One thread does all of it, so the spinner can't race a state change. 0.27.0 put the board in
+spaces as workspace tokens; those are cleared once, and by `clear`.
 
   sidebar.py status | publish [--dry-run] | clear      (the board publishes on its own; these are for checks)
 Python 3.9, standard library only.
@@ -40,14 +40,17 @@ from common import herdr  # noqa: E402
 SOURCE = "plugin:grooveherdr"
 LABEL = "grooveboard"  # the Agents section's header, set with the view
 MARKS = ("working", "asking", "unread", "idle")
-NEED = {"asking": 0, "unread": 1, "working": 2, "idle": 3}  # board.ORDER: what needs you first
 GLYPH = {"working": "●", "asking": "?", "unread": "◆", "idle": "○"}  # board.GLYPH: one language, board and sidebar
 SPIN = ("⣷", "⣯", "⣟", "⡿", "⢿", "⣻", "⣽", "⣾")  # herdr-scope's working spinner
 SPIN_STEP = 0.15
+# herdr indents a row's later lines, so a space's first session (under its header) sits two columns in; the others
+# start their row, so their mark carries the same two columns. herdr trims a value's whitespace: the zero-width
+# space in front keeps it (herdr-scope's way).
+INDENT = "\u200b  "
 ROLE = {"coordinator": "★", "loop": "↻", "desk": "◷"}
 # the board's own colours (board.COLORS_256: xterm 223, 211, 151, 245), so board and sidebar read the same
 COLOR = {"working": "#ffd7af", "asking": "#ff87af", "unread": "#afd7af", "idle": "#8a8a8a", "group": "#a8abbd"}
-SPACE_LINES = 15  # herdr takes 16 rows a template: the space's label and 15 sessions
+SPACE_LINES = 15  # 0.27.0 put the board in spaces, 15 session lines a space: its tokens, to clear
 PER_REPORT = 16  # tokens one report may carry
 VIEW_EVERY = 60  # seconds between setting the panel's order again
 RESEND_EVERY = 300  # seconds between sending everything again
@@ -67,12 +70,13 @@ def line(prefix):
 
 
 def rows():
-    """What setup.py writes in grooveherdr's block: the spaces as the board, and the agents needs-you first."""
-    space = ["  [{}]".format(cell("gh_space", COLOR["group"], True))]
-    space += ["  [{}]".format(", ".join(line("gh_s{}_".format(i)))) for i in range(1, SPACE_LINES + 1)]
-    agents = "  [{}, \"workspace\"]".format(", ".join(line("gh_")))
-    return ("[ui.sidebar.spaces]\nrows = [\n" + ",\n".join(space) + ",\n]\n\n"
-            "[ui.sidebar.agents]\nrows = [\n" + agents + ",\n]\n")
+    """What setup.py writes in grooveherdr's block: spaces as herdr's own single line a space (small, to drag the
+    line between the parts up), and agents as the board, a header line on each space's first session."""
+    return ("[ui.sidebar.spaces]\nrows = [[\"state_icon\", \"workspace\"]]\n\n"
+            "[ui.sidebar.agents]\nrows = [\n"
+            "  [{}],\n"
+            "  [{}],\n"
+            "]\n").format(cell("gh_group", COLOR["group"], True), ", ".join(line("gh_")))
 
 
 def space_names():
@@ -81,7 +85,7 @@ def space_names():
 
 
 def pane_names():
-    return ["gh_order"] + ["gh_{}_{}".format(kind, m) for kind in ("mark", "title") for m in MARKS]
+    return ["gh_order", "gh_group"] + ["gh_{}_{}".format(kind, m) for kind in ("mark", "title") for m in MARKS]
 
 
 # ---------------------------------------------------------------- what to show
@@ -100,34 +104,26 @@ def title(s):
 
 
 def tokens(model):
-    """(spaces, panes): {workspace_id: {token: value}} and {pane_id: {token: value}} for the board's model."""
+    """(spaces, panes): {pane_id: {token: value}} for the board's sessions, the grooveherdr's space first, then each
+    space in herdr's order with its sessions in tab order, a header (gh_group) on each space's first session.
+    `spaces` is {}: spaces is herdr's own now (0.27.0's workspace tokens get cleared)."""
     import board
-    spaces, panes, order = {}, {}, 0
-    sessions = [s for sp in model.get("spaces", []) for s in sp.get("sessions", [])]
-    chat = [s for s in sessions if s.get("agent_name") == board.COORDINATOR]
-    for s in chat + [s for s in sessions if s not in chat]:  # the grooveherdr first, then the board's order
-        if s.get("pane_id") and s["pane_id"] not in panes:
+    panes, order = {}, 0
+    groups = [sp for sp in model.get("spaces", []) if sp.get("sessions")]
+    pinned = [sp for sp in groups if any(s.get("agent_name") == board.COORDINATOR for s in sp["sessions"])]
+    for sp in pinned + [sp for sp in groups if sp not in pinned]:
+        header = sp.get("space") or sp.get("workspace_id") or ""
+        for s in sp["sessions"]:
+            if not s.get("pane_id") or s["pane_id"] in panes:
+                continue
             mark = s.get("mark") if s.get("mark") in MARKS else "idle"
-            rank = 0 if s in chat else NEED[mark] + 1  # the grooveherdr pinned, then what needs you first
-            panes[s["pane_id"]] = {"gh_order": "{}{:06d}".format(rank, order), "gh_mark_" + mark: GLYPH[mark],
-                                   "gh_title_" + mark: title(s)}
+            t = {"gh_order": "{:06d}".format(order), "gh_mark_" + mark: INDENT + GLYPH[mark],
+                 "gh_title_" + mark: title(s)}
+            if header:  # the space's first session carries the header line, and herdr indents what's under it
+                t["gh_group"], t["gh_mark_" + mark], header = header, GLYPH[mark], ""
+            panes[s["pane_id"]] = t
             order += 1
-    for sp in model.get("spaces", []):
-        ws = sp.get("workspace_id")
-        if not ws:
-            continue
-        t = {"gh_space": sp.get("space") or ws}
-        shown, more = sp.get("sessions", []), 0
-        if len(shown) > SPACE_LINES:
-            shown, more = shown[:SPACE_LINES - 1], len(shown) - SPACE_LINES + 1
-        for i, s in enumerate(shown, 1):
-            mark = s.get("mark") if s.get("mark") in MARKS else "idle"
-            t["gh_s{}_mark_{}".format(i, mark)] = GLYPH[mark]
-            t["gh_s{}_title_{}".format(i, mark)] = title(s)
-        if more:
-            t["gh_s{}_title_idle".format(SPACE_LINES)] = "+{} more".format(more)
-        spaces[ws] = t
-    return spaces, panes
+    return {}, panes
 
 
 def changes(now, before, names):
@@ -209,7 +205,7 @@ class Transport:
     def view(self):
         if not self.sock:
             return False
-        res = self.sock.call("agent.view.set", {"source": SOURCE, "label": LABEL,
+        res = self.sock.call("agent.view.set", {"source": SOURCE, "label": LABEL,  # the board's order
                                                 "sort": [{"field": {"token": "gh_order"}, "order": "asc"}]})
         return "error" not in res
 
@@ -226,6 +222,7 @@ class Publisher:
         self.t = transport or Transport()
         self.sent = {"workspace": {}, "pane": {}}
         self.view_at = self.resend_at = 0.0
+        self.old_spaces = True  # 0.27.0's workspace tokens (the board in spaces) still to clear
 
     def publish(self, model, now=None):
         now = time.time() if now is None else now
@@ -233,6 +230,11 @@ class Publisher:
             self.sent = {"workspace": {}, "pane": {}}
             self.resend_at = now
         spaces, panes = tokens(model)
+        if self.old_spaces:
+            for sp in model.get("spaces", []):
+                if sp.get("workspace_id"):
+                    self.t.report("workspace", sp["workspace_id"], {k: None for k in space_names()})
+            self.old_spaces = False
         for kind, want, names in (("workspace", spaces, set(space_names())), ("pane", panes, set(pane_names()))):
             for target in set(want) | set(self.sent[kind]):
                 diff = changes(want.get(target, {}), self.sent[kind].get(target, {}), names)
@@ -255,7 +257,7 @@ class Publisher:
         n, glyph = 0, frame(step)
         for kind in ("workspace", "pane"):
             for target, toks in self.sent[kind].items():
-                working = {k: glyph for k in toks if k.endswith("mark_working")}
+                working = {k: v[:-1] + glyph for k, v in toks.items() if k.endswith("mark_working")}  # indent kept
                 if working:
                     self.t.report(kind, target, working)
                     n += 1
