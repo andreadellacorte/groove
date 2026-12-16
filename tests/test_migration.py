@@ -99,7 +99,11 @@ def tree(repo):
         dirs[:] = [x for x in dirs if x != ".git"]
         for name in dirs + files:
             path = os.path.join(d, name)
-            out[os.path.relpath(path, str(repo))] = "" if os.path.isdir(path) else open(path, errors="replace").read()
+            if os.path.isdir(path):
+                out[os.path.relpath(path, str(repo))] = ""
+                continue
+            with open(path, errors="replace") as f:
+                out[os.path.relpath(path, str(repo))] = f.read()
     return out
 
 
