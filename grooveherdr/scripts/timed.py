@@ -241,7 +241,8 @@ def cmd_add(a):
         where = os.path.abspath(a.where)
         top = subprocess.run(["git", "-C", where, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                              encoding="utf-8", errors="replace")
-        root = top.stdout.strip() if top.returncode == 0 and top.stdout.strip() else where
+        # realpath: git writes C:/Users/... on Windows, and the record's path went out as C:/Users/...\.groove\...
+        root = os.path.realpath(top.stdout.strip()) if top.returncode == 0 and top.stdout.strip() else where
         d = records.decision(root, a.decision)
         if not d:
             sys.exit("timed: no decision {} in {}".format(a.decision, records.path_of(root)))
