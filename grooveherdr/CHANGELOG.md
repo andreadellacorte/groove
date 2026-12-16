@@ -4,6 +4,17 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-16
+
+### ✨ New
+
+- **Rearrange spaces when asked, with undo (#37).** `/grooveherdr:arrange` takes plain requests and does only what they name: "move week-prep to the planning space", "put notes' sessions in one space", "close the finished tabs", "do suggestion 2", "undo that".
+  - **Moves:** `arrange.py move <session> --to <space>` takes the session's pane to that space as a tab of its own, under its label. A space it leaves empty gets an empty shell tab first, since herdr closes a space with its last pane.
+  - **Closes ask first, always:** `arrange.py close <session>` shows what closing means (the board's own check) and needs `--yes`. A session that's working, asking something or has unsent text is refused. A closed session gets `/exit` first, so its Claude conversation is kept.
+  - **Undo:** `arrange.py undo` reverses the last request whole, every move or close in it. A move goes back to its tab or space. herdr gives a moved pane a new id, so undo finds it by its terminal id. A close is reopened in its space with `claude --resume`, waiting up to two minutes for the conversation to load. A session closed before its first message was never saved, so there's nothing to resume, and undo says so. A resume that fails closes the tab it opened and gives the command to run by hand. `<state dir>/arrange.json` keeps the last 30 changes, and `arrange.py log` lists them.
+  - **Suggestions:** `arrange.py suggested` and `apply <n>` carry out `shape.py suggest`'s gathers and closes ("suggest a layout", #121). Its suggestions now carry `sessions` and, for a gather, `to`.
+  - **Never touched:** the grooveherdr's own space and session, and the space the board runs in. A name two sessions share is refused.
+
 ## [0.23.2] - 2026-12-16
 
 ### 🐞 Fixes

@@ -2,7 +2,10 @@
 import json
 import os
 import re
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from helpers import INDEX, SESSION_START, SYSTEM_PATH, make_repo, run_hook, with_section
 
@@ -209,3 +212,64 @@ class WindowsRule(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ROLE_HERDR = """#!{python}
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(here, "calls.log"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\\n")
+if os.path.exists(os.path.join(here, "down")):
+    sys.exit(1)
+lists = {{"tab": {{"tabs": [{{"tab_id": "w1:t1", "workspace_id": "w1", "label": "notes"}},
+                         {{"tab_id": "w1:t2", "workspace_id": "w1", "label": "gt-0012"}},
+                         {{"tab_id": "w2:t1", "workspace_id": "w2", "label": "2"}}]}},
+         "agent": {{"agents": [{{"pane_id": "w2:p1", "name": "outreach"}}]}},
+         "workspace": {{"workspaces": [{{"workspace_id": "w1", "label": "Notes"}}, {{"workspace_id": "w2", "label": "Loops"}}]}}}}
+print(json.dumps({{"result": lists[sys.argv[1]]}}))
+"""
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in herdr is a script with a shebang")
+class Role(unittest.TestCase):
+    """#130: a session named in the repo's `roles:` is told its role at session start, so a coordinator still knows
+    after /clear or compaction. Its names come from herdr in the pane: tab label, agent name, <space>/<tab>."""
+
+    def setUp(self):
+        self.bin = Path(tempfile.mkdtemp()) / "herdr"
+        self.bin.write_text(ROLE_HERDR.format(python=sys.executable))
+        self.bin.chmod(0o755)
+
+    def ctx(self, roles, tab="w1:t1", pane="w1:p1"):
+        repo = make_repo(with_section(INDEX, roles) if roles else INDEX)
+        return context(repo, {"HERDR_BIN_PATH": str(self.bin), "HERDR_TAB_ID": tab, "HERDR_PANE_ID": pane})
+
+    def calls(self):
+        log = self.bin.parent / "calls.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def test_the_coordinator_is_told(self):
+        text = self.ctx("roles:\n  coordinator: notes\n  desks: [week-prep]")
+        self.assertIn("## Your role\n\nYou are this groovespace's coordinator", text)
+        self.assertIn("(the `notes` tab;", text)
+        self.assertEqual(self.calls(), ["tab list"], "the tab label settled it: one call")
+
+    def test_a_worker_or_an_unnamed_session_is_not(self):
+        self.assertNotIn("## Your role", self.ctx("roles:\n  coordinator: notes", tab="w1:t2", pane="w1:p2"))
+        self.assertNotIn("## Your role", self.ctx("roles:\n  coordinator: notes", tab="w2:t1", pane="w2:p9"),
+                         "herdr's default label (a number) names nothing")
+
+    def test_by_agent_name_or_space_and_tab(self):
+        self.assertIn("one of this groovespace's loops", self.ctx("roles:\n  loops: [outreach]", tab="w2:t1", pane="w2:p1"))
+        self.assertIn("one of this groovespace's desks", self.ctx("roles:\n  desks: [Notes/notes]"))
+
+    def test_nothing_without_roles_herdr_or_an_answer(self):
+        self.assertNotIn("## Your role", self.ctx(""))
+        self.assertEqual(self.calls(), [], "no roles: herdr isn't asked")
+        self.assertNotIn("## Your role", self.ctx("roles:\n  coordinator: notes", tab="", pane=""))
+        self.assertEqual(self.calls(), [], "outside herdr: not asked either")
+        (self.bin.parent / "down").write_text("")
+        text = self.ctx("roles:\n  coordinator: notes")
+        self.assertNotIn("## Your role", text)
+        self.assertIn("<!-- groove", text, "the rest of groove's context is unaffected")
+

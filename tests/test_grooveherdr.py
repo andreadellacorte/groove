@@ -148,7 +148,7 @@ class Manifests(unittest.TestCase):
 class Skills(unittest.TestCase):
     def test_skills_have_frontmatter_and_use_plugin_paths(self):
         dirs = sorted(p for p in (HERDR / "skills").iterdir() if (p / "SKILL.md").exists())
-        self.assertEqual([d.name for d in dirs], ["daily", "new", "roles", "status", "upgrade", "watch"])
+        self.assertEqual([d.name for d in dirs], ["arrange", "daily", "new", "roles", "status", "upgrade", "watch"])
         for d in dirs:
             with self.subTest(skill=d.name):
                 fm = frontmatter(d / "SKILL.md")
@@ -2789,6 +2789,232 @@ class CoordinatorHome(unittest.TestCase):
         self.assertEqual((new["in_home"], new["in_home_names"]), (["w1:p2"], {"w1:p2": "coder"}))
 
 
+ARRANGE_HERDR = """#!{python}
+# A stand-in herdr for arrange.py (#37): a small world of spaces, tabs, panes and agents in world.json, changed by
+# pane move, tab create, tab close and agent start the way herdr 0.9.5 does (a moved pane gets a new id; an empty tab
+# closes, and so does an empty space). Every call is logged to calls.log.
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+path = os.path.join(here, "world.json")
+w = json.load(open(path))
+args = sys.argv[1:]
+open(os.path.join(here, "calls.log"), "a").write(json.dumps(args) + "\\n")
+def out(result):
+    print(json.dumps({{"result": result}}))
+def save():
+    json.dump(w, open(path, "w"))
+def opt(name, default=None):
+    return args[args.index(name) + 1] if name in args else default
+def new_id(prefix, items, key):
+    n = max([int(x[key].rsplit(prefix, 1)[1]) for x in items if x[key].startswith(w0 + prefix)] + [0]) + 1
+    return "{{}}{{}}{{}}".format(w0, prefix, n)
+def tidy():
+    for t in list(w["tabs"]):
+        if not any(p["tab_id"] == t["tab_id"] for p in w["panes"]):
+            w["tabs"].remove(t)
+    for s in list(w["workspaces"]):
+        if not any(t["workspace_id"] == s["workspace_id"] for t in w["tabs"]):
+            w["workspaces"].remove(s)
+def tabs():
+    return [dict(t, pane_count=sum(p["tab_id"] == t["tab_id"] for p in w["panes"])) for t in w["tabs"]]
+w0 = ""
+if args[:2] == ["workspace", "list"]:
+    out({{"workspaces": w["workspaces"]}})
+elif args[:2] == ["tab", "list"]:
+    out({{"tabs": tabs()}})
+elif args[:2] == ["pane", "list"]:
+    ws = opt("--workspace")
+    out({{"panes": [p for p in w["panes"] if not ws or p["workspace_id"] == ws]}})
+elif args[:2] == ["agent", "list"]:
+    out({{"agents": w["agents"]}})
+elif args[:2] == ["agent", "get"]:
+    out({{"agent": next((a for a in w["agents"] if args[2] in (a["pane_id"], a.get("name"))), None)}})
+elif args[:2] == ["tab", "create"]:
+    ws = opt("--workspace"); w0 = ws + ":"
+    tab = {{"tab_id": new_id("t", w["tabs"], "tab_id"), "workspace_id": ws, "label": opt("--label", "")}}
+    pane = {{"pane_id": new_id("p", w["panes"], "pane_id"), "workspace_id": ws, "tab_id": tab["tab_id"],
+            "terminal_id": "term" + str(len(w["panes"]) + 10), "cwd": opt("--cwd")}}
+    w["tabs"].append(tab); w["panes"].append(pane); save()
+    out({{"tab": tab, "root_pane": pane}})
+elif args[:2] == ["pane", "move"]:
+    pane = next(p for p in w["panes"] if p["pane_id"] == args[2])
+    old = dict(pane)
+    if "--new-tab" in args:
+        ws = opt("--workspace"); w0 = ws + ":"
+        tab = {{"tab_id": new_id("t", w["tabs"], "tab_id"), "workspace_id": ws, "label": opt("--label", "")}}
+        w["tabs"].append(tab)
+    else:
+        tab = next(t for t in w["tabs"] if t["tab_id"] == opt("--tab")); ws = tab["workspace_id"]; w0 = ws + ":"
+    pane.update(pane_id=new_id("p", w["panes"], "pane_id"), workspace_id=ws, tab_id=tab["tab_id"])
+    for a in w["agents"]:
+        if a["pane_id"] == old["pane_id"]:
+            a.update(pane_id=pane["pane_id"], workspace_id=ws, tab_id=tab["tab_id"])
+    tidy(); save()
+    out({{"move_result": {{"changed": True, "pane": pane, "previous_pane_id": old["pane_id"]}}}})
+elif args[:2] == ["tab", "close"]:
+    w["panes"] = [p for p in w["panes"] if p["tab_id"] != args[2]]; tidy(); save(); out({{}})
+elif args[:2] == ["agent", "start"]:
+    pane = next(p for p in w["panes"] if p["pane_id"] == opt("--pane"))
+    w["agents"].append({{"pane_id": pane["pane_id"], "name": args[2], "workspace_id": pane["workspace_id"],
+                       "tab_id": pane["tab_id"], "agent_status": "idle"}}); save(); out({{}})
+else:
+    out({{}})
+"""
+
+
+class Arrange(unittest.TestCase):
+    """arrange.py (#37): move a session to another space, close a finished one, and undo, on request."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import arrange
+        self.a = arrange
+        self.t = Path(tempfile.mkdtemp())
+        (self.t / "bin").mkdir()
+        stub = self.t / "bin" / "herdr"
+        stub.write_text(ARRANGE_HERDR.format(python=sys.executable))
+        stub.chmod(0o755)
+        world = {"workspaces": [{"workspace_id": "w1", "label": "notes"}, {"workspace_id": "w2", "label": "planning"},
+                                {"workspace_id": "w9", "label": "grooveherdr"}],
+                 "tabs": [{"tab_id": "w1:t1", "workspace_id": "w1", "label": "notes"},
+                          {"tab_id": "w1:t2", "workspace_id": "w1", "label": "week-prep"},
+                          {"tab_id": "w2:t1", "workspace_id": "w2", "label": "goals"},
+                          {"tab_id": "w9:t1", "workspace_id": "w9", "label": "1"}],
+                 "panes": [{"pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "w1:t1", "terminal_id": "term1"},
+                           {"pane_id": "w1:p2", "workspace_id": "w1", "tab_id": "w1:t2", "terminal_id": "term2"},
+                           {"pane_id": "w2:p1", "workspace_id": "w2", "tab_id": "w2:t1", "terminal_id": "term3"},
+                           {"pane_id": "w9:p1", "workspace_id": "w9", "tab_id": "w9:t1", "terminal_id": "term4"}],
+                 "agents": [{"pane_id": "w1:p1", "name": "notes", "workspace_id": "w1", "tab_id": "w1:t1"},
+                            {"pane_id": "w1:p2", "name": "", "workspace_id": "w1", "tab_id": "w1:t2"},
+                            {"pane_id": "w2:p1", "name": "", "workspace_id": "w2", "tab_id": "w2:t1"},
+                            {"pane_id": "w9:p1", "name": "grooveherdr", "workspace_id": "w9", "tab_id": "w9:t1"}]}
+        (self.t / "bin" / "world.json").write_text(json.dumps(world))
+        self.saved = {k: os.environ.get(k) for k in ("PATH", "HERDR_PLUGIN_STATE_DIR", "HERDR_PLUGIN_CONFIG_DIR",
+                                                    "HERDR_WORKSPACE_ID", "HERDR_PANE_ID")}
+        os.environ.update(PATH="{}:{}".format(self.t / "bin", os.environ["PATH"]),
+                          HERDR_PLUGIN_STATE_DIR=str(self.t / "state"), HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"))
+        for k in ("HERDR_WORKSPACE_ID", "HERDR_PANE_ID"):  # this test may run inside herdr: not its spaces
+            os.environ.pop(k, None)
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def world(self):
+        return json.loads((self.t / "bin" / "world.json").read_text())
+
+    def where(self, terminal):
+        w = self.world()
+        p = next(p for p in w["panes"] if p["terminal_id"] == terminal)
+        tab = next(t for t in w["tabs"] if t["tab_id"] == p["tab_id"])
+        return next(s["label"] for s in w["workspaces"] if s["workspace_id"] == p["workspace_id"]), tab["label"]
+
+    def test_move_and_undo(self):
+        change, text = self.a.move("week-prep", "Planning", "b1")
+        self.assertEqual(text, "move week-prep from notes to planning")
+        self.assertEqual(self.where("term2"), ("planning", "week-prep"), "its own tab, under its label")
+        self.assertNotEqual(change["pane"], "w1:p2", "herdr gave it a new id; undo finds it by its terminal")
+        self.a.save_log([change])
+        self.assertEqual(self.a.undo_move(change), "moved week-prep back to notes")
+        self.assertEqual(self.where("term2"), ("notes", "week-prep"))
+
+    def test_a_space_it_leaves_empty_is_kept_and_undo_tidies_it(self):
+        change, _ = self.a.move("goals", "notes", "b1")
+        self.assertTrue(change["placeholder_tab"], "planning would have closed with its last pane")
+        self.assertIn("planning", [s["label"] for s in self.world()["workspaces"]])
+        self.a.undo_move(change)
+        self.assertEqual(self.where("term3"), ("planning", "goals"))
+        self.assertEqual(len([t for t in self.world()["tabs"] if t["workspace_id"] == "w2"]), 1, "the shell tab went")
+
+    def test_refusals(self):
+        for target, to, why in (("grooveherdr", "notes", "grooveherdr's own"), ("week-prep", "grooveherdr", "own space"),
+                                ("week-prep", "nowhere", "no space called nowhere"), ("nobody", "notes", "no session")):
+            with self.subTest(target=target, to=to):
+                with self.assertRaises(self.a.Refused) as e:
+                    self.a.move(target, to, "b1")
+                self.assertIn(why, str(e.exception))
+        self.assertEqual(self.a.move("week-prep", "notes", "b1"), (None, "week-prep is already in notes"))
+
+    def test_apply_a_gather_then_undo_it_whole(self):
+        saved = self.a.suggested
+        self.a.suggested = lambda: [{"kind": "gather", "change": "gather", "reason": "spread", "to": "planning",
+                                     "sessions": ["notes/week-prep", "notes/notes"]}]
+        argv = sys.argv
+        try:
+            sys.argv = ["arrange.py", "apply", "1"]
+            self.a.main()
+            self.assertEqual([self.where(t)[0] for t in ("term1", "term2")], ["planning", "planning"])
+            self.assertEqual(len(self.a.load_log()), 2, "both moves, one request")
+            sys.argv = ["arrange.py", "undo"]
+            self.a.main()
+            self.assertEqual([self.where(t)[0] for t in ("term1", "term2")], ["notes", "notes"], "undo took back both")
+            self.assertEqual(self.a.load_log(), [])
+        finally:
+            sys.argv, self.a.suggested = argv, saved
+
+    def test_close_asks_refuses_busy_sessions_and_undo_resumes(self):
+        import board
+        saved = (self.a.board_session, board.session_plan, board.close_session)
+        plans = {"idle": {"lines": ["Close week-prep in notes?", "Its Claude session is kept"], "word": None, "id": "abc-1"},
+                 "working": {"lines": ["Close week-prep in notes?", "It's working right now."], "word": "close", "id": "abc-1"}}
+        state = {"mark": "idle"}
+        closed = []
+        self.a.board_session = lambda agent: {"pane_id": agent["pane_id"], "space": "notes", "workspace_id": "w1",
+                                              "cwd": "/repo", "agent_name": "", "mark": state["mark"]}
+        board.session_plan = lambda s, protected: plans[s["mark"]]
+        board.close_session = lambda s, sid: closed.append(sid) or "closed week-prep"
+        try:
+            change, text = self.a.close("week-prep", "b1")
+            self.assertIsNone(change, "not without the user's yes")
+            self.assertTrue(text.startswith("Close week-prep in notes?"))
+            state["mark"] = "working"
+            with self.assertRaises(self.a.Refused) as e:
+                self.a.close("week-prep", "b1", yes=True)
+            self.assertIn("working right now", str(e.exception))
+            state["mark"] = "idle"
+            change, text = self.a.close("week-prep", "b1", yes=True)
+            self.assertEqual((closed, change["session"]), (["abc-1"], "abc-1"))
+        finally:
+            self.a.board_session, board.session_plan, board.close_session = saved
+        with self.assertRaises(self.a.Refused) as e:
+            self.a.undo_close(change)
+        self.assertIn("wasn't saved (it had no messages)", str(e.exception), "seen live: nothing to resume")
+        saved_check = self.a.saved_conversation
+        self.a.saved_conversation = lambda sid: True
+        try:
+            self.assertIn("reopened week-prep in notes", self.a.undo_close(change))
+        finally:
+            self.a.saved_conversation = saved_check
+        calls = [json.loads(l) for l in (self.t / "bin" / "calls.log").read_text().splitlines()]
+        start = next(c for c in calls if c[:2] == ["agent", "start"])
+        self.assertEqual(start[-3:], ["--", "--resume", "abc-1"])
+        self.assertEqual(start[start.index("--timeout") + 1], "120000", "resuming takes longer than herdr's 30 s")
+        self.assertTrue(re.match(r"^[a-z][a-z0-9_-]*$", start[2]), "a name herdr takes")
+
+    def test_a_failed_resume_leaves_no_empty_tab(self):
+        change = {"do": "close", "label": "week-prep", "session": "abc-1", "cwd": "/repo", "agent_name": "",
+                  "from": {"space": "notes", "workspace_id": "w1"}}
+        saved = (self.a.saved_conversation, self.a.call)
+        real_call = self.a.call
+
+        def call(*args, **kw):
+            if args[:2] == ("agent", "start"):
+                raise self.a.Refused("timed out waiting for agent startup")
+            return real_call(*args, **kw)
+        self.a.saved_conversation, self.a.call = (lambda sid: True), call
+        try:
+            with self.assertRaises(self.a.Refused) as e:
+                self.a.undo_close(change)
+        finally:
+            self.a.saved_conversation, self.a.call = saved
+        self.assertIn("by hand: claude --resume abc-1 in /repo", str(e.exception))
+        self.assertEqual([t["label"] for t in self.world()["tabs"] if t["workspace_id"] == "w1"], ["notes", "week-prep"],
+                         "the tab made for it was closed again")
+
+
 class Roles(unittest.TestCase):
     """roles.py and common.roles_of (#119): which session is a groovespace's coordinator, a loop or a desk, kept in
     its .groove/index.md, so the watch, the board and the brief stop guessing from names."""
@@ -2813,7 +3039,10 @@ class Roles(unittest.TestCase):
         self.report.write_text(json.dumps({"groovespaces": [{"name": "notes", "path": str(self.root), "agents_detail": [
             {"pane_id": "w1:p1", "name": "", "tab": "notes", "workspace": "Notes"},
             {"pane_id": "w1:p2", "name": "outreach", "tab": "Outreach", "workspace": "Notes"}]}]}))
-        self.env = dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"), HERDR_PLUGIN_STATE_DIR=str(self.t / "st"))
+        # no global or system git config, and a throwaway HOME: the machine's own identity mustn't count (#131)
+        (self.t / "home").mkdir()
+        self.env = dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=str(self.t / "cfg"), HERDR_PLUGIN_STATE_DIR=str(self.t / "st"),
+                        HOME=str(self.t / "home"), GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", EMAIL="")
 
     def roles(self, *args):
         p = subprocess.run([sys.executable, str(SCRIPTS / "roles.py")] + list(args) + ["--report", str(self.report)],
@@ -2852,7 +3081,7 @@ class Roles(unittest.TestCase):
 
     def test_not_committed_without_an_identity_or_over_local_changes(self):
         git(self.root, "config", "--unset", "user.email")
-        env = {k: v for k, v in self.env.items() if not k.startswith("GIT_")}
+        env = {k: v for k, v in self.env.items() if not k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
         p = subprocess.run([sys.executable, str(SCRIPTS / "roles.py"), "set", "notes", "coordinator", "notes", "--report",
                             str(self.report)], capture_output=True, text=True, env=env)
         self.assertIn("written, not committed (no git identity)", p.stdout)

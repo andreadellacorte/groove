@@ -37,8 +37,11 @@ The user sees every groovespace (a repo with `.groove/`, with its worktrees) wit
 
 8. `setup` ("show me my setup", "what's my setup"): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/shape.py" show` and show its output as it is. It's one picture: each groovespace, the herdr spaces its sessions are in, each session's role (coordinator, loop, desk, worker; "roles: not set" when the groovespace has none), state and when it was last active, and what keep-alive and timed prompts do. Then say in a line or two what stands out.
 9. `layout` ("suggest a layout", "tidy up my setup"): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/shape.py" suggest` and show each proposed change with its reason. It only proposes: tabs idle for days with nothing keeping them, workers whose task is done (to park), a groovespace spread over spaces not named after it (to gather), a groovespace with no coordinator, a one-off timed prompt that reads as weekly, a keep-alive with no session.
-   - **Nothing changes until the user says yes, one change at a time.** Closing goes through the board (`x`), which saves the session first; parking is `/groove:session-park` in that groovespace; a coordinator is `roles.py set`; a weekly prompt is `timed.py add --days …` then `timed.py remove <id>`.
-   - Gathering sessions across spaces is #37's (rearranging with undo): until it exists, say which moves it would make, and that herdr's own keys move a tab.
+   - **Nothing changes until the user says yes, one change at a time.**
+     - Gathering and closing go through `/grooveherdr:arrange` ("do suggestion 2"): moves, and closes that ask first, all undoable.
+     - Parking is `/groove:session-park` in that groovespace.
+     - A coordinator is `roles.py set`.
+     - A weekly prompt is `timed.py add --days …`, then `timed.py remove <id>`.
 
 ## Where this runs
 
