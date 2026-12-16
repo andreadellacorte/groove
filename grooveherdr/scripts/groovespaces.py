@@ -407,6 +407,26 @@ def task_counts(root):
 COORDINATOR_AGENT = "grooveherdr"  # space.AGENT: the herdr agent name of the grooveherdr chat
 
 
+def coordinator_space():
+    """The grooveherdr space's label (space.json's `label`), "grooveherdr" by default."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import runner
+        with open(os.path.join(runner.config_dir(), "space.json"), encoding="utf-8") as f:
+            return json.load(f).get("label") or COORDINATOR_AGENT
+    except Exception:
+        return COORDINATOR_AGENT
+
+
+def is_coordinator_pane(p, labels, space_label=None):
+    """Whether a pane is the grooveherdr chat: by herdr's agent name, or, when herdr has lost that (a resume, a
+    server restart), as the pane labelled `chat` in the grooveherdr space, as the home guard knows it (#133)."""
+    if p.get("agent_name") == COORDINATOR_AGENT:
+        return True
+    space = (space_label or coordinator_space()).lower()
+    return (p.get("label") or "") == "chat" and str(labels.get(p.get("workspace_id")) or "").lower() == space
+
+
 def coordinator_home():
     """The grooveherdr session's home folder (space.json's `home`), or ""."""
     try:
@@ -442,6 +462,10 @@ def status(root, plugins_dir, panes, labels, home=""):
     if store == "beans":
         behind.append("tasks still in beans (groove 2.x moves them to Backlog.md)")
     roles = roles_of(root)
+    in_home = bool(home) and os.path.realpath(root) == home
+    chat_space = coordinator_space() if in_home else None
+    others = [(p.get("pane_id"), p.get("agent_name") or p.get("terminal_title_stripped") or p.get("pane_id"))
+              for p in mine if in_home and p.get("agent") and not is_coordinator_pane(p, labels, chat_space)]
     return {
         "name": os.path.basename(root),
         "path": root,
@@ -462,9 +486,9 @@ def status(root, plugins_dir, panes, labels, home=""):
                           for a in (agent_detail(p, labels) for p in mine if p.get("agent"))],
         # grooveherdr's home: only the grooveherdr writes there; any other agent in it is flagged
         "home": bool(home) and os.path.realpath(root) == home,
-        "others_in_home": ([p.get("agent_name") or p.get("terminal_title_stripped") or p.get("pane_id")
-                            for p in mine if p.get("agent") and p.get("agent_name") != COORDINATOR_AGENT]
-                           if home and os.path.realpath(root) == home else []),
+        "others_in_home": [n for _, n in others],
+        # by pane: a session's title changes with every tool call, so a name alone looked new on each check (#133)
+        "others_in_home_panes": dict(others),
     }
 
 

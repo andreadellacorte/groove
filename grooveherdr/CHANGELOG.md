@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-16
+
+### 🐞 Fixes
+
+- **The watch no longer flags the grooveherdr chat as another session in its home (#133).** When herdr loses the chat's agent name (seen after a resume and server restarts), `others_in_home` took the chat for another session, under its terminal title. That title changes with every tool call ("powershell.exe", a session rename), and the watch keyed its in-home list by it. So it woke the grooveherdr with `in-home` about itself on most ticks, for hours, a Claude turn each time. Now:
+  - the chat is known as the grooveherdr by its agent name, or as the pane labelled `chat` in the grooveherdr space (`is_coordinator_pane()`), as the home guard already knew it;
+  - the in-home list is keyed by pane (`others_in_home_panes`, `in_home_names`), so a new title isn't a new session;
+  - a watch snapshot from an older grooveherdr is taken as the baseline, so the upgrade itself fires nothing.
+
 ## [0.23.0] - 2026-12-16
 
 ### ✨ New
