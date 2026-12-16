@@ -41,7 +41,8 @@ def p(*parts):
 
 
 def rel(path):
-    return os.path.relpath(path, repo)
+    """A path in the report, with / on every platform."""
+    return os.path.relpath(path, repo).replace(os.sep, "/")
 
 
 def change(what, act=None):
