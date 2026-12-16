@@ -24,6 +24,7 @@ This page explains the words groove and grooveherdr use and the pieces behind th
 | any other session | you, or a session you ask ("open a session for the platform work") | a tab where you or it put it |
 | roles | you, by asking the grooveherdr ("make the notes tab the coordinator of notes"): `/grooveherdr:roles` | `roles:` in the groovespace's `.groove/index.md` |
 | keep-alive and timed prompts | you, by asking the grooveherdr | grooveherdr's settings (`watch.json` in its config folder) |
+| moving a session to another space, closing one | you, by asking the grooveherdr ("move week-prep to the planning space"): `/grooveherdr:arrange`, undoable; or herdr's own keys | herdr |
 | decisions | `/groove:decision`, your words verbatim | `.groove/memory/decisions.md` |
 
 ## The picture

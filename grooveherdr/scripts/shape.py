@@ -5,7 +5,7 @@ each session with its role and state, and what keep-alive and timed prompts do f
   show [--json]                 one picture: "show me my setup"
   suggest [--json] [--idle-days N]
                                 proposed changes, each with its reason: "suggest a layout". Nothing is changed:
-                                applying one is the user's call (rearranging with undo is #37). It proposes to
+                                applying one is the user's call (gathers and closes: arrange.py, #37). It proposes to
                                   - close a tab whose session has been idle for N days (2) with no role, open task,
                                     keep-alive or timed prompt;
                                   - park a worker whose task is done;
@@ -214,10 +214,10 @@ def suggestions(p, idle_days=2.0):
             where = "{}/{}".format(s["space"], s["name"])
             if s["role"] == "worker" and g is not None and s["task"] and s["task"] not in g["open_tasks"]:
                 out.append({"kind": "park", "change": "park {} (/groove:session-park {} in {})".format(
-                    where, s["task"], g["name"]), "reason": "its task {} is done".format(s["task"])})
+                    where, s["task"], g["name"]), "reason": "its task {} is done".format(s["task"]), "sessions": [where]})
             elif (s["state"] == "idle" and not s["role"] and not s["kept_going"] and not s["timed"]
                   and s["idle_for"] is not None and s["idle_for"] > idle_days * 86400):
-                out.append({"kind": "close", "change": "close the tab {}".format(where),
+                out.append({"kind": "close", "change": "close the tab {}".format(where), "sessions": [where],
                             "reason": "idle, last active {}, with no role, task, keep-alive or timed prompt".format(
                                 ago(s["idle_for"]))})
     for g in p["groovespaces"]:
@@ -228,7 +228,7 @@ def suggestions(p, idle_days=2.0):
             moving = ["{}/{}".format(s["space"], s["name"]) for s in g["sessions"] if s["space"] != target]
             out.append({"kind": "gather", "change": "gather {}'s sessions into the space {}: move {}".format(
                 g["name"], target, ", ".join(moving)), "reason": "its sessions are spread over {} spaces ({})".format(
-                    len(g["spaces"]), ", ".join(g["spaces"]))})
+                    len(g["spaces"]), ", ".join(g["spaces"])), "sessions": moving, "to": target})
         if g["roles"] is not None and g["sessions"]:
             coords = [s for s in g["sessions"] if s["role"] == "coordinator"]
             if not (g["roles"].get("coordinator") or coords):
