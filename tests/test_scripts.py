@@ -59,6 +59,10 @@ class Install(unittest.TestCase):
         self.assertIn('task_prefix: "GRV"', config)
         self.assertIn('backlog_directory: ".groove/tasks"', config)
         self.assertNotIn("#", config)
+        # Backlog.md's own defaults, so `backlog doctor` (1.57.4) has nothing to add to the committed file (#132)
+        for key in ("date_format", "max_column_width", "auto_open_browser", "default_port", "bypass_git_hooks",
+                    "active_branch_days"):
+            self.assertRegex(config, r"(?m)^{}: ".format(key))
         for d in ["tasks/tasks", "tasks/archive/tasks", "memory/daily", "memory/learned", "hooks", ".cache"]:
             self.assertTrue((repo / ".groove" / d).is_dir(), d)
         self.assertIn("# memory/", (repo / ".groove" / ".gitignore").read_text())
