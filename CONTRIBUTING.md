@@ -17,6 +17,7 @@ groove/
 ├── tests/                 ← tests/run.sh and the suites it runs
 ├── scripts/release.sh     ← maintainer release script
 ├── scripts/task.py        ← the task proxy: skills change tasks only through it (adapter note: task-adapter.md)
+├── docs/concepts.md       ← how groove and grooveherdr fit together, for new users (linked from both READMEs)
 ├── grooveherdr/           ← grooveherdr, an optional second plugin (its own .claude-plugin/, herdr-plugin.toml, skills, scripts, CHANGELOG)
 ├── CHANGELOG.md
 └── README.md

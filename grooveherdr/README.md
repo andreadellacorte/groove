@@ -2,6 +2,8 @@
 
 groove across [herdr](https://herdr.dev)'s terminal UI: one herdr, several **groovespaces**, and the **grooveherdr**, a Claude Code session that coordinates them. It's an optional second plugin in the groove repo. groove works without it; grooveherdr needs groove and herdr 0.9.4 or later.
 
+New here? [How groove and grooveherdr fit together](../docs/concepts.md) explains the words below, who makes what, and how sessions talk, with a picture.
+
 - **groovespace:** one repo with `.groove/`, with its git worktrees. herdr spaces stay what you use them for (areas of focus, for example). Which groovespace a pane belongs to comes from its folder.
 - **the grooveherdr space:** an always-on chat with the grooveherdr on the left, and a live **board** of every herdr space and the Claude sessions in it on the right. From the board you check in with any session directly, or close one.
 - **the watch:** the grooveherdr checks every two minutes what changed (see [The watch](#the-watch)) and tells you what needs you.
@@ -126,6 +128,8 @@ python3 <plugin folder>/scripts/watch.py config --off               # turn the w
 The tab bar and the board say `watch off` when no check has run for 6 minutes.
 
 ## Scripts
+
+You don't need these: tell the grooveherdr what you want in plain words, and it runs them. They're listed for reference, and for anyone working on grooveherdr.
 
 They're also usable on their own, in Python 3.9 with the standard library:
 

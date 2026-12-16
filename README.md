@@ -6,6 +6,8 @@ a daily work loop for claude code — daily logs, task tracking with [backlog.md
 
 groove is a claude code plugin. its skills and hooks live in the plugin; each repo that uses it keeps only its own state in `.groove/`.
 
+new to groove and grooveherdr? [how they fit together](docs/concepts.md): groovespaces, herdr spaces, sessions, roles, and how sessions talk.
+
 ## install
 
 in the folder you want to use groove in:

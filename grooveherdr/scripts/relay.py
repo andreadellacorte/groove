@@ -21,10 +21,11 @@ from its own, so the receiving session can tell what the user said from what the
        Prints the target's unsent input text and exits 1 if there is some, 0 when the input line is empty. Use it
        before sending a session anything else, so nobody's half-written message gets mixed in.
   reply <text> [--dry-run]
-       From any session: an answer to the grooveherdr, such as "ready for the upgrade now", typed into its chat headed
-       "From the session in <tab> (<space>), <when>, not from the user". The fallback: a session answers with Claude
-       Code's own session messaging (SendMessage to the session named `grooveherdr`), which doesn't type into the
-       user's chat. Every message `send` delivers ends with both. Refuses (exit 2) when the grooveherdr is asking the
+       The fallback for a session that can't use Claude Code's session messaging (not listed, holding messages for
+       approval, an older Claude Code): its answer to the grooveherdr, such as "ready for the upgrade now", typed into
+       the grooveherdr's chat headed "From the session in <tab> (<space>), <when>, not from the user". A session
+       answers with session messaging first (SendMessage to the session named `grooveherdr`), which doesn't type into
+       the user's chat. Every message `send` delivers ends with both, in that order (#122). Refuses (exit 2) when the grooveherdr is asking the
        user something, or someone is typing in its input.
   drafts [--json]
        Every Claude session whose input line holds text not sent yet, one per line ("<where>: <text>"), and exits 1
