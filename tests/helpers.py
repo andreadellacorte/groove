@@ -9,6 +9,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# groove's state folder (lib/groove.py state_dir(): the hubs session start has seen) and grooveherdr's registry beside
+# it, both in a temporary folder: a test never reads or writes the real ones.
+os.environ["GROOVE_STATE_DIR"] = os.path.join(tempfile.mkdtemp(prefix="groove-tests-state-"), "groove")
 SKILLS = ROOT / "skills"
 HOOKS = ROOT / "hooks"
 MIGRATIONS = ROOT / "migrations"

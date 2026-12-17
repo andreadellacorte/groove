@@ -15,6 +15,13 @@ The chat's reload (#154): after an upgrade, check_resume.py --reload moves the o
 not the session running it, the grooveherdr chat, mid-turn. An upgrade marks the chat due (`reload-chat`), and the
 tick sends it `/reload-plugins` once it's idle, ready and has nothing typed.
 
+Workers told (#159): a session adopted as a task's worker after it started (its tab relabelled with the task ID, or
+the task's `session:` set to it) never got the task's brief, so it doesn't know its hub or its coordinator. The tick
+finds every Claude session that is an open task's worker in a groovespace (by `session:`, else by a tab labelled with
+the task ID) and whose transcript never mentions the task's brief, and sends it one message naming its task, its hub
+and its coordinator (the hub's `roles:` coordinator, else the grooveherdr), once it's idle, ready and has nothing
+typed. Once per session (`told` in names.json); a session briefed by /groove:session-start is left alone.
+
   names.py show [--json]      each session's name now and the one it gets
   names.py apply [--dry-run]  rename the ones that differ (the tick does this on its own)
   names.py reload-chat        mark the grooveherdr chat for /reload-plugins once it's idle
@@ -30,7 +37,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from common import herdr_call  # noqa: E402
+from common import herdr_call, roles_of  # noqa: E402
 
 COORDINATOR = "grooveherdr"
 TAIL = 512 * 1024  # bytes of a transcript read for its last saved name: Claude Code writes it again as it goes
@@ -156,17 +163,101 @@ def plan(report, agents, cache=None, chat_pane=None):
     return out
 
 
+def transcript_text(session_id):
+    """A session's whole transcript, "" when it isn't found."""
+    hits = glob.glob(os.path.join(claude_dir(), "projects", "*", session_id + ".jsonl"))
+    try:
+        with open(hits[0], encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except (IndexError, OSError):
+        return ""
+
+
+def open_tasks(report):
+    """[(groovespace, task)] for every task not Done in the report's groovespaces (daily.tasks_of's dicts)."""
+    import daily
+    out = []
+    for g in report.get("groovespaces", []):
+        try:
+            out += [(g, t) for t in daily.tasks_of(g.get("path") or "")
+                    if not t["archived"] and t["id"] and t["status"].lower() != "done"]
+        except Exception:
+            continue
+    return out
+
+
+def to_tell(report, agents, told, chat_pane=None):
+    """[(pane_id, session_id, groovespace, task, briefed)] for each Claude session that is an open task's worker and
+    hasn't been told: by the task's `session:`, else by its tab label being the task's ID (one match only). briefed:
+    its transcript names the task's brief, so /groove:session-start already told it everything."""
+    tasks = open_tasks(report)
+    if not tasks:
+        return []
+    tabs = {s["pane_id"]: s["tab"] for s in sessions_now(report)}
+    out = []
+    for a in agents:
+        sid = ((a.get("agent_session") or {}).get("value") or "") if a.get("agent") == "claude" else ""
+        if not sid or sid in told or a.get("pane_id") == chat_pane:
+            continue
+        hits = [(g, t) for g, t in tasks if t["session"] == sid]
+        label = (tabs.get(a.get("pane_id")) or "").strip().lower()
+        if not hits and label:
+            hits = [(g, t) for g, t in tasks if t["id"].lower() == label]
+        if len(hits) != 1:
+            continue
+        g, t = hits[0]
+        out.append((a["pane_id"], sid, g, t, t["id"] + ".brief.md" in transcript_text(sid)))
+    return out
+
+
+def worker_message(g, t):
+    """The one message an adopted worker gets: its task, its hub, its coordinator and how to reach it."""
+    hub = g.get("path") or ""
+    coord = (roles_of(hub).get("coordinator") or [""])[0]
+    brief = os.path.join(hub, ".groove", "handoffs", t["id"] + ".brief.md")
+    folder = os.path.realpath(os.path.expanduser(t["worktree"] or t["repo"] or hub)) if hub else ""
+    parts = ["grooveherdr: this session is the worker for task {} ({}) of the groovespace {}, whose hub is {}.".format(
+        t["id"], t["title"] or "untitled", g.get("name") or os.path.basename(hub), hub)]
+    if os.path.isfile(brief):
+        parts.append("Its brief is {}.".format(brief))
+    if coord:
+        parts.append("Your coordinator is the session `{}`: message it by Claude Code session messaging (SendMessage "
+                     "to that name) when you're stuck or done, rather than guessing another session.".format(coord))
+    else:
+        parts.append("{} names no coordinator: report to its lead, or to the session `{}` by Claude Code session "
+                     "messaging (SendMessage to that name).".format(g.get("name") or "It", COORDINATOR))
+    if folder and folder != os.path.realpath(hub):
+        parts.append("Your task's record lives in the hub: don't write under `.groove/` where you run.")
+    parts.append("No reply needed.")
+    return " ".join(parts)
+
+
 def apply(report, agents, dry_run=False, chat_pane=None):
-    """Rename what plan() finds, and reload the chat when it's due. Lines for the tick's log."""
+    """Rename what plan() finds, tell adopted workers who their coordinator is, and reload the chat when it's due.
+    Lines for the tick's log."""
     st = load_state()
     cache = st.setdefault("seen", {})
     by_pane = {a.get("pane_id"): a for a in agents}
     lines = []
+    renamed = set()  # no second prompt to a pane this tick
     for pane, _, have, name in plan(report, agents, cache, chat_pane):
         if not ready(by_pane[pane]) or typed(pane):
             continue  # the next tick tries again
         if dry_run or herdr_call("agent", "prompt", pane, "/rename " + name)[0]:
+            renamed.add(pane)
             lines.append("named the session in {} {} (was {})".format(pane, name, repr(have) if have else "unnamed"))
+    told = st.setdefault("told", {})
+    for pane, sid, g, t, briefed in to_tell(report, agents, told, chat_pane):
+        if briefed:
+            told[sid] = {"task": t["id"], "at": time.time(), "briefed": True}
+            continue
+        if pane in renamed or not ready(by_pane[pane]) or typed(pane):
+            continue
+        if dry_run or herdr_call("agent", "prompt", pane, worker_message(g, t))[0]:
+            lines.append("told the session in {} it works on {} for {} (coordinator {})".format(
+                pane, t["id"], g.get("name"), (roles_of(g.get("path") or "").get("coordinator") or [COORDINATOR])[0]))
+            if not dry_run:
+                told[sid] = {"task": t["id"], "at": time.time()}
     due = st.get("reload_chat")
     if due and chat_pane and by_pane.get(chat_pane) and ready(by_pane[chat_pane]) and not typed(chat_pane):
         if dry_run or herdr_call("agent", "prompt", chat_pane, "/reload-plugins")[0]:

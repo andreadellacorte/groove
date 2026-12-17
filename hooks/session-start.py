@@ -7,8 +7,11 @@ Adds groove's context at session start, on resume and fork, after /clear and aft
   3. .groove/IDENTITY.md, unless the repo's CLAUDE.md already imports it
   4. this session's role, when the repo's `roles:` (written by grooveherdr) names it: its tab label or agent name,
      asked of herdr in the pane (#130). So a coordinator still knows it's the coordinator after /clear or compaction
+A task's worker outside its hub (a worktree, or a code repo with or without .groove/) gets a short worker note
+instead, naming its brief and its coordinator: from $GROOVE_WORKER, a task's worktree, or the session id on stdin
+matching an open task's `session:` in a known groovespace (lib/groove.py worker()).
 
-No network calls. Silent outside groove repos (no .groove/index.md).
+No network calls. Silent outside groove repos (no .groove/index.md), unless the session is a task's worker.
 Python 3.9 compatible.
 """
 from __future__ import annotations
@@ -28,7 +31,7 @@ sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
 WINDOWS = os.name == "nt"
 WINDOWS_RULE = ('On Windows, run the `python3 ...` commands skills give as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/py" ...`: '
                 '`python3` may be the Microsoft Store placeholder.')
-from groove import BELOW_2, NO_WINDOW, Frontmatter, below_2, capture, config, decisions, deviations_due, get, plugin_version, read, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
+from groove import BELOW_2, NO_WINDOW, Frontmatter, below_2, capture, config, coordinator, coordinator_line, decisions, deviations_due, get, plugin_version, read, remember_hub, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
 
 
 def python3_works() -> bool:
@@ -163,7 +166,14 @@ def status_lines(cfg: Frontmatter) -> str:
         nodes = sum(1 for d, _, fs in os.walk(full) for f in fs if f.endswith(".md") and f != "README.md")
         return "Graph: {} ({} nodes).".format(path, nodes)
 
-    for fn in (version, today_log, pending_capture, tasks, decided, graph):
+    def coordinated() -> str:
+        name, named = coordinator(ROOT)
+        if not named:
+            return ""
+        return ("Coordinator: the session `{}` (message it with SendMessage; `python3 \"{}/lib/groove.py\" coordinator` "
+                "looks it up from any folder).").format(name, PLUGIN_ROOT)
+
+    for fn in (version, today_log, pending_capture, tasks, decided, graph, coordinated):
         add(fn)
     return "## Status\n" + "\n".join(lines) if lines else ""
 
@@ -244,23 +254,41 @@ def build() -> str:
 
 
 def worker_note(task_id: str, hub: str) -> str:
-    """A worker in a task's worktree gets this instead of groove's context (#22): its record belongs in the hub."""
+    """A task's worker outside its hub gets this instead of groove's context (#22): its record belongs in the hub, and
+    it reports to the groovespace's coordinator, wherever it runs (a worktree, or a code repo without .groove/)."""
     where = hub or "the hub repo"
-    return ("<!-- groove {} -->\n\n# groove: worker for {}\n\nThis session is a herdr worker for task {}, in that task's "
-            "worktree. groove's daily loop isn't for this checkout: don't write or commit anything under `.groove/` "
-            "here (no daily log, no task edits), since the task branch must merge cleanly. Your brief is "
-            "`{}/.groove/handoffs/{}.brief.md`; write your report where it says, in the hub. The hub logs your work "
-            "when it parks the task.").format(plugin_version(), task_id, task_id, where, task_id)
+    worktree = os.path.isfile(os.path.join(ROOT, ".git"))  # a linked worktree has a .git file, not a folder
+    return ("<!-- groove {} -->\n\n# groove: worker for {}\n\nThis session is a herdr worker for task {}, in {}. groove's "
+            "daily loop isn't for this folder: don't create, write or commit anything under `.groove/` here (no daily "
+            "log, no task edits){}. Your brief is `{}/.groove/handoffs/{}.brief.md`; write your report where it says, "
+            "in the hub. The hub logs your work when it parks the task.\n\n{} If you're unsure, "
+            "`python3 \"{}/lib/groove.py\" coordinator {}` prints its name: don't guess.").format(
+        plugin_version(), task_id, task_id, "that task's worktree" if worktree else "`{}`".format(ROOT),
+        ", since the task branch must merge cleanly" if worktree else "", where, task_id, coordinator_line(hub),
+        PLUGIN_ROOT, hub or ".")
+
+
+def session_id() -> str:
+    """The Claude session id from the hook's JSON on stdin, "" without one."""
+    try:
+        if sys.stdin is None or sys.stdin.isatty():
+            return ""
+        data = json.loads(sys.stdin.read() or "{}")
+        return str(data.get("session_id") or "") if isinstance(data, dict) else ""
+    except Exception:
+        return ""
 
 
 def main() -> None:
-    if os.path.exists(os.path.join(ROOT, ".groove", "index.md")):
-        w = worker(ROOT)
-        if w:
-            note = worker_note(*w)
-            print(note if "--text" in sys.argv else json.dumps(
-                {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note}}))
-            return
+    groove_repo = os.path.exists(os.path.join(ROOT, ".groove", "index.md"))
+    w = worker(ROOT, session_id())
+    if w:
+        note = worker_note(*w)
+        print(note if "--text" in sys.argv else json.dumps(
+            {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note}}))
+        return
+    if groove_repo and not os.path.isfile(os.path.join(ROOT, ".git")):
+        remember_hub(ROOT)  # so a task's worker in a code repo can find this groovespace (lib/groove.py known_hubs)
     text = build()
     if not text:
         if "--text" in sys.argv:

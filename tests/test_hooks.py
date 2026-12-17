@@ -507,5 +507,59 @@ class WorkerWorktree(unittest.TestCase):
         self.assertIn("worker for GT-0009", out)
 
 
+class WorkerInCodeRepo(unittest.TestCase):
+    """A task's worker in a code repo with no .groove/ (GM-0004 in the monorepo) gets the worker note, naming its
+    coordinator: from $GROOVE_WORKER, or by its session id matching the task's `session:` in a known groovespace."""
+
+    def setUp(self):
+        self.state = Path(tempfile.mkdtemp(prefix="groove-state-")) / "groove"
+        self.env = {"GROOVE_STATE_DIR": str(self.state)}
+        self.hub = make_repo(with_section(INDEX, "roles:\n  coordinator: gs-lead"))
+        self.code = make_repo(None)
+        folder = self.hub / ".groove" / "tasks" / "tasks"
+        folder.mkdir(parents=True)
+        (folder / "gt-0004 - x.md").write_text("---\nid: GT-0004\ntitle: 'x'\nstatus: In Progress\nrepo: {}\n"
+                                               "worktree: ''\nsession: sess-4\n---\n".format(self.code))
+
+    def note(self, stdin, env=None):
+        out = run_hook(SESSION_START, stdin, self.code, extra_env=dict(self.env, **(env or {}))).stdout
+        return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out.strip() else ""
+
+    def test_the_hub_is_remembered_and_the_adopted_session_gets_its_note(self):
+        self.assertEqual(self.note({"session_id": "sess-4"}), "", "no known groovespace yet")
+        run_hook(SESSION_START, {}, self.hub, extra_env=self.env)
+        self.assertIn(os.path.realpath(str(self.hub)), json.loads((self.state / "hubs.json").read_text())["hubs"])
+        text = self.note({"session_id": "sess-4"})
+        self.assertIn("worker for GT-0004", text)
+        self.assertIn("Your coordinator is the session `gs-lead`", text)
+        self.assertIn("SendMessage", text)
+        self.assertIn("{}/.groove/handoffs/GT-0004.brief.md".format(os.path.realpath(str(self.hub))), text)
+        self.assertNotIn("/groove:daily-start", text)
+
+    def test_grooveherdrs_registry_counts_and_other_sessions_stay_silent(self):
+        reg = self.state.parent / "grooveherdr"
+        reg.mkdir(parents=True)
+        (reg / "groovespaces.json").write_text(json.dumps({"groovespaces": [str(self.hub)]}))
+        self.assertIn("`gs-lead`", self.note({"session_id": "sess-4"}))
+        self.assertEqual(self.note({"session_id": "someone-else"}), "")
+        self.assertEqual(self.note({}), "")
+
+    def test_the_env_marks_a_worker_without_groove(self):
+        text = self.note({}, {"GROOVE_WORKER": "GT-0004", "GROOVE_HUB": str(self.hub)})
+        self.assertIn("worker for GT-0004", text)
+        self.assertIn("`gs-lead`", text)
+
+    def test_no_coordinator_names_the_grooveherdr(self):
+        (self.hub / ".groove" / "index.md").write_text(INDEX)
+        text = self.note({}, {"GROOVE_WORKER": "GT-0004", "GROOVE_HUB": str(self.hub)})
+        self.assertIn("names no coordinator", text)
+        self.assertIn("`grooveherdr`", text)
+
+    def test_the_hub_names_its_coordinator_in_status(self):
+        out = run_hook(SESSION_START, {"session_id": "sess-4"}, self.hub, extra_env=self.env).stdout
+        self.assertIn("Coordinator: the session `gs-lead`", out)
+        self.assertNotIn("worker for", out, "a task's session in the hub itself is an ordinary groove session")
+
+
 if __name__ == "__main__":
     unittest.main()

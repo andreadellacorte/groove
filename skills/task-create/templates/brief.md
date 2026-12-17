@@ -8,6 +8,7 @@ A brief is what a worker needs to do a task without asking. The task itself is t
 Kind: <ship | scout>
 Repo: <absolute path of the repo>
 Worktree: <absolute path of the worktree> (branch <task-id>-<slug>)   ← only when the task has a worktree
+Coordinator: the session `<name>`: message it by Claude Code session messaging (SendMessage to that name). Ask it, not another session, when you're stuck or done.
 
 ## Goal
 What "done" means, in one or two sentences.

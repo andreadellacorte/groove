@@ -109,7 +109,8 @@ def tasks_of(root):
                         "parent": field(f, "parent_task_id"), "labels": list_field(f, "labels"),
                         "dependencies": list_field(f, "dependencies"),
                         "updated": field(f, "updated_date") or field(f, "created_date"),
-                        "summary": summary.group(1).strip() if summary else "", "archived": archived})
+                        "summary": summary.group(1).strip() if summary else "", "archived": archived,
+                        "session": field(f, "session"), "repo": field(f, "repo"), "worktree": field(f, "worktree")})
     return out
 
 
