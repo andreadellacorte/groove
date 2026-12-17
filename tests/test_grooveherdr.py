@@ -1548,7 +1548,10 @@ class SpaceBoard(unittest.TestCase):
         result, calls = self.board({"space": True, "running": False, "no_argv": True})
         self.assertEqual(result["board"], "restarted", "no header: a bare shell gets the board")
         result, calls = self.board({"space": True, "running": False})
-        self.assertFalse(any(c.startswith("pane read") for c in calls), "a shell in the foreground needs no screen")
+        if sys.platform == "win32":  # herdr lists only the shell over a live board there: the screen decides (#96)
+            self.assertTrue(any(c.startswith("pane read") for c in calls), calls)
+        else:
+            self.assertFalse(any(c.startswith("pane read") for c in calls), "a shell in the foreground needs no screen")
 
     def test_no_space_creates_nothing(self):
         result, _ = self.board({"space": False, "running": False})
@@ -4470,8 +4473,17 @@ class BoardPid(unittest.TestCase):
         self.world(["python"])
         self.assertTrue(self.s.board_running("w1:p2"), "no argv, no screen: the record says it runs")
         self.assertFalse(self.s.board_running("w9:p9"), "another pane")
-        self.world(["zsh"])
-        self.assertFalse(self.s.board_running("w1:p2"), "only a shell runs there: the board is gone, whatever the record")
+        windows = self.s.procs.WINDOWS
+        try:
+            self.s.procs.WINDOWS = False
+            self.world(["zsh"])
+            self.assertFalse(self.s.board_running("w1:p2"), "only a shell runs there: the board is gone, whatever the record")
+            self.s.procs.WINDOWS = True
+            self.world(["powershell"])
+            self.assertTrue(self.s.board_running("w1:p2"), "Windows lists only the shell over a live board (#96)")
+            self.assertFalse(self.s.board_running("w9:p9"), "Windows, another pane: no record, no header")
+        finally:
+            self.s.procs.WINDOWS = windows
         self.b.record_pid(False)
         self.assertEqual(json.loads(Path(self.b.pid_path()).read_text()), {})
 
