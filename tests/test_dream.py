@@ -275,6 +275,17 @@ class Groovehub(unittest.TestCase):
                       (self.repo / ".groove" / "memory" / "dreams" / (TODAY + ".md")).read_text())
         self.assertEqual(json.loads(self.hub("drafts", "--json").stdout), [])
 
+    def test_the_scrub_blocks_credentials_without_quoting_them(self):
+        token = "ghp_" + "a1B2" * 9
+        for text in ("try " + token, "Server=x;Password=hunter2secret;", "-----BEGIN RSA PRIVATE KEY-----",
+                     "AKIA" + "ABCDEFGHIJKLMNOP"):
+            f = self.repo / "c.md"
+            f.write_text("A thought.\n" + text + "\n")
+            r = self.hub("scrub", "--file", str(f))
+            self.assertNotEqual(r.returncode, 0, text)
+            self.assertIn("credential", r.stdout + r.stderr)
+            self.assertNotIn(token, r.stdout + r.stderr)
+
     def test_posts_as_the_agent_account(self):
         self.set_post("ask")
         index = self.repo / ".groove" / "index.md"

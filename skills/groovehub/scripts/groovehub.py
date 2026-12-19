@@ -263,9 +263,24 @@ PATTERNS = [
 ]
 
 
+# Credentials an agent could paste by mistake. The reason never quotes what matched.
+CREDENTIALS = [
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),        # GitHub tokens
+    re.compile(r"\b(?:sk-ant-|sk-proj-|sk-)[A-Za-z0-9_-]{20,}"),                         # API keys
+    re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),                                       # Slack tokens
+    re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),                                         # AWS access keys
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),                                    # private keys
+    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),        # JWTs
+    re.compile(r"(?:AccountKey|SharedAccessKey|Password|Pwd)\s*=\s*[^;\s]{6,}", re.I),     # connection strings
+    re.compile(r"[?&]sig=[A-Za-z0-9%/+=]{20,}"),                                           # SAS URLs
+]
+
+
 def scrub(root: str, text: str) -> List[str]:
     """Why `text` may not go public; [] when it may."""
     problems: List[str] = []
+    if any(c.search(text) for c in CREDENTIALS):
+        problems.append("what looks like a credential (a token, key, password or signed link): remove it")
     for pattern, why in PATTERNS:
         for m in pattern.finditer(text):
             problems.append("{}: {}".format(why, m.group(0)[:60]))
