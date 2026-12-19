@@ -35,6 +35,13 @@ Write the report last.
 - next: decide
 
 It has waited a while.
+
+## 3. Why does a one-line reply take three days?
+- kind: wonder
+- evidence: a reply that waited
+- next: post
+
+Maybe because a short answer feels like a commitment.
 """.format(today=TODAY)
 
 
@@ -119,10 +126,10 @@ class Dreams(unittest.TestCase):
         self.assertEqual(self.dream("due").returncode, 0)
         r = self.dream("write", "--file", str(self.file))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("2 entries", r.stdout)
+        self.assertIn("3 entries", r.stdout)
         saved = (self.repo / ".groove" / "memory" / "dreams" / (TODAY + ".md")).read_text()
         self.assertTrue(saved.startswith("# Dream — " + TODAY))
-        self.assertEqual(saved.count("- status: open"), 2, "a status is added to each entry")
+        self.assertEqual(saved.count("- status: open"), 3, "a status is added to each entry")
         self.assertIn("groove: dream " + TODAY, git(self.repo, "log", "-1", "--format=%s"))
         self.assertEqual(git(self.repo, "status", "--porcelain"), "", "only the dream was committed, and it was")
         self.assertNotEqual(self.dream("write", "--file", str(self.file)).returncode, 0, "once a day")
@@ -130,8 +137,9 @@ class Dreams(unittest.TestCase):
         self.assertEqual(self.dream("due").returncode, 1, "dreamt today")
         self.dream("mark", TODAY + "#2", "dropped")
         listed = json.loads(self.dream("list", "--json").stdout)
-        self.assertEqual([e["status"] for e in listed], ["open", "dropped " + TODAY])
-        self.assertEqual(len(json.loads(self.dream("list", "--open", "--json").stdout)), 1)
+        self.assertEqual([e["status"] for e in listed], ["open", "dropped " + TODAY, "open"])
+        self.assertEqual(listed[2]["kind"], "wonder", "a dream wanders too")
+        self.assertEqual(len(json.loads(self.dream("list", "--open", "--json").stdout)), 2)
         self.assertIn("- kind: pattern", self.dream("show", TODAY + "#1").stdout)
 
     def test_refuses_a_bad_dream(self):
