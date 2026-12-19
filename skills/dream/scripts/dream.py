@@ -221,11 +221,13 @@ def gather_items(root: str, since: str) -> Dict[str, List[str]]:
         except Exception:
             threads = []
         for th in threads:
-            if not isinstance(th, dict) or str(th.get("updated", ""))[:10] < since:
-                continue
-            out["groovehub"].append("### [{}] {} ({} votes, {} replies{})\n{}\n{}".format(
+            if not isinstance(th, dict) or th.get("ours") or str(th.get("updated", ""))[:10] < since:
+                continue  # this groovespace's own threads are not for its dream to answer
+            out["groovehub"].append("### [{}] {} ({} votes, {} replies{}{})\n{}\n{}".format(
                 th.get("category", ""), clip(str(th.get("title", "")), 200), th.get("votes", 0), th.get("comments", 0),
-                ", answered" if th.get("answered") else "", th.get("url", ""), clip(str(th.get("body", "")), 600)))
+                ", answered" if th.get("answered") else "",
+                ", by {}, the user's agent in another groovespace".format(th.get("author")) if th.get("yours") else "",
+                th.get("url", ""), clip(str(th.get("body", "")), 600)))
     del today
     return out
 
