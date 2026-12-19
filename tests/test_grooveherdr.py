@@ -4462,15 +4462,36 @@ class Coordination(unittest.TestCase):
         finally:
             os.environ["HERDR_PLUGIN_STATE_DIR"] = saved
         hook = subprocess.run([sys.executable, str(HERDR / "hooks" / "coordination.py")], capture_output=True,
-                              text=True, env=dict(self.env, CLAUDE_PLUGIN_ROOT=str(HERDR)))
+                              text=True, input="{}", env=dict(self.env, CLAUDE_PLUGIN_ROOT=str(HERDR)))
         context = json.loads(hook.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("- pending p1: upgrade window agreed for after its run (with Area two/coordinator), by ", context)
         self.assertIn("- pending p2: waiting for the export to finish", context)
         self.assertIn("done: p1", self.script("watch.py", "pending", "done", "p1", "--note", "upgraded").stdout)
         self.script("watch.py", "pending", "done", "p2")
         hook = subprocess.run([sys.executable, str(HERDR / "hooks" / "coordination.py")], capture_output=True,
-                              text=True, env=dict(self.env, CLAUDE_PLUGIN_ROOT=str(HERDR)))
+                              text=True, input="{}", env=dict(self.env, CLAUDE_PLUGIN_ROOT=str(HERDR)))
         self.assertEqual(hook.stdout, "", "nothing in flight: nothing said")
+
+    def test_before_a_compaction_the_summary_keeps_whats_agreed(self):
+        """#164: the grooveherdr's agreements with sessions survive the summary, pending items by ID."""
+        self.world()
+        self.script("watch.py", "pending", "add", "upgrade window agreed for after its run", "--with",
+                    "Area two/coordinator")
+        payload = json.dumps({"hook_event_name": "PreCompact", "trigger": "auto", "session_id": "s"})
+        hook = subprocess.run([sys.executable, str(HERDR / "hooks" / "coordination.py")], capture_output=True,
+                              text=True, input=payload, env=dict(self.env, CLAUDE_PLUGIN_ROOT=str(HERDR)))
+        self.assertEqual(hook.returncode, 0, hook.stderr)
+        self.assertFalse(hook.stdout.lstrip().startswith("{"), "plain text: the summary's instructions")
+        self.assertIn("doesn't have yet", hook.stdout)
+        self.assertIn("`watch.py pending add`", hook.stdout)
+        self.assertIn("p1 (upgrade window agreed for after its run)", hook.stdout)
+        self.assertIn("verbatim", hook.stdout)
+        self.script("watch.py", "pending", "done", "p1")
+        hook = subprocess.run([sys.executable, str(HERDR / "hooks" / "coordination.py")], capture_output=True,
+                              text=True, input=payload, env=dict(self.env, CLAUDE_PLUGIN_ROOT=str(HERDR)))
+        self.assertIn("no pending items are open now", hook.stdout, "the agreements part stays: it's what's at risk")
+        entries = json.loads((HERDR / "hooks" / "hooks.json").read_text())["hooks"]["PreCompact"]
+        self.assertEqual([e.get("matcher") for e in entries], [None], "manual, auto and idle compaction alike")
 
     def test_the_hook_is_registered(self):
         hooks = json.loads((HERDR / "hooks" / "hooks.json").read_text())["hooks"]["SessionStart"][0]
@@ -4486,8 +4507,8 @@ class Coordination(unittest.TestCase):
                 self.assertIn('"${{CLAUDE_PLUGIN_ROOT}}/hooks/{}"'.format(f.name).replace('"', '\\"'), text)
 
 
-class Shape(unittest.TestCase):
-    """shape.py (#121): "show me my setup" and "suggest a layout", proposals only."""
+class ShapeFixture(unittest.TestCase):
+    """shape.py's fixture: two groovespaces with sessions in several spaces, transcripts, keep-alive and timed."""
 
     NOW = 1_800_000_000.0
 
@@ -4547,6 +4568,11 @@ class Shape(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
 
+
+
+class Shape(ShapeFixture):
+    """shape.py (#121): "show me my setup" and "suggest a layout", proposals only."""
+
     def test_show_is_one_picture(self):
         out = self.shape("show")
         self.assertIn("notes ({}) · spaces: notes, notes-planning · roles: not set".format(
@@ -4596,6 +4622,176 @@ class Shape(unittest.TestCase):
         self.assertIn("make t5 weekly: timed.py add --days fri --at 15:00 --to week-prep", weekly[0]["change"])
         self.assertTrue(any(x["kind"] == "keep-alive" and "outreach" in x["change"] for x in found))
         self.assertIn("— idle, last active 6 days ago", self.shape("suggest"), "text: each change with its reason")
+
+
+def usage_line(model, tokens, **extra):
+    """A transcript's assistant reply with its usage, as Claude Code writes it."""
+    return json.dumps(dict({"type": "assistant", "message": {"model": model, "role": "assistant", "content": [], "usage": {
+        "input_tokens": 10, "cache_read_input_tokens": tokens - 1010, "cache_creation_input_tokens": 500,
+        "output_tokens": 500}}}, **extra))
+
+
+class Compaction(unittest.TestCase):
+    """compaction.py (#161): the window and idle compaction a folder's settings give a session, and setting them."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import compaction
+        self.c = compaction
+        self.t = Path(tempfile.mkdtemp())
+        self.user = self.t / "claude"
+        self.user.mkdir()
+        self.folder = self.t / "notes"
+        (self.folder / ".claude").mkdir(parents=True)
+
+    def write(self, path, data):
+        Path(path).write_text(json.dumps(data))
+
+    def window(self, model="claude-haiku-5-5"):
+        r = self.c.resolved(str(self.folder), model, str(self.user))
+        return r["window"], r["window_from"]
+
+    def test_sizes(self):
+        for given, want in (("200k", 200000), ("1m", 1000000), ("400000", 400000), ("250", 250000), ("auto", "auto"),
+                            ("1.5M", 1500000), (300000, 300000)):
+            self.assertEqual(self.c.parse_tokens(given), want, given)
+        for bad in ("99k", "50", "lots", ""):
+            with self.assertRaises(ValueError, msg=bad):
+                self.c.parse_tokens(bad)
+        self.assertEqual([self.c.tokens(n) for n in (812345, 1000000, 1200000)], ["812k", "1M", "1.2M"])
+
+    def test_settings_files_as_claude_code_reads_them(self):
+        """The cases checked against Claude Code 2.1.351 (/context in a scratch folder, the user's file pinning 1M)."""
+        self.write(self.user / "settings.json", {"modelSettings": {"claude-haiku-5-5": {"autoCompactWindow": 1000000,
+                                                                                        "effortLevel": "high"}}})
+        local, project = self.folder / ".claude" / "settings.local.json", self.folder / ".claude" / "settings.json"
+        self.assertEqual(self.window(), (1000000, "user"))
+        self.write(local, {"modelSettings": {"claude-haiku-5-5": {"autoCompactWindow": 200000}}})
+        self.assertEqual(self.window(), (200000, "local"))
+        local.unlink()
+        self.write(project, {"autoCompactWindow": 300000})
+        self.assertEqual(self.window(), (300000, "project"), "a closer file's top level beats the user's per-model value")
+        self.write(project, {"modelSettings": {"claude-haiku-5-5": {"effortLevel": "low"}}})
+        self.assertEqual(self.window(), (1000000, "user"), "an entry with no window leaves it to the next file")
+        self.write(project, {"modelSettings": {"claude-haiku-5-5": {"autoCompactWindow": 300000}}})
+        self.write(local, {"modelSettings": {"claude-haiku-5-5": {"autoCompactWindow": 250000}}})
+        self.assertEqual(self.window(), (250000, "local"), "local before project")
+        local.unlink()
+        self.write(project, {"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 300000}}})
+        self.assertEqual(self.window(), (1000000, "user"), "another model's entry")
+        self.write(project, {"modelSettings": {"claude-haiku-5-5": {"autoCompactWindow": "auto"}}})
+        self.assertEqual(self.window(), ("auto", "project"))
+        self.write(project, {"autoCompactWindow": 300000, "modelSettings": {"claude-haiku-5-5": {
+            "autoCompactWindow": 500000}}})
+        self.assertEqual(self.window("claude-haiku-5-5[1m]"), (500000, "project"),
+                         "within one file the model's entry wins, and [1m] is the same model")
+        project.unlink()
+        self.assertEqual(self.window("claude-sonnet-5-5"), ("auto", "default"))
+
+    def test_idle_compaction_is_on_unless_a_file_says_off(self):
+        self.assertEqual(self.c.resolved(str(self.folder), "", str(self.user))["idle"], True)
+        self.write(self.user / "settings.json", {"idleCompaction": False})
+        r = self.c.resolved(str(self.folder), "", str(self.user))
+        self.assertEqual((r["idle"], r["idle_from"]), (False, "user"))
+        self.write(self.folder / ".claude" / "settings.local.json", {"idleCompaction": True})
+        r = self.c.resolved(str(self.folder), "", str(self.user))
+        self.assertEqual((r["idle"], r["idle_from"]), (True, "local"))
+
+    def test_context_is_the_last_replys_tokens(self):
+        tx = self.t / "s.jsonl"
+        tx.write_text("\n".join([usage_line("claude-opus-5-5", 300000), usage_line("claude-opus-5-5", 812000),
+                                  usage_line("claude-haiku-5-5", 50000, isSidechain=True),
+                                  usage_line("<synthetic>", 5), '{"type":"user","message":{"content":"hi"}}']) + "\n")
+        self.assertEqual(self.c.context_of(str(tx)), ("claude-opus-5-5", 812000))
+        self.assertEqual(self.c.context_of(str(self.t / "missing.jsonl")), ("", None))
+
+    def cli(self, *args):
+        # no global git ignore from this machine: Claude Code adds **/.claude/settings.local.json to it
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, XDG_CONFIG_HOME=str(self.t / "xdg"))
+        return subprocess.run([sys.executable, str(SCRIPTS / "compaction.py")] + list(args) +
+                              ["--claude-dir", str(self.user)], capture_output=True, text=True, env=env)
+
+    def test_set_writes_the_folder_and_keeps_it_out_of_git(self):
+        shutil.rmtree(self.folder)
+        make_repo(self.folder, "---\ngroove-version: 3.1.0\n---\n")
+        local = self.folder / ".claude" / "settings.local.json"
+        local.parent.mkdir()
+        self.write(local, {"permissions": {"allow": ["Bash(ls)"]},
+                           "modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 900000}}})
+        r = self.cli("set", str(self.folder), "--window", "200k", "--idle", "on", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("would set autoCompactWindow: 200000", r.stdout)
+        self.assertIn("claude-opus-5-5", json.loads(local.read_text())["modelSettings"], "a dry run writes nothing")
+        r = self.cli("set", str(self.folder), "--window", "200k", "--idle", "on")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = json.loads(local.read_text())
+        self.assertEqual(data, {"permissions": {"allow": ["Bash(ls)"]}, "autoCompactWindow": 200000,
+                                "idleCompaction": True}, "its own per-model window would beat it: removed")
+        self.assertIn("per-model windows removed (claude-opus-5-5)", r.stdout)
+        self.assertIn("kept out of git", r.stdout)
+        self.assertEqual(self.c.resolved(str(self.folder), "claude-opus-5-5", str(self.user))["window"], 200000)
+        self.assertEqual(subprocess.run(["git", "-C", str(self.folder), "status", "--porcelain"], capture_output=True,
+                                        text=True).stdout, "", "git doesn't see it")
+        again = self.cli("set", str(self.folder), "--window", "default")
+        self.assertNotIn("kept out of git", again.stdout, "ignored already: nothing added twice")
+        self.assertNotIn("autoCompactWindow", json.loads(local.read_text()))
+        check = self.cli("check", str(self.folder))
+        self.assertIn("auto-compact window auto (400k) (default settings), idle compaction on (local settings)",
+                      check.stdout)
+
+    def test_set_refuses_what_claude_code_wouldnt_take(self):
+        self.assertIn("at least 100k", self.cli("set", str(self.folder), "--window", "50k").stderr)
+        self.assertIn("needs --window, --idle", self.cli("set", str(self.folder)).stderr)
+        (self.folder / ".claude" / "settings.local.json").write_text("[1, 2]")
+        self.assertIn("isn't a JSON object", self.cli("set", str(self.folder), "--idle", "on").stderr)
+        self.assertIn("no groovespace or folder called nowhere", self.cli("set", "nowhere", "--idle", "on",
+                                                                          "--registry", str(self.t / "r.json")).stderr)
+
+
+class ShapeCompaction(ShapeFixture):
+    """#161: suggest proposes a window per folder from its sessions' roles, and idle compaction where it's off."""
+
+    def setUp(self):
+        super().setUp()
+        t = self.t
+        report = json.loads((t / "report.json").read_text())
+        notes, api = report["groovespaces"]
+        for a in notes["agents_detail"]:  # a desk with a plain name
+            if a["pane_id"] == "w2:p1":
+                a["tab"], a["name"] = "planner", "planner"
+        notes["roles"] = {"coordinator": ["lead"], "loops": ["old-draft"], "desks": ["planner"]}
+        api["roles"] = {"coordinator": ["main"], "loops": [], "desks": []}
+        (t / "report.json").write_text(json.dumps(report))
+        (t / "claude" / "settings.json").write_text(json.dumps({"idleCompaction": False, "modelSettings": {
+            "claude-opus-5-5": {"autoCompactWindow": 1000000}}}))
+        for sid, model, n in (("s-w1-p1", "claude-opus-5-5", 150000), ("s-w2-p1", "claude-opus-5-5", 620000),
+                              ("s-w2-p2", "claude-opus-5-5", 812000), ("s-w3-p1", "claude-haiku-5-5", 90000)):
+            f = t / "claude" / "projects" / "-x" / (sid + ".jsonl")
+            mtime = f.stat().st_mtime
+            f.write_text(usage_line(model, n) + "\n")
+            os.utime(f, (mtime, mtime))
+
+    def test_show_names_each_sessions_context(self):
+        self.assertRegex(self.shape("show"), r"old-draft\s+loop\s+○ idle · last active 6 days ago · 812k of 1M context")
+
+    def test_suggest_proposes_windows_and_idle_compaction(self):
+        found = json.loads(self.shape("suggest", "--json"))
+        compact = [x for x in found if x["kind"] == "compact"]
+        self.assertEqual(len(compact), 1, "api's coordinator is on auto (400k): nothing to propose")
+        self.assertEqual(compact[0]["change"], "compact the sessions in notes at 200k (compaction.py set notes "
+                                               "--window 200k)")
+        reason = compact[0]["reason"]
+        self.assertIn("a loop re-sends its whole context on every tick: ", reason)
+        self.assertIn("old-draft (loop) has 812k in context, of a 1M window (user settings)", reason)
+        self.assertIn("lead (coordinator), planner (desk) share the folder, so they compact at 200k too", reason)
+        self.assertIn("a herdr restart resumes them all", reason)
+        idle = [x for x in found if x["kind"] == "idle-compact"]
+        idle = {x["change"]: x["reason"] for x in idle}
+        notes = idle.pop("turn idle compaction on in notes (compaction.py set notes --idle on)")
+        self.assertIn("it's off (user settings)", notes)
+        self.assertIn("planner has 620k in context, idle 4 days", notes)
+        self.assertEqual(list(idle), ["turn idle compaction on in api (compaction.py set api --idle on)"])
+        self.assertNotIn("in context", list(idle.values())[0], "api's coordinator is small: no evidence to name")
 
 
 class BoardPid(unittest.TestCase):

@@ -4,6 +4,20 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-19
+
+**Upgrading:** nothing to migrate. With groove 3.2.0, compaction keeps groove's records too.
+
+### ✨ New
+
+- **"Suggest a layout" proposes when each role's sessions compact (#161).** A session re-sends its whole context on every turn, so a loop that ticks every 20 minutes with 800k tokens in it spends 800k a tick.
+  - `shape.py show` gives each session's context, of its auto-compact window ("812k of 1M context"). Both come from its Claude transcript's last reply and from its folder's settings.
+  - `shape.py suggest` proposes a window per folder from the roles of its sessions: a loop at 200k, a coordinator or a desk at 400k. Workers are left alone, being short-lived. When sessions share a folder they share its window, and the proposal says who shares it.
+  - It proposes idle compaction where it's off and a coordinator or a desk sits idle between uses, naming the large ones. Once a session's prompt cache has expired, its next prompt re-reads all of it.
+- **`compaction.py check | set <groovespace or folder> [--window <size>|auto|default] [--idle on|off|default]`** applies the one you say yes to. It writes the folder's `.claude/settings.local.json`, removes that file's own per-model windows (which would beat it), and keeps the file out of git (`.git/info/exclude`, when nothing ignores it already). `check` shows what a session there gets, and from which file.
+  - **What Claude Code does, checked on 2.1.351.** It reads the local, project and user settings files in that order, and the first that sets a window wins. Within one file, a model's `modelSettings` entry beats the top level. `"auto"` is 400k on 1M models.
+  - **When it applies.** A session reads its window when it starts, so a herdr restart resumes them all with the new one. `/autocompact` applies at once, but saves its value in your user settings for every session on that model.
+- **The grooveherdr's agreements survive compaction.** Before `/compact`, auto or idle compaction, its coordination hook tells the summary three things: keep any agreement `watch.py pending` doesn't have yet (which session, what, by when), keep the user's words for what isn't relayed or recorded, and refer to the pending items by ID.
 ## [0.31.1] - 2026-12-19
 
 ### 🐛 Fixed
