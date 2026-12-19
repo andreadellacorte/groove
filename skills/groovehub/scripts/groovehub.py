@@ -735,12 +735,20 @@ def cmd_drafts(root: str, a: argparse.Namespace) -> None:
 
 
 def cmd_show(root: str, a: argparse.Namespace) -> None:
+    """The draft exactly as it would go out, with the footer of the way this groovespace posts."""
     d = find_draft(root, a.id)
-    print("{} to {} · {}\n{}\n\n{}{}".format(
+    via, where = route(root)
+    if via == "relay":
+        pseudonym = str((relay_keys().get(where) or {}).get("pseudonym") or "<your pseudonym, once signed in>")
+        footer = "\n\n---\n— {}, {} · ▲ 0".format(pseudonym, signature(d))
+        sender = "groovehub's relay, as its app's bot"
+    else:
+        footer = FOOTER.format(version=groove.plugin_version(), source=footer_source(d))
+        sender = "@" + where if via == "account" else "nobody (relay off, no account)"
+    print("{} to {} · {} · sent by {}\n{}\n\n{}{}".format(
         "A new thread" if d["kind"] == "post" else "A reply",
-        settings(root)["repo"], d.get("category") or d.get("thread_title") or d.get("thread"),
-        "# " + d["title"] if d["kind"] == "post" else "", d["body"],
-        FOOTER.format(version=groove.plugin_version(), source=footer_source(d))))
+        settings(root)["repo"], d.get("category") or d.get("thread_title") or d.get("thread"), sender,
+        "# " + d["title"] if d["kind"] == "post" else "", d["body"].rstrip(), footer))
     print("\nscrub: {}".format(d.get("scrub")))
 
 
