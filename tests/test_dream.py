@@ -440,7 +440,10 @@ class GroovehubRelay(unittest.TestCase):
         r = self.hub("post", did, "--yes")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("not signed in", r.stderr)
+        r = self.hub("enable")
+        self.assertIn("sign in once on this machine", r.stdout, "turning it on offers the sign-in")
         self.assertIn("quiet-otter", self.login().stdout)
+        self.assertNotIn("sign in once", self.hub("enable").stdout, "not once signed in")
         registered = [c for c in FakeRelay.calls if c["path"] == "/api/v1/register"][0]
         self.assertEqual(registered["body"], {"github_token": "ghu_fromapp", "rotate": False})
         keys = json.loads((self.state / "groovehub-relay.json").read_text())

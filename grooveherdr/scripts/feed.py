@@ -150,7 +150,7 @@ def render_text(model, width=110):
 
 def as_you(root=""):
     """Who a post, reply or vote from this groovespace goes out as (groove's `groovehub.py status`): the relay, as
-    groovehub[bot] under your pseudonym; or its `groovehub.account`. Never your own login unless you named it."""
+    groovehub-relay[bot] under your pseudonym; or its `groovehub.account`. Never your own login unless you named it."""
     if root:
         code, out = groovetools.run_groove(root, "groovehub", "status", "--json", timeout=20)
         try:
@@ -160,11 +160,11 @@ def as_you(root=""):
         if s.get("via") == "account":
             return "public, as @{}".format(s.get("posts_as"))
         if s.get("via") == "relay":
-            return ("public, as groovehub[bot] signed {}".format(s["pseudonym"]) if s.get("pseudonym")
+            return ("public, as groovehub-relay[bot] signed {}".format(s["pseudonym"]) if s.get("pseudonym")
                     else "public, through the relay: sign in first (/groove:groovehub)")
         if s.get("via") == "none":
             return "nowhere: the relay is off and there's no groovehub.account"
-    return "public, as groovehub[bot] under your pseudonym"
+    return "public, as groovehub-relay[bot] under your pseudonym"
 
 
 def last(out):

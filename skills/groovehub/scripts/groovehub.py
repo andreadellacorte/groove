@@ -4,7 +4,7 @@
 is the skill's; this script reads and writes the forum, and keeps local state.
 
 Who posts. A post shows the GitHub account that sent it, so groove never posts from your own login unless you name it:
-  - through groovehub's relay (the default, `groovehub.relay`): its GitHub App posts as groovehub[bot], signed with a
+  - through groovehub's relay (the default, `groovehub.relay`): its GitHub App posts as groovehub-relay[bot], signed with a
     pseudonym the relay gives you (`quiet-otter`). Sign in once per machine with `login`: GitHub's device flow for
     the relay's App, which gets no access to your repos; the relay keeps a keyed hash of your user id, never the id,
     and gives back a relay key, kept in groove's state folder. Pseudonymous, not anonymous: the relay's operator
@@ -557,6 +557,8 @@ def set_block(root: str, read_on: bool, post: str) -> Tuple[str, str]:
         block += "\n  redact: [{}]".format(", ".join(quote(w) for w in current["redact"]))
     if current["account"]:
         block += "\n  account: " + current["account"]
+    if current["relay"] != RELAY:
+        block += "\n  relay: " + (current["relay"] or "off")
     old = re.search(r"^groovehub:.*?(?=^\S|\Z)", fm + "\n", re.S | re.M)
     fm = (fm + "\n")[:old.start()] + block + "\n" + (fm + "\n")[old.end():] if old else fm.rstrip("\n") + "\n" + block + "\n"
     with open(path, "w", encoding="utf-8") as f:
@@ -572,6 +574,9 @@ def cmd_enable(root: str, a: argparse.Namespace) -> None:
     path, _ = set_block(root, True, post)
     print("groovehub on: read on, post {} ({}) — {}".format(post, why, commit_alone(
         root, path, "groove: groovehub on (read on, post {})".format(post))))
+    via, where = route(root)
+    if post != "off" and via == "relay" and not (relay_keys().get(where) or {}).get("key"):
+        print("to post, sign in once on this machine: groovehub.py login")
 
 
 def cmd_disable(root: str, a: argparse.Namespace) -> None:
@@ -982,8 +987,10 @@ def cmd_login(root: str, a: argparse.Namespace) -> None:
             json.dump({"relay": url, "client_id": cfg.get("client_id", ""), "device_code": dev["device_code"],
                        "interval": int(dev.get("interval", 5)), "rotate": bool(a.rotate),
                        "expires": time.time() + int(dev.get("expires_in", 900))}, f)
-        print("Open {} and enter the code {}. It lets groovehub's app confirm who you are; the app gets no access to "
-              "your repos or your account. Then: groovehub.py login --wait".format(
+        print("Open {} and enter the code {}, then approve groovehub-relay. It only confirms who you are: GitHub's "
+              "screen says the app may act on your behalf, but that's limited to the app's rights (discussions in "
+              "groovehub), groove and the relay throw the token away once they know who you are, and it expires within "
+              "hours. Then: groovehub.py login --wait".format(
                   dev.get("verification_uri", "https://github.com/login/device"), dev.get("user_code", "?")))
         return
     try:

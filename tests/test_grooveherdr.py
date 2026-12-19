@@ -5698,7 +5698,7 @@ class Feed(Isolated):
         answers = {"relay": {"via": "relay", "pseudonym": "quiet-otter", "posts_as": "quiet-otter"},
                    "out": {"via": "relay", "pseudonym": "", "posts_as": ""},
                    "account": {"via": "account", "posts_as": "a-bot"}}
-        for case, want in (("relay", "public, as groovehub[bot] signed quiet-otter"),
+        for case, want in (("relay", "public, as groovehub-relay[bot] signed quiet-otter"),
                            ("out", "public, through the relay: sign in first (/groove:groovehub)"),
                            ("account", "public, as @a-bot")):
             with mock.patch.object(self.f.groovetools, "run_groove", lambda *a, **k: (0, json.dumps(answers[case]))):
