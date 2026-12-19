@@ -7,10 +7,11 @@ between marker lines, and nothing outside it is touched:
     the runner in grooveherdr's config folder (runner.py) so it keeps working after `herdr plugin update`
   - the Agents panel sorted by priority, so agents that need you come first (left out if config.toml
     already has a [ui] table, which can only be defined once)
-  - with `sidebar on` ("use grooveherdr's sidebar"): the grooveboard, the board in herdr's sidebar (sidebar.py):
+  - the grooveboard, the board in herdr's sidebar (sidebar.py), on unless `sidebar off` turned it off (0.34.0):
     the agents part as the board, a click on a session going to it, and the spaces part as herdr's own line a
-    space, to drag small (`[ui.sidebar.agents]` and `[ui.sidebar.spaces]`), filled in by the board. Refused while another plugin's sidebar rows are in config.toml (a table can only be
-    defined once). `sidebar off` takes them out and clears what was published
+    space, to drag small (`[ui.sidebar.agents]` and `[ui.sidebar.spaces]`), filled in by the board. Left out while
+    another plugin's sidebar rows are in config.toml (a table can only be defined once), and `sidebar on` is
+    refused then. `sidebar off` takes them out and clears what was published; `sidebar on` puts them back
 
 The tab-bar entry is a `[[ui.tab_bar_right]]` table. When config.toml sets `tab_bar_right` as an inline array
 under [ui] (`tab_bar_right = [{ type = "zoom" }, ...]`), TOML can't take both, so install first rewrites that
@@ -176,13 +177,14 @@ def other_sidebar(text):
 
 
 def sidebar_setting(value=None):
-    """grooveherdr's `sidebar` setting (watch.json in its config folder); saved when a value is given."""
+    """grooveherdr's `sidebar` setting (watch.json in its config folder), on unless turned off (0.34.0); saved when
+    a value is given."""
     import watch
     s = watch.load(watch.settings_path(), {})
     if value is not None:
         s["sidebar"] = bool(value)
         watch.save(watch.settings_path(), s)
-    return bool(s.get("sidebar"))
+    return s.get("sidebar", True) is not False
 
 
 def has_ui_table(text):
@@ -279,6 +281,9 @@ def main():
         return
     if a.cmd == "install":
         print(set_home(a.home))
+        if want_sidebar and other_sidebar(base):
+            print("the grooveboard left out: config.toml has another plugin's sidebar rows ([ui.sidebar.agents] or "
+                  "[ui.sidebar.spaces]); take them out, then `setup.py sidebar on`")
     if a.cmd == "sidebar":
         sidebar_setting(a.state == "on")
         if a.state == "off":
