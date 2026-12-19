@@ -118,7 +118,7 @@ def run_groove(root: str, script: str, *args: str, timeout: float = 120) -> Tupl
 
 def hub_config(root: str) -> Dict[str, Any]:
     """The `groovehub:` block of .groove/index.md: {"configured", "read", "post", "repo", "account"}. A missing key
-    is off; no account means posts go out as the user's own GitHub login."""
+    is off; with no account, posts go through groovehub's relay (groove 4.0), never as the user's own login."""
     out: Dict[str, Any] = {"configured": False, "read": False, "post": "off", "repo": "", "account": ""}
     text = read(os.path.join(root or "", ".groove", "index.md"))
     front = re.match(r"\ufeff?---[ \t]*\n(.*?)\n---", text, re.S)

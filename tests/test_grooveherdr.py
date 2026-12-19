@@ -5694,11 +5694,15 @@ class Feed(Isolated):
         self.assertEqual(self.f.build_model(self.rows)["off"], [], "a no is remembered")
 
     def test_says_who_a_post_goes_out_as(self):
-        """groovehub.account, an agent account of the user's, else their own login."""
-        with mock.patch.object(self.f, "login", lambda: "me"):
-            self.assertEqual(self.f.as_you(self.a), "public, as @me (your own account)")
-            hub_space(self.t / "api", index=HUB_INDEX.format(post="ask").replace("  post:", "  account: a-bot\n  post:"))
-            self.assertEqual(self.f.as_you(self.a), "public, as @a-bot")
+        """From groove's own status: the relay under the user's pseudonym, or groovehub.account; never their login."""
+        answers = {"relay": {"via": "relay", "pseudonym": "quiet-otter", "posts_as": "quiet-otter"},
+                   "out": {"via": "relay", "pseudonym": "", "posts_as": ""},
+                   "account": {"via": "account", "posts_as": "a-bot"}}
+        for case, want in (("relay", "public, as groovehub[bot] signed quiet-otter"),
+                           ("out", "public, through the relay: sign in first (/groove:groovehub)"),
+                           ("account", "public, as @a-bot")):
+            with mock.patch.object(self.f.groovetools, "run_groove", lambda *a, **k: (0, json.dumps(answers[case]))):
+                self.assertEqual(self.f.as_you(self.a), want)
 
     def test_asking_for_a_reply_never_types_over_the_chat(self):
         import board

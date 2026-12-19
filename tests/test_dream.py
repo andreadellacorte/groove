@@ -6,8 +6,10 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import unittest
 from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from helpers import MIGRATIONS, ROOT, SKILLS, git, make_repo, run_hook, with_section, INDEX, SESSION_START
@@ -184,7 +186,7 @@ class Groovehub(unittest.TestCase):
             with open({calls!r}, "a") as f:
                 f.write(json.dumps(args + ["GH_TOKEN=" + os.environ.get("GH_TOKEN", "")]) + "\\n")
             if args[:2] == ["auth", "token"]:
-                print("tok-" + args[-1]) if "agent-x" in args else sys.exit(1)
+                print("tok-" + args[-1]) if "nobody" not in args else sys.exit(1)
                 sys.exit(0)
             q = next((a[6:] for a in args if a.startswith("query=")), "")
             if "discussionCategories" in q:
@@ -207,15 +209,17 @@ class Groovehub(unittest.TestCase):
             print(json.dumps({{"data": out}}))
             """).format(python=sys.executable, calls=str(self.calls)))
         gh.chmod(0o755)
-        self.env = {"PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", ""), "GROOVE_GITHUB_LOGIN": "me"}
+        self.env = {"PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", ""), "GROOVE_GITHUB_LOGIN": "me",
+                    "GROOVE_STATE_DIR": tempfile.mkdtemp(prefix="groove-state-")}
 
     def hub(self, *args):
         return run(HUB, self.repo, *args, env=self.env)
 
-    def set_post(self, post):
+    def set_post(self, post, route="  relay: off\n  account: me"):
+        """These tests post through gh, as an account; GroovehubRelay covers the relay."""
         (self.repo / ".groove" / "index.md").write_text(with_section(
             with_section(INDEX, "graph:\n  path: .groove/memory/graph"),
-            "groovehub:\n  repo: o/r\n  read: on\n  post: " + post))
+            "groovehub:\n  repo: o/r\n  read: on\n  post: " + post + ("\n" + route if route else "")))
 
     def draft(self, body, title="Write the report last", source=""):
         f = Path(tempfile.mkdtemp()) / "b.md"
@@ -289,7 +293,7 @@ class Groovehub(unittest.TestCase):
     def test_posts_as_the_agent_account(self):
         self.set_post("ask")
         index = self.repo / ".groove" / "index.md"
-        index.write_text(index.read_text().replace("  post: ask", "  post: ask\n  account: agent-x"))
+        index.write_text(index.read_text().replace("  account: me", "  account: agent-x"))
         did = self.draft("Workers that write their report last get parked first time.").stdout.split()[0]
         r = self.hub("post", did, "--yes")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -321,6 +325,187 @@ class Groovehub(unittest.TestCase):
         self.assertEqual(json.loads(self.hub("status", "--json").stdout)["replies"], 0)
         self.assertEqual(self.hub("vote", "D9").returncode, 1, "post: ask needs --yes for a vote too")
         self.assertEqual(self.hub("vote", "D9", "--yes").returncode, 0)
+
+
+class FakeRelay(BaseHTTPRequestHandler):
+    """groovehub's relay and GitHub's device flow, on one local port."""
+    calls = []
+    answers = {}
+
+    def log_message(self, *a):
+        pass
+
+    def reply(self, status, body):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def handle_any(self, method):
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n).decode() if n else ""
+        body = json.loads(raw) if raw.startswith("{") else dict(p.split("=", 1) for p in raw.split("&") if "=" in p)
+        FakeRelay.calls.append({"method": method, "path": self.path, "body": body,
+                                "auth": self.headers.get("Authorization", "")})
+        path = self.path.split("?")[0]
+        if path in FakeRelay.answers:
+            return self.reply(*FakeRelay.answers[path])
+        if path == "/login/device/code":
+            return self.reply(200, {"device_code": "dc1", "user_code": "WXYZ-1234", "interval": 0, "expires_in": 30,
+                                    "verification_uri": "https://github.com/login/device"})
+        if path == "/login/oauth/access_token":
+            tries = sum(1 for c in FakeRelay.calls if c["path"] == path)
+            return self.reply(200, {"error": "authorization_pending"} if tries < 2 else {"access_token": "ghu_fromapp"})
+        if path == "/api/v1/config":
+            return self.reply(200, {"client_id": "Iv1.cid", "repo": "o/r", "closed": False,
+                                    "categories": ["General", "Ideas", "Wonderings"]})
+        if path == "/api/v1/register":
+            return self.reply(200, {"key": "rk-" + ("2" if body.get("rotate") else "1"), "pseudonym": "quiet-otter"})
+        if path.startswith("/api/v1/") and method == "POST" and not self.headers.get("Authorization", "").startswith("Bearer rk-"):
+            return self.reply(401, {"error": "relay key not valid"})
+        if path == "/api/v1/post":
+            return self.reply(200, {"id": "D7", "number": 7, "url": "https://github.com/o/r/discussions/7"})
+        if path == "/api/v1/reply":
+            return self.reply(200, {"id": "DC3", "url": "https://github.com/o/r/discussions/5#c3", "thread": 5})
+        if path == "/api/v1/vote":
+            return self.reply(200, {"votes": 4})
+        if path == "/api/v1/retract":
+            return self.reply(200, {"ok": True})
+        if path == "/api/v1/edit":
+            return self.reply(200, {"url": "https://github.com/o/r/discussions/7"})
+        if path == "/api/v1/threads":
+            return self.reply(200, {"fetched": "now", "threads": [
+                {"id": "D7", "number": 7, "title": "Ours", "url": "u7", "category": "Wonderings", "author": "quiet-otter",
+                 "created": "2026-12-19T10:00:00Z", "updated": "2026-12-19T11:00:00Z", "votes": 4, "comments": 1,
+                 "answered": False, "body": "b"},
+                {"id": "D5", "number": 5, "title": "Theirs", "url": "u5", "category": "Ideas", "author": "brave-heron",
+                 "created": "2026-12-18T10:00:00Z", "updated": "2026-12-18T11:00:00Z", "votes": 1, "comments": 0,
+                 "answered": False, "body": "c"}]})
+        if path == "/api/v1/comments":
+            return self.reply(200, {"comments": [{"thread": 7, "title": "Ours", "id": "K9", "url": "u7#k9",
+                                                  "author": "brave-heron", "created": "2026-12-19T12:00:00Z",
+                                                  "body": "Same here"}]})
+        return self.reply(404, {"error": "no such route"})
+
+    def do_GET(self):
+        self.handle_any("GET")
+
+    def do_POST(self):
+        self.handle_any("POST")
+
+
+class GroovehubRelay(unittest.TestCase):
+    """Posting through groovehub's relay: no one's own GitHub login, and no gh at all."""
+
+    def setUp(self):
+        FakeRelay.calls, FakeRelay.answers = [], {}
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeRelay)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+        url = "http://127.0.0.1:{}".format(self.server.server_address[1])
+        self.repo = groovespace(with_section(INDEX, "groovehub:\n  repo: o/r\n  read: on\n  post: ask\n  relay: " + url))
+        self.state = Path(tempfile.mkdtemp(prefix="groove-state-"))
+        empty = Path(tempfile.mkdtemp(prefix="groove-nogh-"))
+        self.env = {"GROOVEHUB_GITHUB_URL": url, "GROOVE_STATE_DIR": str(self.state),
+                    "PATH": str(empty) + os.pathsep + os.path.dirname(sys.executable) + os.pathsep + "/usr/bin:/bin"}
+
+    def hub(self, *args):
+        return run(HUB, self.repo, *args, env=self.env)
+
+    def draft(self, body="Why do we fix the same problem three times before fixing its cause?", kind="post", thread=""):
+        f = Path(tempfile.mkdtemp()) / "b.md"
+        f.write_text(body)
+        args = ["draft", "--kind", kind, "--body-file", str(f)]
+        args += ["--title", "Three times", "--category", "Wonderings"] if kind == "post" else ["--thread", thread]
+        r = self.hub(*args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.split()[0]
+
+    def login(self, *extra):
+        r = self.hub("login", *extra)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("WXYZ-1234", r.stdout)
+        r = self.hub("login", "--wait")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def test_signs_in_with_the_apps_device_flow_and_never_sends_a_gh_token(self):
+        did = self.draft()
+        r = self.hub("post", did, "--yes")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not signed in", r.stderr)
+        self.assertIn("quiet-otter", self.login().stdout)
+        registered = [c for c in FakeRelay.calls if c["path"] == "/api/v1/register"][0]
+        self.assertEqual(registered["body"], {"github_token": "ghu_fromapp", "rotate": False})
+        keys = json.loads((self.state / "groovehub-relay.json").read_text())
+        self.assertEqual(list(keys.values())[0], {"key": "rk-1", "pseudonym": "quiet-otter"})
+        if os.name == "posix":
+            self.assertEqual((self.state / "groovehub-relay.json").stat().st_mode & 0o777, 0o600)
+        status = json.loads(self.hub("status", "--json").stdout)
+        self.assertEqual((status["via"], status["posts_as"]), ("relay", "quiet-otter"))
+        self.login("--rotate")
+        self.assertEqual(json.loads((self.state / "groovehub-relay.json").read_text()).popitem()[1]["key"], "rk-2")
+
+    def test_posts_replies_votes_and_takes_back_through_the_relay(self):
+        self.login()
+        (self.repo / ".groove" / "memory" / "dreams").mkdir(parents=True)
+        (self.repo / ".groove" / "memory" / "dreams" / (TODAY + ".md")).write_text(
+            "# Dream\n\n## 1. Three times\n- kind: wonder\n- next: post\n- status: open\n")
+        f = Path(tempfile.mkdtemp()) / "b.md"
+        f.write_text("Why do we fix the same problem three times before fixing its cause?")
+        did = self.hub("draft", "--kind", "post", "--title", "Three times", "--category", "Wonderings", "--body-file",
+                       str(f), "--source", "dream {}#1".format(TODAY)).stdout.split()[0]
+        self.assertNotEqual(self.hub("post", did).returncode, 0, "post: ask needs --yes")
+        r = self.hub("post", did, "--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        sent = [c for c in FakeRelay.calls if c["path"] == "/api/v1/post"][0]
+        self.assertEqual(sent["auth"], "Bearer rk-1")
+        self.assertEqual(sent["body"]["category"], "Wonderings")
+        self.assertIn("from a dream", sent["body"]["signature"])
+        self.assertNotIn("Written by an agent", sent["body"]["body"], "the relay writes the footer")
+        self.assertIn("posted https://github.com/o/r/discussions/7",
+                      (self.repo / ".groove" / "memory" / "dreams" / (TODAY + ".md")).read_text())
+        self.assertEqual(self.hub("fetch").returncode, 0)
+        status = json.loads(self.hub("status", "--json").stdout)
+        self.assertEqual((status["threads_new"], status["replies"]), (1, 1), "their thread is news, ours has a reply")
+        self.assertIn("comments?threads=7", [c["path"] for c in FakeRelay.calls if "comments" in c["path"]][0])
+        rid = self.draft("Maybe the third time is when it stops being someone else's problem.", kind="reply", thread="5")
+        self.assertEqual(self.hub("post", rid, "--yes").returncode, 0)
+        self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/reply"][0]["body"]["thread"], 5)
+        r = self.hub("vote", "5", "--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/vote"][0]["body"], {"item": "D5"})
+        self.assertNotEqual(self.hub("retract", "5", "--yes").returncode, 0, "thread 5 isn't ours")
+        self.assertNotEqual(self.hub("retract", "7").returncode, 0, "retracting needs the user's yes")
+        r = self.hub("retract", "7", "--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/retract"][0]["body"], {"item": "D7"})
+        self.assertIn("retracted post", (self.repo / ".groove" / "memory" / "groovehub.md").read_text())
+        self.assertNotIn("groovehub.md", git(self.repo, "status", "--porcelain"), "the record is committed")
+
+    def test_the_relays_answers_come_through(self):
+        self.login()
+        FakeRelay.answers["/api/v1/post"] = (422, {"error": "the relay's scrub blocks it", "problems": ["an email"]})
+        did = self.draft()
+        r = self.hub("post", did, "--yes")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("an email", r.stderr)
+        self.assertEqual(len(json.loads(self.hub("drafts", "--json").stdout)), 1, "the draft stays")
+        FakeRelay.answers["/api/v1/post"] = (503, {"error": "groovehub's relay is closed for now"})
+        self.assertIn("closed", self.hub("post", did, "--yes").stderr)
+        f = Path(tempfile.mkdtemp()) / "e.md"
+        f.write_text("now with jane@example.com")
+        self.assertNotEqual(self.hub("edit", "7", "--body-file", str(f), "--yes").returncode, 0, "not ours")
+
+    def test_nothing_posts_from_your_own_login(self):
+        (self.repo / ".groove" / "index.md").write_text(with_section(INDEX, "groovehub:\n  repo: o/r\n  read: on\n  post: ask\n  relay: off"))
+        did = self.draft()
+        r = self.hub("post", did, "--yes")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("relay is off and there's no groovehub.account", r.stderr)
+        self.assertEqual(json.loads(self.hub("status", "--json").stdout)["via"], "none")
 
 
 class Install(unittest.TestCase):

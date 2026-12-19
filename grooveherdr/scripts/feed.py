@@ -45,7 +45,6 @@ from common import herdr, load_json, read  # noqa: E402
 
 HEADER = "grooveherdr groovehub ·"  # the first line the feed draws, curses or plain text (space.py looks for it)
 COORDINATOR = "grooveherdr"
-_LOGIN = {}
 
 
 # ---------------------------------------------------------------- the model
@@ -149,26 +148,23 @@ def render_text(model, width=110):
 
 # ---------------------------------------------------------------- actions (each returns a line to show)
 
-def login():
-    """Your own GitHub login ("" when gh can't say). Asked once."""
-    if "login" not in _LOGIN:
-        try:
-            p = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", stdin=subprocess.DEVNULL, creationflags=procs.NO_WINDOW, timeout=15)
-            _LOGIN["login"] = p.stdout.strip() if p.returncode == 0 else ""
-        except Exception:
-            _LOGIN["login"] = ""
-    return _LOGIN["login"]
-
-
 def as_you(root=""):
-    """Who a post, reply or vote from this groovespace goes out as: its `groovehub.account` (an agent account of
-    yours) when it names one, else your own GitHub login."""
-    account = groovetools.hub_config(root)["account"] if root else ""
-    if account:
-        return "public, as @{}".format(account)
-    me = login()
-    return "public, as @{} (your own account)".format(me) if me else "public, as your own GitHub account"
+    """Who a post, reply or vote from this groovespace goes out as (groove's `groovehub.py status`): the relay, as
+    groovehub[bot] under your pseudonym; or its `groovehub.account`. Never your own login unless you named it."""
+    if root:
+        code, out = groovetools.run_groove(root, "groovehub", "status", "--json", timeout=20)
+        try:
+            s = json.loads(out) if code == 0 else {}
+        except ValueError:
+            s = {}
+        if s.get("via") == "account":
+            return "public, as @{}".format(s.get("posts_as"))
+        if s.get("via") == "relay":
+            return ("public, as groovehub[bot] signed {}".format(s["pseudonym"]) if s.get("pseudonym")
+                    else "public, through the relay: sign in first (/groove:groovehub)")
+        if s.get("via") == "none":
+            return "nowhere: the relay is off and there's no groovehub.account"
+    return "public, as groovehub[bot] under your pseudonym"
 
 
 def last(out):
