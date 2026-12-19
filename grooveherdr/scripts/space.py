@@ -17,11 +17,17 @@
           prompt or a confirmation open (its <state dir>/board-modal holds a running pid): the key would land in
           what the user is typing, so it waits up to --wait SECONDS for it to close, then says so. Boards before
           0.5.1 don't know `R`; they need one herdr restart.
+  feed    the groovehub tab (feed.py, groovehub across groovespaces): make it, a second tab labelled `groovehub` in
+          the grooveherdr space, if it's missing, and start the feed in it if it isn't running. --restart makes a
+          running feed reload its code (`R`), unless it has a prompt open (<state dir>/feed-modal). `open` makes the
+          tab too, and `board` starts the feed again in a tab that's there (never makes it), so a herdr restart or
+          an update brings it back with the board.
   config  save settings: --home (the folder the chat runs in, ideally a groovespace so it has memory),
           --claude-args (passed to claude, e.g. "--model sonnet"), --label (default "grooveherdr")
   layout  print the layout.apply tree it would use (for checking)
 
 Usage: space.py open [--no-focus] [--home DIR] [--claude-args "..."] | board [--wait SECONDS] [--restart]
+       | feed [--wait SECONDS] [--restart]
        | config [--home DIR] [--claude-args "..."] [--label NAME] | layout
 Settings live in <herdr plugin config dir>/space.json. Python 3.9, standard library only.
 """
@@ -222,6 +228,118 @@ def board_modal():
         return None
 
 
+FEED_TAB, FEED_PANE = "groovehub", "feed"
+FEED_HEADER = "grooveherdr groovehub ·"  # the first line feed.py draws
+
+
+def feed_pane(workspace_id):
+    return next((p for p in panes_of(workspace_id) if (p.get("label") or "") == FEED_PANE), None)
+
+
+def run_feed(pane_id):
+    argv = runner.runner_argv(runner.ensure_runner()) + ["feed.py"]
+    return herdr("pane", "run", pane_id, procs.command_line(argv, procs.pane_shell(foreground_names(pane_id))))
+
+
+def recorded(name, pane_id):
+    import groovespaces
+    try:
+        with open(os.path.join(groovespaces.state_dir(), name), encoding="utf-8") as f:
+            pid = (json.load(f) or {}).get(pane_id)
+        return bool(pid) and procs.pid_alive(pid)
+    except Exception:
+        return False
+
+
+def feed_running(pane_id):
+    """Whether feed.py runs in the pane: by its foreground process, its pid record (feed.pid), or its header."""
+    code, data = herdr("pane", "process-info", "--pane", pane_id)
+    found = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
+    if any("feed.py" in " ".join(p.get("argv") or [p.get("name", "")]) for p in found):
+        return True
+    names = {shell_name((p.get("argv") or [p.get("name", "")])[0] or p.get("name", "")) for p in found}
+    if names and names <= SHELLS:
+        return False
+    if recorded("feed.pid", pane_id):
+        return True
+    code, screen = herdr_text("pane", "read", pane_id, "--source", "visible")
+    return code == 0 and FEED_HEADER in screen
+
+
+def feed_modal():
+    import groovespaces
+    try:
+        with open(os.path.join(groovespaces.state_dir(), "feed-modal"), encoding="utf-8") as f:
+            pid = int(f.read().strip())
+        return pid if procs.pid_alive(pid) else None
+    except Exception:
+        return None
+
+
+def start_feed(pane):
+    if feed_running(pane["pane_id"]):
+        return "running"
+    if pane_busy(pane["pane_id"]):
+        return "the groovehub tab is busy; left alone"
+    run_feed(pane["pane_id"])
+    return "restarted"
+
+
+def make_feed(workspace_id, home):
+    """The groovehub tab, beside chat and board: a new tab labelled groovehub, its pane labelled feed, the feed
+    started in it through the runner. The tab is never focused."""
+    code, data = herdr("tab", "create", "--workspace", workspace_id, "--cwd", home, "--label", FEED_TAB, "--no-focus")
+    res = data.get("result") or {}
+    if code != 0 or not res:
+        return "couldn't make the groovehub tab: {}".format(json.dumps(data)[:160])
+    pane = (res.get("root_pane") or res.get("pane") or {}).get("pane_id")
+    tab = (res.get("tab") or {}).get("tab_id")
+    if not pane and tab:
+        pane = next((p.get("pane_id") for p in panes_of(workspace_id) if p.get("tab_id") == tab), None)
+    if not pane:
+        return "made the groovehub tab, but couldn't find its pane"
+    herdr("pane", "rename", pane, FEED_PANE)
+    time.sleep(1.0)  # let the pane's shell reach its prompt
+    run_feed(pane)
+    return "started"
+
+
+def ensure_feed(workspace_id, home=None, make=True):
+    """Make the groovehub tab when it's missing (only with `make`), and start the feed when it isn't running."""
+    pane = feed_pane(workspace_id)
+    if pane:
+        return start_feed(pane)
+    if not make:
+        return ""
+    return make_feed(workspace_id, home or load_config().get("home") or os.path.expanduser("~"))
+
+
+def reload_feed(workspace_id, deadline):
+    pane = feed_pane(workspace_id)
+    if not pane or not feed_running(pane["pane_id"]):
+        return ""
+    while feed_modal() and time.time() < deadline:
+        time.sleep(1.0)
+    if feed_modal():
+        return "not reloaded: the groovehub tab has a prompt open"
+    herdr("pane", "send-keys", pane["pane_id"], "R")
+    return "reloaded"
+
+
+def cmd_feed(a):
+    label = load_config().get("label", "grooveherdr")
+    deadline = time.time() + max(0.0, a.wait)
+    ws = find_space(label)
+    if not ws:
+        print(json.dumps({"space": None, "feed": "no {} space".format(label)}))
+        return
+    if a.restart and feed_pane(ws["workspace_id"]):
+        print(json.dumps({"space": ws["workspace_id"], "feed": reload_feed(ws["workspace_id"], deadline) or
+                          ensure_feed(ws["workspace_id"])}))
+        return
+    print(json.dumps({"space": ws["workspace_id"], "feed": ensure_feed(ws["workspace_id"])}))
+
+
 def cmd_board(a):
     """Only the board: never creates the space or starts the chat's Claude session. Right after a restart,
     herdr may still be restoring: the space or its board pane may not be back yet, and the chat pane may sit
@@ -241,7 +359,11 @@ def cmd_board(a):
             herdr("pane", "send-keys", pane["pane_id"], "R")  # not `q`: herdr closes a pane when its command ends
             time.sleep(2)
             ok = board_running(pane["pane_id"])
-            print(json.dumps({"space": ws["workspace_id"], "board": "reloaded" if ok else "not running after the reload"}))
+            result = {"space": ws["workspace_id"], "board": "reloaded" if ok else "not running after the reload"}
+            feed = reload_feed(ws["workspace_id"], deadline)
+            if feed:
+                result["feed"] = feed
+            print(json.dumps(result))
             return
     while True:
         ws = find_space(label)
@@ -250,6 +372,10 @@ def cmd_board(a):
         if result["board"] in ("running", "restarted", "starting") or time.time() >= deadline:
             break
         time.sleep(1.0)
+    if ws:  # the groovehub tab comes back with the board, when it's there; `board` never makes it
+        feed = ensure_feed(ws["workspace_id"], make=False)
+        if feed:
+            result["feed"] = feed
     print(json.dumps(result))
 
 
@@ -363,6 +489,7 @@ def cmd_open(a):
         else:
             result["agent"] = "running"
         result["board"] = ensure_board(ws["workspace_id"])
+        result["feed"] = ensure_feed(ws["workspace_id"], home)
         # the board runs the watch (`watch.py tick` every two minutes), so a running board is a running watch
     else:
         code, data = herdr("workspace", "create", "--cwd", home, "--label", label, "--no-focus")
@@ -382,6 +509,7 @@ def cmd_open(a):
         result["agent"] = start_agent(chat, claude_args)
         if result["agent"] == "started":
             seed(a.no_seed)
+        result["feed"] = ensure_feed(result["space"], home)
     if not a.no_focus:
         herdr("workspace", "focus", result["space"])
     print(json.dumps(result))
@@ -399,6 +527,9 @@ def main():
     b.add_argument("--wait", type=float, default=0.0, help="retry for up to this many seconds until the board runs")
     b.add_argument("--restart", action="store_true",
                    help="make a running board reload its code (its R key), unless it has a prompt open")
+    fd = sub.add_parser("feed")
+    fd.add_argument("--wait", type=float, default=0.0, help="with --restart: how long to wait for a prompt to close")
+    fd.add_argument("--restart", action="store_true", help="make a running feed reload its code (its R key)")
     c = sub.add_parser("config")
     c.add_argument("--home")
     c.add_argument("--claude-args")
@@ -410,6 +541,8 @@ def main():
         cmd_open(a)
     elif a.cmd == "board":
         cmd_board(a)
+    elif a.cmd == "feed":
+        cmd_feed(a)
     elif a.cmd == "config":
         cfg = load_config()
         for k in ("home", "claude_args", "label"):

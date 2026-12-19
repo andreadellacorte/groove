@@ -34,6 +34,9 @@ if os.name == "nt":
 # grooveherdr's scripts keep state (the registry, the board's seen marks, the watch) in a state folder: point every
 # script these tests run at a throwaway one, so a local test run never writes into the real one.
 os.environ["HERDR_PLUGIN_STATE_DIR"] = tempfile.mkdtemp(prefix="grooveherdr-state-")
+# and at no groove: the dreams and groovehub parts run groove's own scripts, found through Claude Code's installed
+# plugins. A test that wants them points this at a stand-in groove (fake_groove).
+os.environ["GROOVEHERDR_GROOVE_ROOT"] = "-"
 
 HERDR = ROOT / "grooveherdr"
 # The oldest herdr app grooveherdr supports, and so herdr-plugin.toml's min_herdr_version: 0.9.4 added
@@ -5221,6 +5224,609 @@ class NewSpace(unittest.TestCase):
         self.assertIn("--label", r.stdout)
         self.assertFalse(self.folder.exists(), "refused before anything is made")
         self.assertFalse([c for c in self.calls() if c[:2] == ["workspace", "create"]])
+
+
+# ---------------------------------------------------------------- dreams and groovehub (0.33.0)
+
+# A stand-in groove 4.0: dream.py, groovehub.py and task.py that log how they were called (calls.log beside them,
+# one JSON line each: argv, cwd, CLAUDE_PROJECT_DIR) and answer as groove does. `due` exits 0 unless the
+# groovespace has .groove/not-due.
+FAKE_GROOVE_SCRIPT = """import json, os, sys
+log = os.path.join({root!r}, "calls.log")
+with open(log, "a", encoding="utf-8") as f:
+    f.write(json.dumps({{"script": "{name}", "argv": sys.argv[1:], "cwd": os.getcwd(),
+                        "project": os.environ.get("CLAUDE_PROJECT_DIR", "")}}) + "\\n")
+args = sys.argv[1:]
+root = args[args.index("--root") + 1] if "--root" in args else os.getcwd()
+rest = [a for i, a in enumerate(args) if a != "--root" and (i == 0 or args[i - 1] != "--root")]
+cmd = rest[0] if rest else ""
+if cmd == "due":
+    sys.exit(1 if os.path.exists(os.path.join(root, ".groove", "not-due")) else 0)
+if cmd == "enable":
+    post = "off" if "--read-only" in rest else "ask"
+    print(("would turn groovehub on: " if "--dry-run" in rest else "groovehub on: ") +
+          "read on, post {{}} (no origin remote)".format(post))
+elif cmd == "post":
+    print("sent {{}} → https://github.com/x/groovehub/discussions/1".format(rest[1]))
+elif cmd == "vote":
+    print("upvoted " + rest[1])
+elif cmd == "seen":
+    print("seen: " + rest[1])
+elif cmd == "show":
+    print("the draft " + rest[1])
+elif cmd == "create":
+    print("Created GT-0009")
+else:
+    print(cmd + " done")
+"""
+
+
+def fake_groove():
+    """A folder laid out like groove 4.0's plugin, with stand-in scripts; calls.log in it records their calls."""
+    g = Path(tempfile.mkdtemp(prefix="fake-groove-"))
+    for rel, name in (("skills/dream/scripts/dream.py", "dream"), ("skills/groovehub/scripts/groovehub.py", "groovehub"),
+                      ("scripts/task.py", "task")):
+        (g / rel).parent.mkdir(parents=True, exist_ok=True)
+        (g / rel).write_text(FAKE_GROOVE_SCRIPT.format(name=name, root=str(g)), encoding="utf-8")
+    return g
+
+
+def groove_calls(g):
+    log = g / "calls.log"
+    return [json.loads(l) for l in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+
+HUB_INDEX = "---\ngroove-version: 4.0.0\ngroovehub:\n  repo: x/groovehub\n  read: on\n  post: {post}\n---\n"
+
+
+def hub_space(root, post="ask", drafts=(), threads=(), replies=(), seen=None, index=None):
+    """A groovespace with groovehub's files: drafts (id, scrub[, title]), threads.json, seen.json."""
+    root = Path(root)
+    (root / ".groove").mkdir(parents=True, exist_ok=True)
+    (root / ".groove" / "index.md").write_text(index if index is not None else HUB_INDEX.format(post=post),
+                                               encoding="utf-8")
+    cache = root / ".groove" / ".cache" / "groovehub"
+    (cache / "drafts").mkdir(parents=True, exist_ok=True)
+    for d in drafts:
+        did, scrub, title = (tuple(d) + ("A title: with a colon",))[:3]
+        (cache / "drafts" / (did + ".md")).write_text(
+            "---\nid: {}\nkind: post\ncategory: Ideas\ntitle: {}\nthread: \"\"\nthread_title: \"\"\nsource: dream "
+            "2026-12-19#1\ncreated: 2026-12-19\nscrub: {}\n---\n\nThe body of {}.\n".format(
+                did, json.dumps(title), scrub if scrub == "ok" else json.dumps(scrub), did), encoding="utf-8")
+    (cache / "threads.json").write_text(json.dumps({"fetched": "2026-12-19T08:00", "repo": "x/groovehub",
+                                                    "threads": list(threads), "replies": list(replies)}),
+                                        encoding="utf-8")
+    if seen is not None:
+        (cache / "seen.json").write_text(json.dumps(seen), encoding="utf-8")
+    return str(root)
+
+
+def thread(tid, votes=0, comments=0, updated="2026-12-18T10:00:00Z", ours=False):
+    return {"id": tid, "number": 1, "title": "Thread " + tid, "url": "https://github.com/x/groovehub/discussions/" + tid,
+            "category": "Ideas", "author": "someone", "created": updated, "updated": updated, "votes": votes,
+            "comments": comments, "answered": False, "body": "text", "ours": ours}
+
+
+DREAM = """# Dream — {day}
+
+Read the week.
+
+## 1. Same fix twice
+- kind: pattern
+- seen: 1
+- evidence: daily {day}
+- next: adopt
+- status: open
+
+Two sessions fixed the same thing.
+
+## 2. Already done
+- kind: idea
+- seen: 1
+- evidence: GT-0001
+- next: task
+- status: tasked GT-0002
+
+Done.
+
+## 3. Ask about it
+- kind: question
+- seen: 1
+- evidence: D-0001
+- next: decide
+
+Which way?
+
+## 4. Why do meetings expand to fill the hour?
+- kind: wonder
+- seen: 1
+- evidence: daily {day}
+- next: post
+
+A wonder, not about groove.
+"""
+
+
+class Isolated(unittest.TestCase):
+    """Each test gets its own state and config folders, and the stand-in groove."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        self.t = Path(tempfile.mkdtemp())
+        self.groove = fake_groove()
+        env = {"HERDR_PLUGIN_STATE_DIR": str(self.t / "state"), "HERDR_PLUGIN_CONFIG_DIR": str(self.t / "cfg"),
+               "GROOVEHERDR_GROOVE_ROOT": str(self.groove)}
+        (self.t / "state").mkdir()
+        (self.t / "cfg").mkdir()
+        patcher = mock.patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        import groovetools
+        self.gt = groovetools
+
+
+class GrooveTools(Isolated):
+    def test_finds_the_groove_that_serves_each_groovespace(self):
+        """grooveherdr can't import groove: it finds groove's scripts through Claude Code's installed plugins. The
+        install for that folder wins, even when it's older than the user's; before 4.0 there's nothing to run."""
+        plugins = self.t / "plugins"
+        old, new = plugins / "cache" / "groove" / "groove" / "3.2.0", plugins / "cache" / "groove" / "groove" / "4.0.0"
+        old.mkdir(parents=True)
+        shutil.copytree(str(self.groove / "skills"), str(new / "skills"))
+        a, b = os.path.realpath(str(self.t / "a")), os.path.realpath(str(self.t / "b"))
+        entries = [{"scope": "project", "projectPath": a, "version": "3.2.0", "installPath": str(old)},
+                   {"scope": "user", "version": "4.0.0", "installPath": str(new)}]
+        (plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"groove@groove": entries}}))
+        os.environ.pop("GROOVEHERDR_GROOVE_ROOT")
+        self.gt._ROOTS.clear()
+        self.assertEqual(self.gt.groove_root(a, str(plugins)), "", "this folder's own install is groove 3")
+        self.assertEqual(self.gt.groove_root(b, str(plugins)), str(new), "the user's install")
+        (plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {}}))
+        self.gt._ROOTS.clear()
+        self.assertEqual(self.gt.groove_root(b, str(plugins)), str(new), "no install: the newest cached copy")
+        os.environ["GROOVEHERDR_GROOVE_ROOT"] = "-"
+        self.assertEqual(self.gt.groove_root(b, str(plugins)), "", "the tests' and a checkout's override")
+
+    def test_runs_groove_scripts_in_the_groovespace(self):
+        root = hub_space(self.t / "api")
+        code, out = self.gt.run_groove(root, "dream", "mark", "2026-12-19#1", "dropped")
+        self.assertEqual(code, 0, out)
+        code, out = self.gt.run_groove(root, "task", "create", "Do it")
+        self.assertEqual(out, "Created GT-0009")
+        dream, task = groove_calls(self.groove)
+        self.assertEqual(dream["argv"], ["--root", root, "mark", "2026-12-19#1", "dropped"])
+        self.assertEqual((task["argv"], task["project"]), (["create", "Do it"], root), "task.py works in its project")
+        os.environ["GROOVEHERDR_GROOVE_ROOT"] = "-"
+        self.assertEqual(self.gt.run_groove(root, "dream", "due")[0], 127, "groove before 4.0: nothing runs")
+
+    def test_reads_groovehub_from_the_files(self):
+        root = hub_space(self.t / "api", drafts=[("d1", "ok"), ("d2", "ok"), ("d3", "blocked: a customer name")],
+                         threads=[thread("T1"), thread("T2"), thread("T3", ours=True)],
+                         replies=[{"thread": "T3", "id": "c1"}, {"thread": "T3", "id": "c2"}],
+                         seen={"threads": {"T2": "2026-12-18T10:00:00Z"}, "replies": ["c2"]})
+        c = self.gt.hub_counts(root)
+        self.assertEqual((c["configured"], c["read"], c["post"]), (True, True, "ask"))
+        self.assertEqual((c["drafts"], c["blocked"], c["threads_new"], c["replies"]), (2, 1, 1, 1),
+                         "a seen thread and our own aren't new; a seen reply isn't counted")
+        self.assertEqual(self.gt.hub_line(c), "2 drafts · 1 blocked · 1 reply · 1 new")
+        self.assertEqual([d["title"] for d in self.gt.drafts(root)][0], "A title: with a colon")
+        for index, want in (("---\ngroove-version: 4.0.0\n---\n", (False, False, "off")),
+                            ("---\ngroovehub: off\n---\n", (True, False, "off")),
+                            ("---\ngroovehub:\n  read: off\n  post: auto\n---\n", (True, False, "auto")),
+                            ("---\ngroovehub:\nother: 1\n---\n", (False, False, "off"))):
+            hub_space(self.t / "b", index=index)
+            cfg = self.gt.hub_config(str(self.t / "b"))
+            self.assertEqual((cfg["configured"], cfg["read"], cfg["post"]), want, index)
+
+    def test_reads_open_dream_entries_since_a_day(self):
+        root = self.t / "api"
+        (root / ".groove" / "memory" / "dreams").mkdir(parents=True)
+        for day in ("2026-12-10", "2026-12-18"):
+            (root / ".groove" / "memory" / "dreams" / (day + ".md")).write_text(DREAM.format(day=day))
+        es = self.gt.dream_entries(str(root), "2026-12-15")
+        self.assertEqual([(e["id"], e["next"]) for e in es],
+                         [("2026-12-18#1", "adopt"), ("2026-12-18#3", "decide"), ("2026-12-18#4", "post")],
+                         "open ones only (no status is open), from dreams since the day")
+        self.assertEqual(len(self.gt.dream_entries(str(root))), 6)
+        self.assertEqual(self.gt.dreamt_on(str(root)), "2026-12-18")
+
+    def test_a_no_is_remembered_until_asked_again(self):
+        on = hub_space(self.t / "on")
+        off = hub_space(self.t / "off", index="---\ngroove-version: 4.0.0\n---\n")
+        reading_off = hub_space(self.t / "quiet", index="---\ngroovehub:\n  read: off\n---\n")
+        rows = [{"name": n, "path": p} for n, p in (("on", on), ("off", off), ("quiet", reading_off))]
+        self.assertEqual([g["name"] for g in self.gt.off_spaces(rows)], ["off", "quiet"])
+        self.gt.decline(off)
+        self.assertEqual([g["name"] for g in self.gt.off_spaces(rows)], ["quiet"])
+        self.assertTrue((self.t / "state" / "groovehub-declined.json").exists(), "kept in grooveherdr's state folder")
+        self.gt.ask_again(off)
+        self.assertEqual([g["name"] for g in self.gt.off_spaces(rows)], ["off", "quiet"])
+        self.gt.decline(off)
+        self.gt.decline(reading_off)
+        self.assertEqual(self.gt.off_spaces(rows), [])
+        self.gt.ask_again()
+        self.assertEqual(len(self.gt.off_spaces(rows)), 2, "ask-again with no path forgets every no")
+        os.environ["GROOVEHERDR_GROOVE_ROOT"] = "-"
+        self.assertEqual(self.gt.off_spaces(rows), [], "nothing to offer before groove 4.0")
+
+
+class DreamDue(Isolated):
+    """The watch's dream-due: groove 4.0 says a dream is due, the groovespace has gone quiet, once a day."""
+
+    T0 = datetime(2026, 12, 19, 12, 0).timestamp()
+
+    def setUp(self):
+        super().setUp()
+        import watch
+        self.w = watch
+        self.a, self.b = hub_space(self.t / "api"), hub_space(self.t / "hub")
+        self.asked = []
+
+    def report(self, state="idle", seq=3, b_state="idle"):
+        return {"groovespaces": [
+            {"name": "api", "path": self.a, "agents_detail": [{"pane_id": "w2:p1", "state": state, "completion_seq": seq},
+                                                             {"pane_id": "w1:p1", "name": "grooveherdr",
+                                                              "state": "working", "completion_seq": 9}]},
+            {"name": "hub", "path": self.b, "agents_detail": [{"pane_id": "w3:p1", "state": b_state,
+                                                              "completion_seq": 1}]}]}
+
+    def lines(self, minutes, report=None, close=False, due_now=(), due=True):
+        old = {"agents": {"w2:p1": {"seq": 3}, "w3:p1": {"seq": 1}}}
+        stored = self.w.load(self.w.snapshot_path(), {})
+
+        def dream_due(path):
+            self.asked.append(path)
+            return due
+        return self.w.dream_lines(report or self.report(), old, stored, now=self.T0 + minutes * 60,
+                                  close_written=close, due_now=list(due_now), dream_due=dream_due)
+
+    def test_due_once_quiet_for_half_an_hour_and_once_a_day(self):
+        self.assertEqual(self.lines(0), [], "first seen: counts as busy now")
+        self.assertEqual(self.lines(20), [])
+        self.assertEqual(self.lines(31), ["dream-due " + self.a, "dream-due " + self.b],
+                         "both in one wake; the grooveherdr's own turns don't count")
+        self.assertEqual(self.lines(200), [], "once a day")
+        self.assertEqual(self.asked, [self.a, self.b])
+
+    def test_a_busy_groovespace_waits(self):
+        self.lines(0)
+        self.assertEqual(self.lines(25, self.report(state="working", b_state="blocked")), [])
+        self.assertEqual(self.lines(40), [], "busy 15 minutes ago")
+        self.assertEqual(self.lines(50, self.report(seq=4)), [], "a turn finished since the last check")
+        self.assertEqual(self.lines(81), ["dream-due " + self.a, "dream-due " + self.b])
+
+    def test_the_close_written_is_quiet_enough(self):
+        self.lines(0)
+        self.assertEqual(self.lines(5, close=True), ["dream-due " + self.a, "dream-due " + self.b])
+
+    def test_never_while_the_brief_or_close_is_due(self):
+        self.lines(0)
+        self.assertEqual(self.lines(40, due_now=["start"]), [])
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.w.still_wanted(["dream-due " + self.a, "daily-start-due"], ["start"]), ["daily-start-due"],
+                         "a dream wake still waiting is dropped when the brief comes due")
+        self.assertEqual(self.w.still_wanted(["dream-due " + self.a], []), ["dream-due " + self.a])
+
+    def test_not_due_asks_again_in_half_an_hour(self):
+        self.lines(0)
+        self.assertEqual(self.lines(40, due=False), [])
+        self.assertEqual(self.lines(50, due=True), [], "asked 10 minutes ago")
+        self.assertEqual(self.lines(71, due=True), ["dream-due " + self.a, "dream-due " + self.b])
+        self.assertEqual(len(self.asked), 4)
+
+    def test_off_or_before_groove_4_nothing(self):
+        (self.t / "cfg" / "watch.json").write_text(json.dumps({"dream": False}))
+        self.lines(0)
+        self.assertEqual(self.lines(40), [])
+        (self.t / "cfg" / "watch.json").write_text(json.dumps({"dream": True}))
+        os.environ["GROOVEHERDR_GROOVE_ROOT"] = "-"
+        self.assertEqual(self.lines(41), [])
+        self.assertEqual(self.asked, [])
+
+    def test_config_turns_it_off_and_on(self):
+        env = dict(os.environ)
+        for word, want in (("off", False), ("on", True)):
+            p = subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "config", "--dream", word],
+                               capture_output=True, text=True, env=env, timeout=30)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIs(self.w.settings()["dream"], want)
+
+    def test_the_tick_wakes_the_grooveherdr_with_it(self):
+        t = self.t
+        (t / "bin").mkdir()
+        make_stub(t / "bin" / "herdr", ENSURE_HERDR.format(python=sys.executable))
+        (t / "bin" / "state.json").write_text(json.dumps({"agents": ["idle"], "ready": True}))
+        (Path(self.b) / ".groove" / "not-due").write_text("")
+        env = dict(os.environ, PATH=bin_path(t / "bin"))
+        env.pop("HERDR_PANE_ID", None)
+        report = t / "report.json"
+        report.write_text(json.dumps(self.report()))
+        tick = [sys.executable, str(SCRIPTS / "watch.py"), "tick", "--report", str(report)]
+        for i in range(3):
+            p = subprocess.run(tick, capture_output=True, text=True, env=env, timeout=60)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            if i == 0:
+                st = json.loads((t / "state" / "watch.json").read_text())
+                st["quiet_since"] = {self.a: time.time() - 3600, self.b: time.time() - 3600}
+                (t / "state" / "watch.json").write_text(json.dumps(st))
+        prompts = (t / "bin" / "prompts.log").read_text().splitlines()
+        self.assertEqual(prompts, ["w1:p1 /grooveherdr:watch act dream-due " + self.a], p.stdout)
+        self.assertEqual([c["argv"][-1] for c in groove_calls(self.groove)], ["due", "due"],
+                         "the third tick asks nothing: api dreamt today, hub was asked minutes ago (kept across checks)")
+
+
+class DailyDreams(Isolated):
+    """daily.py gather start: each groovespace's open dream entries since the last brief, and groovehub's counts."""
+
+    def setUp(self):
+        super().setUp()
+        import daily
+        self.d = daily
+        self.home = self.t / "home"
+        (self.home / ".groove" / "memory" / "daily").mkdir(parents=True)
+        (self.home / ".groove" / "index.md").write_text("---\ngroove-version: 4.0.0\n---\n")
+        logs = self.home / ".groove" / "memory" / "daily"
+        (logs / "2026-12-17.md").write_text("# 2026-12-17\n\n" + daily.BRIEF + "\nbrief\n")
+        (logs / "2026-12-18.md").write_text("# 2026-12-18\n\nno brief that day\n")
+        self.api = Path(hub_space(self.t / "api", drafts=[("d1", "ok"), ("d2", "blocked: code")],
+                                  threads=[thread("T1")], replies=[{"thread": "T1", "id": "c1"}]))
+        (self.api / ".groove" / "tasks" / "tasks").mkdir(parents=True)
+        (self.api / ".groove" / "memory" / "dreams").mkdir(parents=True)
+        for day in ("2026-12-12", "2026-12-18"):
+            (self.api / ".groove" / "memory" / "dreams" / (day + ".md")).write_text(DREAM.format(day=day))
+        for root in (self.home, self.api):
+            git(root, "init", "-q")
+        report = {"groovespaces": [{"name": "home", "path": str(self.home), "agents_detail": []},
+                                   {"name": "api", "path": str(self.api), "agents_detail": []}]}
+        saved = (daily.groovespaces.collect, daily.groovespaces.coordinator_home, daily.groovespaces.refresh_marketplace)
+        daily.groovespaces.collect = lambda history=True: report
+        daily.groovespaces.coordinator_home = lambda: os.path.realpath(str(self.home))
+        daily.groovespaces.refresh_marketplace = lambda *a, **k: "fresh"
+
+        def restore():
+            (daily.groovespaces.collect, daily.groovespaces.coordinator_home,
+             daily.groovespaces.refresh_marketplace) = saved
+        self.addCleanup(restore)
+
+    def test_the_brief_gets_dreams_since_the_last_brief_and_groovehub(self):
+        r = self.d.gather("start", "2026-12-19")
+        home, api = r["groovespaces"]
+        self.assertEqual([(e["id"], e["kind"], e["next"]) for e in api["dreams"]],
+                         [("2026-12-18#1", "pattern", "adopt"), ("2026-12-18#3", "question", "decide")],
+                         "the open entries of dreams since the 17th's brief")
+        self.assertEqual([e["id"] for e in api["wonders"]], ["2026-12-18#4"], "wonders apart, for the brief's one line")
+        self.assertEqual((api["groovehub"]["drafts"], api["groovehub"]["blocked"], api["groovehub"]["replies"]),
+                         (1, 1, 1))
+        self.assertEqual((home["dreams"], home["wonders"], home["groovehub"]), ([], [], None),
+                         "no dreams; groovehub off")
+        text = self.d.text(r)
+        self.assertIn("dreamt 2026-12-18#1 [pattern] Same fix twice → adopt", text)
+        self.assertIn("wondered 2026-12-18#4 Why do meetings expand to fill the hour? → post", text)
+        self.assertIn("groovehub: 1 draft(s) ready, 1 blocked by the scrub, 1 new thread(s), 1 reply to ours", text)
+        self.assertNotIn("dreams", self.d.gather("end", "2026-12-19")["groovespaces"][1], "the brief only")
+
+    def test_before_groove_4_nothing_shows(self):
+        os.environ["GROOVEHERDR_GROOVE_ROOT"] = "-"
+        api = self.d.gather("start", "2026-12-19")["groovespaces"][1]
+        self.assertEqual((api["dreams"], api["wonders"], api["groovehub"]), ([], [], None))
+
+    def test_promises_and_mistakes_are_not_work(self):
+        """groove 4.0 keeps promises and mistakes as labelled tasks."""
+        task = {"title": "Keep the demo", "type": "task", "parent": "", "labels": []}
+        self.assertTrue(self.d.is_memory(dict(task, labels=["promise"]), {}))
+        self.assertTrue(self.d.is_memory(dict(task, labels=["Mistake"]), {}))
+        self.assertFalse(self.d.is_memory(dict(task, labels=["needs-you"]), {}))
+
+
+class Feed(Isolated):
+    """feed.py, the groovehub tab: its model and what each key does."""
+
+    def setUp(self):
+        super().setUp()
+        import feed
+        self.f = feed
+        self.a = hub_space(self.t / "api", post="ask", drafts=[("a2", "blocked: a customer name"), ("a1", "ok")],
+                           threads=[thread("T1", votes=1), thread("T2", votes=9, comments=3)],
+                           replies=[{"thread": "T9", "title": "Ours", "id": "c1", "author": "bob", "body": "Nice",
+                                     "url": "https://github.com/x/groovehub/discussions/9#c1"},
+                                    {"thread": "T9", "id": "c2"}],
+                           seen={"threads": {"T1": "2026-12-18T10:00:00Z"}, "replies": ["c2"]})
+        self.b = hub_space(self.t / "ops", post="off", drafts=[("b1", "ok")], threads=[thread("T1", votes=1),
+                                                                                        thread("T3")])
+        self.c = hub_space(self.t / "notes", index="---\ngroove-version: 4.0.0\n---\n")
+        self.rows = [{"name": "api", "path": self.a}, {"name": "ops", "path": self.b}, {"name": "notes", "path": self.c}]
+        self.m = self.f.build_model(self.rows)
+
+    def draft(self, did):
+        return next(d for d in self.m["drafts"] if d["id"] == did)
+
+    def thread(self, tid):
+        return next(t for t in self.m["threads"] if t["id"] == tid)
+
+    def test_the_model(self):
+        m = self.m
+        self.assertEqual([(d["space"], d["id"], d["ok"]) for d in m["drafts"]],
+                         [("api", "a1", True), ("ops", "b1", True), ("api", "a2", False)], "ready ones first")
+        self.assertEqual([t["id"] for t in m["threads"]], ["T2", "T1", "T3"], "each thread once, hottest first")
+        self.assertEqual(self.thread("T1")["roots"], [self.a, self.b])
+        self.assertEqual(self.thread("T1")["new"], True, "new in ops, though seen in api")
+        self.assertEqual((self.thread("T1")["vote_root"], self.thread("T3")["vote_root"]), (self.a, ""),
+                         "a vote goes from a groovespace that may post")
+        self.assertEqual([r["id"] for r in m["replies"]], ["c1"])
+        self.assertEqual([g["name"] for g in m["off"]], ["notes"])
+        self.assertEqual(m["counts"], {"drafts": 2, "blocked": 1, "replies": 1, "threads": 3, "new": 3, "off": 1})
+        text = self.f.render_text(m)
+        self.assertTrue(text.startswith(self.f.HEADER + " 2 drafts ready, 1 blocked · 1 reply"), text)
+        for part in ("DRAFTS", "✗ post: A title: with a colon · api", "REPLIES TO OURS", "THREADS", "GROOVEHUB OFF",
+                     "notes: groovehub is off"):
+            self.assertIn(part, text)
+
+    def test_posting_runs_groove_only_for_a_draft_that_may_go(self):
+        self.assertIn("scrub blocks it", self.f.post(self.draft("a2")))
+        self.assertIn("posting is off in ops", self.f.post(self.draft("b1")))
+        self.assertEqual(groove_calls(self.groove), [], "nothing ran for either")
+        self.assertTrue(self.f.post(self.draft("a1")).startswith("sent a1"))
+        self.assertEqual(groove_calls(self.groove)[0]["argv"], ["--root", self.a, "post", "a1", "--yes"])
+        self.assertEqual(self.f.post_all(self.m), "sent 1", "only api's ready draft: ops may not post, a2 is blocked")
+
+    def test_votes_seen_and_drops(self):
+        self.assertIn("no groovespace here may post", self.f.vote(self.thread("T3")))
+        self.assertEqual(self.f.vote(self.thread("T1")), "upvoted T1")
+        self.f.seen(self.thread("T1"))
+        self.f.seen(self.m["replies"][0])
+        self.f.drop(self.draft("a2"))
+        calls = [(c["argv"][1], c["argv"][2:]) for c in groove_calls(self.groove)]
+        self.assertEqual(calls, [(self.a, ["vote", "T1", "--yes"]), (self.a, ["seen", "T1"]), (self.b, ["seen", "T1"]),
+                                 (self.a, ["seen", "c1"]), (self.a, ["drop", "a2"])])
+
+    def test_the_enable_prompt(self):
+        """Yes is groove's own default, read only is post off whatever the remote, no is remembered."""
+        space = self.m["off"][0]
+        lines = "\n".join(self.f.enable_lines(space))
+        self.assertIn("groove's default here: read on, post ask (no origin remote)", lines)
+        self.assertIn("r  read only", lines)
+        self.assertIn("later", self.f.answer(space, "x"))
+        self.f.answer(space, "y")
+        self.f.answer(space, "r")
+        self.assertEqual([c["argv"][2:] for c in groove_calls(self.groove)],
+                         [["enable", "--dry-run"], ["enable"], ["enable", "--read-only"]])
+        self.f.answer(space, "n")
+        self.assertEqual(self.f.build_model(self.rows)["off"], [], "a no is remembered")
+
+    def test_says_who_a_post_goes_out_as(self):
+        """groovehub.account, an agent account of the user's, else their own login."""
+        with mock.patch.object(self.f, "login", lambda: "me"):
+            self.assertEqual(self.f.as_you(self.a), "public, as @me (your own account)")
+            hub_space(self.t / "api", index=HUB_INDEX.format(post="ask").replace("  post:", "  account: a-bot\n  post:"))
+            self.assertEqual(self.f.as_you(self.a), "public, as @a-bot")
+
+    def test_asking_for_a_reply_never_types_over_the_chat(self):
+        import board
+        import watch
+        reply = self.m["replies"][0]
+        sent = []
+        with mock.patch.object(watch, "coordinator_pane", lambda: "w1:p1"), \
+                mock.patch.object(self.f, "herdr", lambda *a: sent.append(a) or (0, {})):
+            with mock.patch.object(board, "draft_of", lambda pane: "half a sentence"):
+                self.assertIn("haven't sent", self.f.ask_reply(reply))
+            self.assertEqual(sent, [])
+            with mock.patch.object(board, "draft_of", lambda pane: ""):
+                self.assertIn("asked", self.f.ask_reply(reply))
+        self.assertEqual(sent[0][:3], ("agent", "prompt", "w1:p1"))
+        self.assertEqual(sent[0][3], "The groovehub tab: draft a reply to " + reply["url"],
+                         "the link only: nothing others wrote goes into the chat as the user's words")
+
+    def test_once_prints_the_feed(self):
+        report = self.t / "report.json"
+        report.write_text(json.dumps({"groovespaces": self.rows}))
+        p = subprocess.run([sys.executable, str(SCRIPTS / "feed.py"), "--once", "--report", str(report)],
+                           capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(p.stdout.startswith(self.f.HEADER), p.stdout)
+
+
+class BoardHub(Isolated):
+    """The board's header: groovehub's counts, and where it's off."""
+
+    def test_the_header_counts_groovehub_and_offers_it(self):
+        import board
+        a = hub_space(self.t / "api", drafts=[("a1", "ok"), ("a2", "ok")], threads=[thread("T1", ours=True)],
+                      replies=[{"thread": "T1", "id": "c1"}])
+        c = hub_space(self.t / "notes", index="---\ngroove-version: 4.0.0\n---\n")
+        report = report_with(["idle"])
+        report["groovespaces"][0]["path"] = a
+        report["groovespaces"].append(dict(report["groovespaces"][0], name="notes", path=c, agents_detail=[]))
+        model = board.build_model(report, {})
+        self.assertEqual(model["hub"]["line"], "2 drafts · 1 reply")
+        header = board.render_text(model).splitlines()[0]
+        self.assertTrue(header.endswith(" · hub: 2 drafts · 1 reply · groovehub off in 1 — h"), header)
+        os.environ["GROOVEHERDR_GROOVE_ROOT"] = "-"
+        self.assertNotIn("hub", board.render_text(board.build_model(report, {})).splitlines()[0],
+                         "before groove 4.0 the header is as it was")
+
+
+FEED_HERDR = """#!{python}
+# A stand-in for herdr for space.py feed: a grooveherdr space (w1) with chat and board, and the groovehub tab (its
+# pane w1:p3, labelled feed) once state.json's "feed" is set. calls.log has every call.
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+state_path = os.path.join(here, "state.json")
+st = json.load(open(state_path))
+args = sys.argv[1:]
+with open(os.path.join(here, "calls.log"), "a") as f:
+    f.write(" ".join(args) + "\\n")
+def out(result):
+    print(json.dumps({{"result": result}}))
+if args[:2] == ["workspace", "list"]:
+    out({{"workspaces": [{{"workspace_id": "w1", "label": "grooveherdr"}}]}})
+elif args[:2] == ["pane", "list"]:
+    panes = [{{"pane_id": "w1:p1", "label": "chat"}}, {{"pane_id": "w1:p2", "label": "board"}}]
+    if st.get("feed"):
+        panes.append({{"pane_id": "w1:p3", "label": "feed" if st.get("renamed", True) else None}})
+    out({{"panes": panes}})
+elif args[:2] == ["tab", "create"]:
+    st["feed"], st["renamed"] = True, False
+    out({{"tab": {{"tab_id": "w1:t2"}}, "root_pane": {{"pane_id": "w1:p3"}}}})
+elif args[:2] == ["pane", "rename"]:
+    st["renamed"] = True
+    out({{"type": "ok"}})
+elif args[:2] == ["pane", "process-info"]:
+    pane = args[-1]
+    running = st.get("feed_running") if pane == "w1:p3" else True
+    script = "feed.py" if pane == "w1:p3" else "board.py"
+    out({{"process_info": {{"foreground_processes": [{{"argv": ["python3", "/x/scripts/" + script] if running
+                                                     else ["zsh"]}}]}}}})
+elif args[:2] == ["pane", "run"] and args[2] == "w1:p3":
+    st["feed_running"] = True
+    out({{"type": "ok"}})
+else:
+    out({{"type": "ok"}})
+json.dump(st, open(state_path, "w"))
+"""
+
+
+class SpaceFeed(Isolated):
+    """space.py feed: the groovehub tab in the grooveherdr space."""
+
+    def space(self, state, *args):
+        (self.t / "bin").mkdir(exist_ok=True)
+        make_stub(self.t / "bin" / "herdr", FEED_HERDR.format(python=sys.executable))
+        (self.t / "bin" / "state.json").write_text(json.dumps(state))
+        log = self.t / "bin" / "calls.log"
+        if log.exists():
+            log.unlink()
+        env = dict(os.environ, PATH=bin_path(self.t / "bin"))
+        p = subprocess.run([sys.executable, str(SCRIPTS / "space.py")] + list(args), capture_output=True, text=True,
+                           env=env, timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout), log.read_text().splitlines()
+
+    def test_makes_the_tab_and_starts_the_feed(self):
+        result, calls = self.space({}, "feed")
+        self.assertEqual(result["feed"], "started")
+        self.assertIn("tab create --workspace w1 --cwd {} --label groovehub --no-focus".format(
+            os.path.expanduser("~")), calls)
+        self.assertIn("pane rename w1:p3 feed", calls)
+        self.assertTrue(any(c.startswith("pane run w1:p3") and c.endswith("feed.py") for c in calls), calls)
+        result, calls = self.space({"feed": True, "feed_running": True}, "feed")
+        self.assertEqual(result["feed"], "running")
+        self.assertFalse(any(c.startswith(("pane run", "tab create")) for c in calls))
+
+    def test_the_board_brings_it_back_but_never_makes_it(self):
+        result, calls = self.space({}, "board")
+        self.assertNotIn("feed", result)
+        self.assertFalse(any(c.startswith("tab create") for c in calls))
+        result, calls = self.space({"feed": True, "feed_running": False}, "board")
+        self.assertEqual(result["feed"], "restarted")
+
+    def test_restart_waits_for_a_prompt_to_close(self):
+        result, calls = self.space({"feed": True, "feed_running": True}, "feed", "--restart")
+        self.assertEqual(result["feed"], "reloaded")
+        self.assertIn("pane send-keys w1:p3 R", calls)
+        (self.t / "state" / "feed-modal").write_text(str(os.getpid()))
+        result, calls = self.space({"feed": True, "feed_running": True}, "feed", "--restart")
+        self.assertIn("prompt open", result["feed"])
+        self.assertNotIn("pane send-keys w1:p3 R", calls)
 
 
 if __name__ == "__main__":

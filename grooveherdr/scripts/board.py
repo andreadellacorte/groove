@@ -15,6 +15,10 @@ A session is in one of four states, the words grooveherdr and groove use everywh
 Keys:  ↑↓ (or k j) select    enter (or a click)  go to the session    p  peek at its last lines    m  send it a message
        x  close the session  X      close its space      g  go to the grooveherdr      r  refresh    q  quit
        R  reload the board's code (after an update: it starts again in the same pane, from the plugin's current folder)
+       h  turn groovehub on in a groovespace where it's off (asks once each; a no is remembered)
+The header counts groovehub's drafts waiting and replies to our posts across groovespaces (`hub: 3 drafts · 2
+replies`, read from their files; the groovehub tab acts on them), and the groovespaces with groove 4.0 where
+groovehub is off and nobody said no (`groovehub off in 2 — h`).
 Closing asks first and names everything that will close. herdr closes a space with its last tab, so when a session
 is the last thing in its space, the board leaves an empty shell tab there and the space stays. An idle or done
 session gets `/exit` first, so it's saved; the board shows and logs (<state dir>/closed-sessions.log) the `claude --resume <id>` that brings it back.
@@ -272,7 +276,31 @@ def build_model(report, recaps=None):
     watch = {"running": "watch on", "stale": "watch off"}.get(groovespaces.watch_state(), "")
     return {"needs_you": needs, "groovespaces": groove, "spaces": spaces, "order": order,
             "counts": {"spaces": len(spaces), "sessions": len(sessions), "needs_you": len(needs)},
-            "notes": report.get("notes", []), "watch": watch}
+            "notes": report.get("notes", []), "watch": watch, "hub": hub_of(report)}
+
+
+def hub_of(report):
+    """groovehub across the groovespaces, for the header: {"line": "3 drafts · 2 replies", "off": [rows]}. Read
+    from the groovespaces' files (groovetools.py), never the network. Nothing for a report without paths."""
+    try:
+        import groovetools
+        rows = [g for g in report.get("groovespaces", []) if g.get("path")]
+        roots = [g["path"] for g in rows if groovetools.groove_root(g["path"])]
+        return {"line": groovetools.hub_line(groovetools.total(roots)) if roots else "",
+                "off": groovetools.off_spaces(rows) if roots else []}
+    except Exception:
+        return {"line": "", "off": []}
+
+
+def hub_header(model):
+    """The header's groovehub part: " · hub: 3 drafts · 2 replies · groovehub off in 2 — h", or ""."""
+    hub = model.get("hub") or {}
+    parts = []
+    if hub.get("line"):
+        parts.append("hub: " + hub["line"])
+    if hub.get("off"):
+        parts.append("groovehub off in {} — h".format(len(hub["off"])))
+    return "".join(" · " + p for p in parts)
 
 
 def session_text(s):
@@ -285,8 +313,9 @@ def session_text(s):
 
 def render_text(model, width=100):
     c = model["counts"]
-    lines = ["grooveherdr board · {} spaces · {} sessions · {} need you{}".format(
-        c["spaces"], c["sessions"], c["needs_you"], " · " + model["watch"] if model.get("watch") else ""), LEGEND, ""]
+    lines = ["grooveherdr board · {} spaces · {} sessions · {} need you{}{}".format(
+        c["spaces"], c["sessions"], c["needs_you"], " · " + model["watch"] if model.get("watch") else "",
+        hub_header(model)), LEGEND, ""]
     lines.append("NEEDS YOU" if model["needs_you"] else "NEEDS YOU  nothing")
     for s in model["needs_you"]:
         m, name, detail, recap = session_text(s)
@@ -605,6 +634,15 @@ def run_ui(load, interval, tick=None):
             elif key == ord("g"):
                 code, out = herdr("agent", "focus", COORDINATOR)
                 message = "went to the grooveherdr" if code == 0 else "no agent named grooveherdr"
+            elif key == ord("h"):
+                off = (model.get("hub") or {}).get("off") or []
+                if not off:
+                    message = "groovehub is on, or you said no, in every groovespace that has groove 4.0"
+                else:
+                    import feed
+                    said = [feed.offer(scr, curses, sp, guard=modal) for sp in off]
+                    message = "; ".join(said)
+                    model, loaded = load(full=False), time.time()
             elif is_session and (clicked or key in (curses.KEY_ENTER, 10, 13)):
                 code, out = herdr("agent", "focus", item["pane_id"])
                 message = "went to {}".format(item["name"]) if code == 0 else out[:120]
@@ -677,9 +715,9 @@ def draw(scr, curses, model, sel, colors, message):
         return ([(indent + m + " ", colors.get(s["mark"], 0)), (name, curses.A_BOLD), (detail, dim), (recap, dim)], s)
 
     c = model["counts"]
-    rows.append(([("grooveherdr board · {} spaces · {} sessions · {} need you · {}{}".format(
+    rows.append(([("grooveherdr board · {} spaces · {} sessions · {} need you · {}{}{}".format(
         c["spaces"], c["sessions"], c["needs_you"], time.strftime("%H:%M:%S"),
-        " · " + model["watch"] if model.get("watch") else ""), curses.A_BOLD)], None))
+        " · " + model["watch"] if model.get("watch") else "", hub_header(model)), curses.A_BOLD)], None))
     rows.append(([(LEGEND, dim)], None))
     rows.append(([("", 0)], None))
     rows.append(([("NEEDS YOU" + ("" if model["needs_you"] else "  nothing"), curses.A_BOLD)], None))
@@ -733,7 +771,8 @@ def draw(scr, curses, model, sel, colors, message):
             except curses.error:
                 pass
     footer = message or ("↑↓ select · enter or click go · p peek · m message · x close session · X close space · "
-                         "g grooveherdr · r refresh · q quit")
+                         "g grooveherdr · " + ("h groovehub · " if (model.get("hub") or {}).get("off") else "") +
+                         "r refresh · q quit")
     try:
         scr.addnstr(h - 1, 0, footer, w - 1, curses.A_DIM)
     except curses.error:

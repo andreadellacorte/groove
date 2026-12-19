@@ -13,6 +13,9 @@ grooveherdr in its home's daily log. groove's own /groove:daily-start and -end s
         at the close: a groovespace that had commits or Done tasks today but no Work log entry gets one in today's
         log (`### Day summary — from the grooveherdr`), committed alone (`git commit -- <log>`). A log that's
         already uncommitted, or one .gitignore keeps out of git, is written but not committed. Never the home.
+        start also gives, for each groovespace with groove 4.0, the open entries of the dreams written since the
+        last brief (`dreams`: what they noticed; `wonders`: the questions they wondered about), and groovehub's counts (`groovehub`: drafts ready and blocked by the scrub, new
+        threads, replies to ours), read from the files (groovetools.py).
   write start|end --file PATH [--day YYYY-MM-DD]
         put the brief (start) or the close (end) from PATH into the home's daily log, once a day each (a marker
         says it's there), and commit that log alone.
@@ -42,6 +45,9 @@ FILL = "### Day summary — from the grooveherdr"
 NEEDS_YOU = "needs-you"  # a task label: blocked on one action only the user can do (#112)
 PRIORITY = {"critical": 0, "high": 1, "normal": 2, "": 2, "low": 3, "deferred": 4}
 MEMORY_TITLES = {"Groove Memory", "Promises", "Mistakes"}
+MEMORY_LABELS = {"promise", "mistake"}  # groove 4.0 keeps promises and mistakes as labelled tasks
+DREAMS_SHOWN = 6  # open dream entries a groovespace gives the brief, newest first
+WONDERS_SHOWN = 3  # and wonders (kind: wonder), which the brief shows one of
 TEMPLATE = "# {day}\n\n## Plan for today\n\n- \n\n## Work log\n\n"
 
 
@@ -115,7 +121,10 @@ def tasks_of(root):
 
 
 def is_memory(t, by_id):
-    """The Groove Memory tree (the milestone, its epics, the promises and mistakes under them): not work."""
+    """Promises and mistakes (labelled, since groove 4.0) and the Groove Memory tree groove kept them in before
+    (the milestone, its epics, the tasks under them): not work."""
+    if MEMORY_LABELS & {str(l).lower() for l in t.get("labels") or []}:
+        return True
     seen = 0
     while t and seen < 5:
         if t["title"] in MEMORY_TITLES and t["type"] in ("milestone", "epic"):
@@ -200,6 +209,28 @@ def stale_sessions():
         return {}
 
 
+def last_brief(home, before):
+    """The last day before `before` whose home log has a brief, or ""."""
+    days = sorted((os.path.basename(p)[:-3] for p in glob.glob(os.path.join(home or "", ".groove", "memory", "daily",
+                                                                          "*.md"))), reverse=True)
+    for d in days:
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", d) and d < before and BRIEF in read(log_path(home, d)):
+            return d
+    return ""
+
+
+def dreams_and_hub(root, since):
+    """(open dream entries since `since` that noticed something, its open wonders, groovehub's counts or None) for a
+    groovespace with groove 4.0; ([], [], None) for one without."""
+    import groovetools
+    if not groovetools.groove_root(root):
+        return [], [], None
+    entries = [{k: e[k] for k in ("id", "kind", "title", "next", "seen")} for e in groovetools.dream_entries(root, since)]
+    counts = groovetools.hub_counts(root)
+    return ([e for e in entries if e["kind"] != "wonder"][:DREAMS_SHOWN],
+            [e for e in entries if e["kind"] == "wonder"][:WONDERS_SHOWN], counts if counts["configured"] else None)
+
+
 def gather(kind, day):
     gs, home = spaces()
     stale = stale_sessions() if kind == "start" else {}
@@ -220,6 +251,8 @@ def gather(kind, day):
                "unread": [a.get("name") or a.get("title") or a["pane_id"] for a in agents if a.get("state") == "done"]}
         if kind == "start":
             import records
+            since = last_brief(home, day) or (datetime.date.fromisoformat(day) - datetime.timedelta(days=7)).isoformat()
+            row["dreams"], row["wonders"], row["groovehub"] = dreams_and_hub(root, since)
             last = last_logged(root, day)
             row.update(decisions_new=records.since(root, last or day), deviations_due=records.due(root, day),
                        stale=stale.get(os.path.realpath(root), []))
@@ -265,6 +298,15 @@ def text(report):
                 lines.append("sessions on an older groove: {} (`check_resume.py --reload` moves the idle ones to the "
                              "installed one's hooks and skills; a restart or /clear brings the new context)".format(
                                  ", ".join(g["stale"])))
+            for e in g.get("dreams") or []:
+                lines.append("dreamt {} [{}] {} → {}".format(e["id"], e["kind"], e["title"], e["next"]))
+            for e in g.get("wonders") or []:
+                lines.append("wondered {} {} → {}".format(e["id"], e["title"], e["next"]))
+            if g.get("groovehub"):
+                h = g["groovehub"]
+                lines.append("groovehub: {} draft(s) ready, {} blocked by the scrub, {} new thread(s), {} repl{} to "
+                             "ours".format(h["drafts"], h["blocked"], h["threads_new"], h["replies"],
+                                           "y" if h["replies"] == 1 else "ies"))
         else:
             lines.append("{} commit{} today; Work log: {}".format(len(g["commits"]), "" if len(g["commits"]) == 1 else "s",
                                                                  "; ".join(g["work_log"]) or "none"))

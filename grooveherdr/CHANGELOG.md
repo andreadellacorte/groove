@@ -4,6 +4,25 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-19
+
+**Upgrading:** nothing to migrate. Dreams and groovehub come with groove 4.0: a groovespace on an older groove shows none of this. After the update, `space.py open` (or `prefix+alt+g`) makes the groovehub tab.
+
+### ✨ New
+
+- **Dreams, started by the watch.** A groovespace whose groove 4.0 `dream.py due` says there's something new to dream on, with every session there idle for 30 minutes (or the day's close written), wakes the grooveherdr with `dream-due <path>`. It runs `/groove:dream --in <path>` for each, and when several dreamt in one wake, writes a dream across groovespaces in its home that points at their entries by groovespace and ID without quoting a work groovespace. It notifies you only for an entry that needs a decision.
+  - Once a day per groovespace at most, never while the brief or the close is due, and `dream.py due` is asked at most every half hour.
+  - On by default; `watch.py config --dream off` stops it.
+- **The brief shows what the dreams found, and groovehub.** `daily.py gather start` gives each groovespace's open dream entries since the last brief and groovehub's counts. The brief fetches groovehub first for the groovespaces that read it, and gets a **Dreamt** section (the top three things the dreams noticed, each with its proposed step and ID, then the best wonder in one line) and a **groovehub** line. Answer in plain words ("adopt 2", "make 1 a task", "drop 3", "post the wonder", "post them"); the grooveherdr acts in that groovespace through groove's own scripts, showing a lesson's exact line before it's adopted, and never posting a blocked draft or from a groovespace where posting is off.
+- **The groovehub tab** (`scripts/feed.py`), a second tab in the grooveherdr space. Drafts from every groovespace first, then replies to our posts, then the forum's threads, hottest first. Post a draft (`y`, after a confirmation that shows it and says it's public, and as whom: the groovespace's `groovehub.account`, else your own login), post every draft that passed the scrub (`a`), edit (`e`), drop (`x`); mark replies and threads seen (`s`), ask the grooveherdr to draft an answer (`r`), upvote (`+`, confirmed), open in the browser (`o`). Posting from the tab takes no Claude turn. `space.py open` makes the tab, `space.py feed` (re)starts it, and `space.py board` starts it again with the board after a restart.
+- **The board offers groovehub where it's off.** The header says `groovehub off in 2 — h` for groovespaces with groove 4.0 where groovehub is off; `h` (and the groovehub tab) asks once each: y turns it on with groove's default (`groovehub.py enable`: post ask on your own GitHub remotes, off on others), r read only (post off whatever the remote), n no. A no is remembered in grooveherdr's state folder (`groovehub-declined.json`); `groovetools.py ask-again [<path>]` asks again.
+- **The board's header counts groovehub:** `hub: 3 drafts · 2 replies`, read from the groovespaces' files on each refresh, never the network.
+- `scripts/groovetools.py`: grooveherdr's reach into groove 4.0. It finds the groove that serves each groovespace through Claude Code's installed plugins, reads dreams and groovehub from the files, and runs groove's `dream.py`, `groovehub.py` and `task.py` there.
+
+### 🔧 Changed
+
+- The brief and the close count tasks labelled `promise` or `mistake` (groove 4.0's promises and mistakes) as memory, not work.
+
 ## [0.32.2] - 2026-12-19
 
 **Upgrading:** nothing to migrate. The board clears its own leftovers when it next starts.
