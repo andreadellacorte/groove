@@ -28,7 +28,7 @@ To try a change in Claude Code without installing it, start a session in any tes
 ## Skills
 
 - The folder name is the command: `skills/task-create/` is `/groove:task-create`. Don't prefix folders with `groove-`; the plugin adds `groove:`.
-- Refer to files a skill ships with through `${CLAUDE_SKILL_DIR}` (the skill's own folder) or `${CLAUDE_PLUGIN_ROOT}` (the plugin root, for files another skill owns). Never through `.agents/skills/` or a bare `skills/` path. Allow a bundled script in `allowed-tools`, e.g. `Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/stats.py" *)`, so it runs without a prompt.
+- Refer to files a skill ships with through `${CLAUDE_SKILL_DIR}` (the skill's own folder) or `${CLAUDE_PLUGIN_ROOT}` (the plugin root, for files another skill owns). Never through `.agents/skills/` or a bare `skills/` path. Allow a bundled script in `allowed-tools`, e.g. `Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/dream.py" *)`, so it runs without a prompt.
 - A skill that only reads files and summarises them can run as a forked subagent: `context: fork`, `agent: general-purpose`, a `model:`, and `background: false` so callers get the result. A fork can't ask the user anything, so drop AskUserQuestion. Skills that talk with the user or need the session's history stay inline.
 - Purely mechanical work (read a key, run a command, write a line) can go in a `scripts/` file the skill runs first, with the SKILL.md steps as the fallback.
 
@@ -73,7 +73,7 @@ Run `tests/run.sh` before opening a PR. It needs bash, sh, git and Python 3.9+ (
 - **Session context** (`tests/test_prime.py`): JSON and text output, survival when any config key is missing, the keep-track rule only when the gate is on, the identity file loaded once, the notice for a repo below 2.0, task counts read from the Backlog.md files, the notice for a removed task store, the size budget, no network.
 - **Migration** (`tests/test_migration.py`): the 2.x → 3.0 script against a 2.x repo carrying every 0.x leftover and 1.x key next to things that aren't groove's; the second run doing nothing, the dry run, beans tasks stopping it before any change, and the files and settings it leaves alone.
 - **Lib and scripts** (`tests/test_lib.py`, `tests/test_scripts.py`): the frontmatter, config and task readers, the task proxy `scripts/task.py` on its file fallback, the Groove Memory tree, the stats dashboard, install (fresh, re-run, dry run, bad settings), doctor, session-list with fake herdr JSON, graph-render, and 3.9 syntax for every script.
-- **Task store** (`tests/test_skills.py`): no shipped skill, hook or instruction uses beans, Linear or `gh` (the groovebook skills excepted), and none names the task tool outside `scripts/task.py`, its adapter note and the admin skills (#44).
+- **Task store** (`tests/test_skills.py`): no shipped skill, hook or instruction uses beans, Linear or `gh` (groovehub excepted), and none names the task tool outside `scripts/task.py`, its adapter note and the admin skills (#44).
 - **Shell**: `bash -n` on every script, plus `shellcheck -S error` when shellcheck is installed.
 
 Skill instructions can only be checked by running them in Claude Code; do that by hand (headless `claude -p --plugin-dir …` works) for any skill you change.

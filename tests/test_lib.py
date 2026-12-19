@@ -13,7 +13,7 @@ from helpers import ROOT, SKILLS, make_repo, run_hook, with_section, INDEX, loca
 sys.path.insert(0, str(ROOT / "lib"))
 import groove  # noqa: E402
 
-STATS = SKILLS / "memory-retrospective" / "scripts" / "stats.py"
+STATS = SKILLS / "dream" / "scripts" / "stats.py"
 
 
 def write_task(repo, tid, fm, body="", archived=False):
@@ -123,10 +123,12 @@ class Tasks(unittest.TestCase):
         self.assertEqual(t["GRV-0005"]["dependencies"], [])
 
     def test_memory_tree(self):
+        write_task(self.repo, "GRV-0009", "title: 'Labelled'\nstatus: To Do\nlabels: [promise]\n")
+        write_task(self.repo, "GRV-0010", "title: 'Labelled bug'\nstatus: To Do\nlabels: [mistake, other]\n")
         tree = groove.memory_tree(groove.tasks(str(self.repo)))
         self.assertEqual(tree["containers"], {"grv-0001", "grv-0002", "grv-0003"})
-        self.assertEqual(tree["mistakes"], {"grv-0004"})
-        self.assertEqual(tree["promises"], {"grv-0005"})
+        self.assertEqual(tree["mistakes"], {"grv-0004", "grv-0010"}, "under the epic, or labelled (4.0)")
+        self.assertEqual(tree["promises"], {"grv-0005", "grv-0009"})
 
 
 class Stats(unittest.TestCase):
@@ -140,12 +142,17 @@ class Stats(unittest.TestCase):
         write_task(repo, "GRV-0002", "title: 'Mistakes'\nstatus: To Do\ntype: epic\n")
         write_task(repo, "GRV-0004", "title: 'Oops'\nstatus: In Progress\nparent_task_id: GRV-0002\n")
         write_task(repo, "GRV-0007", "title: 'Old'\nstatus: Done\n", archived=True)
+        write_task(repo, "GRV-0008", "title: 'Later'\nstatus: To Do\nlabels: [promise]\n")
+        (mem / "dreams").mkdir()
+        (mem / "dreams" / "{}.md".format(date.today().isoformat())).write_text(
+            "# Dream\n\n## 1. A\n- kind: idea\n- next: adopt\n- status: adopted 2026-12-19\n\n## 2. B\n- kind: idea\n"
+            "- next: none\n- status: open\n")
         out = run_hook(STATS, {}, repo, args=["all"]).stdout
-        self.assertIn("Lessons captured: 2   Graduated: 1", out)
-        self.assertIn("Graduation rate: 50%", out)
+        self.assertIn("Dreams: 1   Entries: 2   Adopted: 1   Tasks: 0   Posted: 0", out)
+        self.assertIn("learned/ (before 4.0): 2 lessons, 1 graduated", out)
         self.assertIn("Ratings: 1 in period | avg 4.0/5  ▆", out)
-        self.assertIn("Tasks: 2 open / 1 closed   Commits: 1 in period", out)
-        self.assertIn("Open: 1 mistakes, 0 promises", out)
+        self.assertIn("Tasks: 3 open / 1 closed   Commits: 1 in period", out)
+        self.assertIn("Open: 1 mistakes, 1 promises", out)
 
     def test_errors(self):
         self.assertEqual(run_hook(STATS, {}, make_repo(), args=["year"]).returncode, 1)

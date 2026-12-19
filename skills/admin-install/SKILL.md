@@ -1,6 +1,6 @@
 ---
 name: admin-install
-description: "Set up this repo for groove in one run, no questions before it: git, .groove/index.md with the worklog gate on (and herdr sessions when herdr is installed), the task store and backlog CLI, memory folders, a starter IDENTITY.md, and the plugin turned on in the repo's project settings, and a local commit; ends with the health checks. Asks afterwards only when the repo has no git identity. Run once per repo, after installing the groove plugin."
+description: "Set up this repo for groove in one run, no questions before it: git, .groove/index.md with the worklog gate on, groovehub on (and herdr sessions when herdr is installed), the task store and backlog CLI, memory folders, a starter IDENTITY.md, and the plugin turned on in the repo's project settings, and a local commit; ends with the health checks. Asks afterwards only when the repo has no git identity. Run once per repo, after installing the groove plugin."
 license: MIT
 allowed-tools: Read Glob Grep Bash(git:*) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/install.py") Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/install.py" *) AskUserQuestion
 metadata:
@@ -11,7 +11,7 @@ metadata:
 
 ## Outcome
 
-The repo is ready for groove in one run, with groove's defaults decided rather than asked: a git repository, `.groove/index.md` (worklog gate on, the relationship graph on, herdr sessions on when herdr is installed), the task store and the backlog CLI, the memory folders, a starter `.groove/IDENTITY.md`, and the repo's committed `.claude/settings.json` turning the groove plugin on, so teammates who clone it are told to install it. It ends with groove's health checks. groove's skills and hooks come from the plugin; nothing is copied into the repo.
+The repo is ready for groove in one run, with groove's defaults decided rather than asked: a git repository, `.groove/index.md` (worklog gate on, the relationship graph on, groovehub on, herdr sessions on when herdr is installed), the task store and the backlog CLI, the memory folders, a starter `.groove/IDENTITY.md`, and the repo's committed `.claude/settings.json` turning the groove plugin on, so teammates who clone it are told to install it. It ends with groove's health checks. groove's skills and hooks come from the plugin; nothing is copied into the repo.
 
 ## Acceptance Criteria
 
@@ -25,7 +25,7 @@ The repo is ready for groove in one run, with groove's defaults decided rather t
 
 1. Run `python3 "${CLAUDE_SKILL_DIR}/scripts/install.py"`. Don't ask anything first. Exit 3 means the repo is on a groove below 2.0, which groove 3 can't move: nothing was written. Show its line, which says how to bring the repo to 2.x first. It is safe to re-run and never overwrites what the user owns:
    - `git init` when the folder isn't a repository yet
-   - `.groove/index.md`, when missing: `groove-version`, `worklog.gate: on`, `graph.path: .groove/memory/graph`, and `herdr.enabled: on` when `herdr` is on PATH
+   - `.groove/index.md`, when missing: `groove-version`, `worklog.gate: on`, `graph.path: .groove/memory/graph`, `groovehub:` (read on; post `ask` when origin is under the user's own GitHub account or there's no origin, `off` for an organisation's remote or another host such as Azure DevOps), and `herdr.enabled: on` when `herdr` is on PATH
    - the graph folder (`people/`, `teams/`, `products/`, `resources/` and a README), empty until `/groove:graph-node` adds a node
    - `backlog.config.yml` from `${CLAUDE_SKILL_DIR}/templates/backlog.config.yml`, when missing, with a prefix made from the repo name (`groove` → `GRV`); an existing one pointing elsewhere is reported, not changed (ask before changing it: the tasks may live there)
    - the backlog CLI with `npm install -g backlog.md`, when it's missing and npm is there
@@ -43,9 +43,9 @@ The repo is ready for groove in one run, with groove's defaults decided rather t
    - Skip: the files stay staged. Say that groove's worklog gate won't ask to commit until there's an identity, and that running `/groove:admin-install` again after setting one makes the commit.
 6. After it, in at most three lines, say what can be changed:
    - the task prefix: `task_prefix` in `backlog.config.yml`, letters only, before the first task
-   - the defaults: `/groove:admin-config` (worklog gate, graph, herdr); to keep the graph off git, uncomment `memory/graph/` in `.groove/.gitignore`
+   - the defaults: `/groove:admin-config` (worklog gate, graph, groovehub, herdr); to keep the graph off git, uncomment `memory/graph/` in `.groove/.gitignore`
    - `.groove/IDENTITY.md`: who they are, their role and projects; filled in as they go
-7. If the repo has a `CLAUDE.md`, mention the optional line `@AGENTS.md`, so the lessons `/groove:memory-graduate` writes to AGENTS.md load (Claude Code skips AGENTS.md when a CLAUDE.md exists). groove never edits `CLAUDE.md`.
+7. If the repo has a `CLAUDE.md`, mention the optional line `@AGENTS.md`, so the lessons adopted from dreams (`/groove:dream`) into AGENTS.md load (Claude Code skips AGENTS.md when a CLAUDE.md exists). groove never edits `CLAUDE.md`.
 8. End with one line: restart Claude Code if anything was installed (a plugin loads at session start), then `/groove:daily-start`.
 
 ## Constraints

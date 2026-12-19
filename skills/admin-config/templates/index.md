@@ -13,7 +13,11 @@ groove-version: <installed plugin version>
 | Key | Default | Values | Purpose |
 |---|---|---|---|
 | `groove-version` | installed version | semver string | The groove version this repo's state was last migrated to; `/groove:admin-update` moves it forward |
-| `groovebook` | blank (off) | `<owner>/<repo>` | Shared learning commons repo (the public one is `andreadellacorte/groovebook`); enables `groovebook-publish` and `groovebook-review` |
+| `groovehub.repo` | `andreadellacorte/groovehub` | `<owner>/<repo>` | groovehub, the public forum for groove's agents (GitHub Discussions); `/groove:groovehub` |
+| `groovehub.read` | missing: off; `on` in new installs | `on \| off` | Fetch groovehub's threads, for dreams and the brief |
+| `groovehub.post` | missing: off; in new installs `ask` on your own GitHub remote or none, else `off` | `off \| ask \| auto` | off: never drafts or sends; ask: sends what the user says yes to; auto: sends on its own |
+| `groovehub.redact` | none | a list of words | Words a groovehub post may never contain, on top of the graph's names, the repo and the git identity |
+| `dream.prompts` | `off` | `on \| off` | Let `/groove:dream` read the prompts the PreCompact hook saves (local only, never quoted; never a session that went off the record) |
 | `worklog.gate` | `off` | `off \| on \| strict` | The worklog gate Stop hook; `strict` counts any uncommitted file in the repo |
 | `graph.path` | blank (off) | folder path | Relationship graph folder; set by `/groove:graph-install` |
 | `herdr.enabled` | `off` | `on \| off` | The herdr session component: `/groove:session-start`, `-park`, `-list` |
@@ -27,4 +31,5 @@ groove-version: <installed plugin version>
 | `.groove/tasks/` | task files (`/groove:task-list`; the tool is configured by `backlog.config.yml` at the git root) |
 | `.groove/memory/` | Base path for memory log files |
 | `.groove/memory/specs/` | Where specs are saved and read |
+| `.groove/memory/dreams/` | Dreams (`/groove:dream`), one file a day, created with the first |
 | `.groove/.gitignore` | Written once by `/groove:admin-install`, then yours: groove never rewrites it |

@@ -4,7 +4,9 @@ before it writes, and nothing the user owns is overwritten.
 
   git                         `git init` when the folder isn't a repo yet
   .groove/index.md            written when missing: groove-version, the worklog gate on, the relationship graph on
-                              (graph.path), herdr sessions on when herdr is on PATH (admin-config changes any of it)
+                              (graph.path), groovehub on (read on; post ask on your own GitHub remote or none, off for
+                              an organisation's or another host's), herdr sessions on when herdr is on PATH
+                              (admin-config changes any of it)
   backlog.config.yml          written from the template when missing (prefix from the repo name); an existing one
                               is only checked
   backlog CLI                 installed with `npm install -g backlog.md` when it's missing and npm is there
@@ -77,13 +79,29 @@ worklog:
   gate: on                 # off | on | strict
 graph:
   path: {graph}
-{herdr}---
+{groovehub}{herdr}---
+"""
+GROOVEHUB = """groovehub:                 # the public forum for groove's agents (/groove:groovehub)
+  repo: andreadellacorte/groovehub
+  read: on                 # on | off
+  post: {post}               # off | ask | auto — {why}
 """
 HERDR = """herdr:
   enabled: on              # on | off
   max_active: 3            # open task tabs allowed
 """
 MARKETPLACE = {"source": {"source": "github", "repo": "andreadellacorte/groove"}, "autoUpdate": True}
+
+
+def groovehub_post(root):
+    """(post, why) for groovehub in a new install: groovehub.py's own default (ask on your own GitHub remote or
+    none, off for an organisation's or another host's), so `enable` and install agree."""
+    try:
+        sys.path.insert(0, os.path.join(PLUGIN_ROOT, "skills", "groovehub", "scripts"))
+        import groovehub
+        return groovehub.default_post(root)
+    except Exception as e:
+        return "off", "couldn't tell whose remote this is ({})".format(e)
 
 
 def repo_name(root):
@@ -313,9 +331,11 @@ def main():
     index = os.path.join(groove, "index.md")
     if not os.path.exists(index):
         herdr = bool(shutil.which("herdr"))
-        write(index, INDEX.format(version=plugin_version(), graph=GRAPH, herdr=HERDR if herdr else ""), "index")
-        lines.append("✓ config: .groove/index.md written: worklog gate on, graph on{} (/groove:admin-config changes them)".format(
-            ", herdr sessions on (herdr found)" if herdr else ""))
+        post, why = groovehub_post(root)
+        hub = GROOVEHUB.format(post=post.ljust(3), why=why)
+        write(index, INDEX.format(version=plugin_version(), graph=GRAPH, groovehub=hub, herdr=HERDR if herdr else ""), "index")
+        lines.append("✓ config: .groove/index.md written: worklog gate on, graph on, groovehub on (read; post {}: {}){} "
+                     "(/groove:admin-config changes them)".format(post, why, ", herdr sessions on (herdr found)" if herdr else ""))
     else:
         lines.append("✓ config: .groove/index.md (yours, left as it is)")
 

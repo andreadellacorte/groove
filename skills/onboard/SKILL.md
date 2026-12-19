@@ -89,7 +89,7 @@ groove adds its context at the start of every session, and again after `/clear` 
 
 - **Config**: `.groove/index.md`
 - **Daily logs**: `.groove/memory/daily/`
-- **Learned insights**: `.groove/memory/learned/`
+- **Dreams** (patterns, ideas and lessons from the record): `.groove/memory/dreams/`
 - **Specs**: `.groove/memory/specs/`
 - **Hooks**: `.groove/hooks/` (start.md, end.md)
 
