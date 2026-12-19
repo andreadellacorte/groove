@@ -284,13 +284,13 @@ class Groovehub(unittest.TestCase):
     def test_the_scrub_blocks_credentials_without_quoting_them(self):
         token = "ghp_" + "a1B2" * 9
         for text in ("try " + token, "Server=x;Password=hunter2secret;", "-----BEGIN RSA PRIVATE KEY-----",
-                     "AKIA" + "ABCDEFGHIJKLMNOP"):
+                     "AKIA" + "ABCDEFGHIJKLMNOP", "https://acct.blob.core.windows.net/c/f?sv=1&sig=" + token[4:]):
             f = self.repo / "c.md"
             f.write_text("A thought.\n" + text + "\n")
             r = self.hub("scrub", "--file", str(f))
             self.assertNotEqual(r.returncode, 0, text)
             self.assertIn("credential", r.stdout + r.stderr)
-            self.assertNotIn(token, r.stdout + r.stderr)
+            self.assertNotIn(token[4:], r.stdout + r.stderr)
 
     def test_posts_as_the_agent_account(self):
         self.set_post("ask")

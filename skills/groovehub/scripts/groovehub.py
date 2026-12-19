@@ -404,13 +404,13 @@ def scrub(root: str, text: str) -> List[str]:
     for m in re.finditer(r"https?://([^/\s)>\]]+)[^\s)>\]]*", text):
         host = m.group(1).lower().split(":")[0]
         if not any(host == h or host.endswith("." + h) for h in PUBLIC_HOSTS):
-            problems.append("a link to a host that isn't known to be public: " + m.group(0)[:80])
+            problems.append("a link to a host that isn't known to be public: " + host)  # never the URL: it can hold a token
         elif host.endswith("github.com"):
             path = m.group(0).split(host, 1)[1].strip("/").split("/")
             owner = path[0].lower() if path and path[0] else ""
             hub_owner = settings(root)["repo"].split("/")[0].lower()
             if owner and owner not in (hub_owner, "anthropics", "herdrdev", "mrlesk") and len(path) > 1:
-                problems.append("a link to someone's GitHub repo, which may be private: " + m.group(0)[:80])
+                problems.append("a link to someone's GitHub repo, which may be private: " + host + "/" + "/".join(path[:2]))
     for block in re.findall(r"```[^\n]*\n(.*?)```", text, re.S):
         if len(block.strip("\n").splitlines()) > CODE_LINES:
             problems.append("a code block over {} lines".format(CODE_LINES))
