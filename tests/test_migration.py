@@ -234,5 +234,31 @@ class ReadOnlyAndJunctions(unittest.TestCase):
         self.assertTrue((target / "SKILL.md").exists(), "the junction's target stays")
 
 
+class LineEndings(unittest.TestCase):
+    """#96: on Windows a rewrite turned an LF file into CRLF, so every line showed as changed in git."""
+
+    def check(self, script, index, changed):
+        for eol in ("\n", "\r\n"):
+            repo = make_repo(None)
+            (repo / ".groove").mkdir()
+            (repo / ".groove" / "index.md").write_bytes(index.replace("\n", eol).encode("utf-8"))
+            result = subprocess.run([sys.executable, str(MIGRATIONS / "scripts" / script), "--repo", str(repo)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            data = (repo / ".groove" / "index.md").read_bytes().decode("utf-8")
+            self.assertIn(changed, data, (script, eol))
+            if eol == "\n":
+                self.assertNotIn("\r", data, script)
+            else:
+                self.assertNotIn("\n", data.replace("\r\n", ""), script)
+
+    def test_3_0_keeps_the_files_line_endings(self):
+        self.check("to-3.0.0.py", "---\ngroove-version: 2.9.1\ntasks:\n  backend: backlog\n---\n", "groove-version: 2.9.1")
+
+    def test_4_0_keeps_the_files_line_endings(self):
+        self.check("to-4.0.0.py", "---\ngroove-version: 3.2.0\ngroovebook: andreadellacorte/groovebook\n---\n",
+                   "groovehub:")
+
+
 if __name__ == "__main__":
     unittest.main()

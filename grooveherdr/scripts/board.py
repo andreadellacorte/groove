@@ -740,9 +740,15 @@ def draw(scr, curses, model, sel, colors, message):
         return ([(indent + m + " ", colors.get(s["mark"], 0)), (name, curses.A_BOLD), (detail, dim), (recap, dim)], s)
 
     c = model["counts"]
-    rows.append(([("grooveherdr board · {} spaces · {} sessions · {} need you · {}{}{}".format(
+    header = "grooveherdr board · {} spaces · {} sessions · {} need you · {}{}".format(
         c["spaces"], c["sessions"], c["needs_you"], time.strftime("%H:%M:%S"),
-        " · " + model["watch"] if model.get("watch") else "", hub_header(model)), curses.A_BOLD)], None))
+        " · " + model["watch"] if model.get("watch") else "")
+    hub = hub_header(model)
+    if len(header + hub) < w:
+        rows.append(([(header + hub, curses.A_BOLD)], None))
+    else:  # a narrow board pane (beside the chat) cut the groovehub part, `— h` included, off its header (#96)
+        rows.append(([(header, curses.A_BOLD)], None))
+        rows.append(([(hub[len(" · "):], curses.A_BOLD)], None))
     rows.append(([(LEGEND, dim)], None))
     rows.append(([("", 0)], None))
     rows.append(([("NEEDS YOU" + ("" if model["needs_you"] else "  nothing"), curses.A_BOLD)], None))

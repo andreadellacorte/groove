@@ -1262,6 +1262,35 @@ class Board(unittest.TestCase):
         self.assertEqual(self.board.mouse((0, 5, y, 0, Curses.BUTTON5_PRESSED), hits, 3, Curses), (4, False))
         self.assertEqual(self.board.mouse((0, 5, y, 0, Curses.BUTTON4_PRESSED), hits, 3, Curses), (2, False))
 
+    def test_a_narrow_board_keeps_the_groovehub_part_of_its_header(self):
+        """#96: beside the chat the board is about 64 columns wide, and `groovehub off in N — h` was cut off."""
+        class Curses:
+            A_BOLD, A_DIM = 1, 2
+            error = Exception
+
+        class Screen:
+            def __init__(self, w):
+                self.w, self.lines = w, {}
+
+            def getmaxyx(self):
+                return 40, self.w
+
+            def erase(self):
+                self.lines = {}
+
+            def addnstr(self, y, x, text, n, attr=0):
+                self.lines[y] = (self.lines.get(y, "") + text)[:self.w - 1]
+
+            def refresh(self):
+                pass
+        model = self.board.build_model(report_with(["idle"]))
+        model["hub"] = {"line": "", "off": [{"name": "notes", "path": "x"}]}
+        for w, line in ((64, 1), (200, 0)):
+            scr = Screen(w)
+            self.board.draw(scr, Curses, model, 0, {}, "")
+            self.assertIn("groovehub off in 1 — h", scr.lines[line], (w, scr.lines))
+        self.assertTrue(scr.lines[0].startswith("grooveherdr board ·"), "a wide board keeps it on one line")
+
     def test_needs_you_lists_asking_then_unread_and_selection_starts_there(self):
         model = self.board.build_model(report_with(["idle", "done", "working", "blocked", "idle"]))
         self.assertEqual([a["mark"] for a in model["needs_you"]], ["asking", "unread"],
@@ -2636,6 +2665,19 @@ class Relay(unittest.TestCase):
         self.assertEqual(self.r.unsent(self.TYPED), "half typed note")
         self.assertEqual(self.r.unsent("❯ an earlier message\n⏺ reply\n───\n❯\xa0\n───"), "",
                          "the input line is the last one; earlier messages don't count")
+
+    def test_an_open_question_counts_as_unsent(self):
+        """#96: herdr listed a session with a question open as done once its free-text option was highlighted, and
+        that option's empty field is drawn dim, so the watch's `/rename` went in as the question's answer."""
+        question = ("  Ask · Colour\n  Which colour do you prefer?\n    1. Red\n"
+                    "  \x1b[38;5;12m❯\x1b[0m 4. \x1b[2mType something else\x1b[0m\n"
+                    "  ↑/↓ to navigate · enter to select · esc to cancel\n")
+        self.assertTrue(self.r.unsent(question).startswith("(a question is open"), self.r.unsent(question))
+        typed_answer = "  ❯ 4. purple\n  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Notepad · esc to cancel\n"
+        self.assertEqual(self.r.unsent(typed_answer), "(a question is open: 4. purple)")
+        trust = " Trust this folder?\n ❯ No, exit\n   Yes, I trust this folder\n enter to confirm · esc to cancel\n"
+        self.assertTrue(self.r.unsent(trust).startswith("(a question is open"))
+        self.assertEqual(self.r.unsent(self.EMPTY), "", "an idle input with no menu stays free")
 
     def test_unsent_never_raises_and_knows_every_dim(self):
         """#91: a ❯ the dim code removes raised IndexError; a dim run ended by 22, and a grey placeholder, read as

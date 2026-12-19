@@ -96,8 +96,18 @@ def load_json(path):
         return None
 
 
+def eol(path):
+    """The line ending a file already uses: "\\r\\n" when it has one, else "\\n". A rewrite keeps it, rather than
+    Python's default on Windows, which made every line of an LF file show as changed (#96)."""
+    try:
+        with open(path, "rb") as f:
+            return "\r\n" if b"\r\n" in f.read() else "\n"
+    except OSError:
+        return "\n"
+
+
 def save_json(path, data):
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", newline=eol(path)) as f:
         json.dump(data, f, indent=2)
         f.write("\n")
 
@@ -207,7 +217,7 @@ def config():
         new = m.group(1) + front + m.group(3) + text[m.end():]
 
         def write():
-            with open(path, "w", encoding="utf-8") as f:
+            with open(path, "w", encoding="utf-8", newline=eol(path)) as f:
                 f.write(new)
         change("removed settings groove 2.0 dropped from .groove/index.md: " + ", ".join(dropped), write)
 
