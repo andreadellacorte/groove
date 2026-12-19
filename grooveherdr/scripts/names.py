@@ -11,6 +11,12 @@ A plain saved name (no spaces) is one someone chose, and stays. The watch's tick
 and sends `/rename <name>` when it's idle, ready and has nothing typed: a local command, no turn. Left alone: the
 grooveherdr chat (named by ensure_chat_name), tabs with only a number, and names two sessions would share.
 
+Whose transcript (#169): herdr takes a pane's session from the last Claude Code session that started in it, and a
+`claude` started from the pane's own shell (`claude -p`, say) is one too, so herdr can pair a pane with another
+session's transcript. A rename read from that transcript never takes, and was sent every tick. So a transcript
+counts for a pane only when a folder it ran in is the pane's folder, inside it or around it (or either isn't known),
+and a `/rename` goes once per pane, session and name: one that didn't take is logged, not sent again.
+
 The chat's reload (#154): after an upgrade, check_resume.py --reload moves the other sessions to the new plugins, but
 not the session running it, the grooveherdr chat, mid-turn. An upgrade marks the chat due (`reload-chat`), and the
 tick sends it `/reload-plugins` once it's idle, ready and has nothing typed.
@@ -42,6 +48,7 @@ from common import herdr_call, roles_of  # noqa: E402
 COORDINATOR = "grooveherdr"
 TAIL = 512 * 1024  # bytes of a transcript read for its last saved name: Claude Code writes it again as it goes
 TITLE = re.compile(r'"type":"custom-title","customTitle":"((?:[^"\\]|\\.)*)"')
+CWD = re.compile(r'"cwd":"((?:[^"\\]|\\.)*)"')
 NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
@@ -80,28 +87,78 @@ def chosen(name):
     return bool(name and NAME_OK.match(name))
 
 
-def saved_name(session_id, cache=None):
-    """The session's last name saved with /rename (its transcript's last custom-title), "" when it has none, or None
-    when its transcript isn't found. `cache` ({path: [mtime, name]}) skips a transcript that hasn't changed."""
+def unquote(text):
+    try:
+        return json.loads('"{}"'.format(text))
+    except ValueError:
+        return text
+
+
+def transcript(session_id, cache=None):
+    """(last name saved with /rename, "" when none; the folders its last entries ran in) for a session, or None when
+    its transcript isn't found. `cache` ({path: [[mtime, size], name, folders]}) skips a transcript that hasn't
+    changed: by size too, since a file's time can stay the same across two quick writes."""
     hits = glob.glob(os.path.join(claude_dir(), "projects", "*", session_id + ".jsonl"))
     if not hits:
         return None
     path = hits[0]
-    mtime = os.path.getmtime(path)
-    if cache is not None and path in cache and cache[path][0] == mtime:
-        return cache[path][1]
-    name = ""
+    st = os.stat(path)
+    stamp = [st.st_mtime, st.st_size]
+    hit = (cache or {}).get(path)
+    if hit and len(hit) == 3 and hit[0] == stamp:
+        return hit[1], hit[2]
+    name, folders = "", None
     with open(path, "rb") as f:
         size = f.seek(0, 2)
         for start in ([max(0, size - TAIL), 0] if size > TAIL else [0]):
             f.seek(start)
-            found = TITLE.findall(f.read().decode("utf-8", "replace"))
+            text = f.read().decode("utf-8", "replace")
+            if folders is None:
+                folders = sorted({unquote(c) for c in CWD.findall(text)})
+            found = TITLE.findall(text)
             if found:
-                name = json.loads('"{}"'.format(found[-1]))
+                name = unquote(found[-1])
                 break
     if cache is not None:
-        cache[path] = [mtime, name]
-    return name
+        cache[path] = [stamp, name, folders or []]
+    return name, folders or []
+
+
+def saved_name(session_id, cache=None):
+    """The session's last name saved with /rename (its transcript's last custom-title), "" when it has none, or None
+    when its transcript isn't found."""
+    t = transcript(session_id, cache)
+    return None if t is None else t[0]
+
+
+def near(a, b):
+    """Whether two folders are the same, or one is inside the other."""
+    a, b = a.rstrip("/\\") or a, b.rstrip("/\\") or b
+    return a == b or a.startswith(b + os.sep) or b.startswith(a + os.sep) or \
+        a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def belongs(agent, folders):
+    """Whether a transcript that ran in `folders` is the pane's session's (#169): one of them is the pane's folder
+    (herdr's cwd or foreground_cwd), inside it or around it. True when either isn't known."""
+    here = [p for p in (agent.get("cwd"), agent.get("foreground_cwd")) if p]
+    if not here or not folders:
+        return True
+    here = [os.path.normcase(p) for p in here + [os.path.realpath(p) for p in here]]
+    theirs = [os.path.normcase(f) for f in folders + [os.path.realpath(f) for f in folders]]
+    return any(near(f, p) for f in theirs for p in here)
+
+
+def strangers(agents, cache=None):
+    """[(pane_id, session_id, a folder its transcript ran in)] for every Claude pane herdr pairs with a session whose
+    transcript ran somewhere else."""
+    out = []
+    for a in agents:
+        sid = ((a.get("agent_session") or {}).get("value") or "") if a.get("agent") == "claude" else ""
+        t = transcript(sid, cache) if sid else None
+        if t is not None and not belongs(a, t[1]):
+            out.append((a.get("pane_id"), sid, t[1][-1]))
+    return out
 
 
 def sessions_now(report):
@@ -157,8 +214,11 @@ def plan(report, agents, cache=None, chat_pane=None):
         name = want.get(a.get("pane_id"))
         if not sid or not name:
             continue
-        have = saved_name(sid, cache)
-        if have is not None and have != name and not chosen(have):
+        t = transcript(sid, cache)
+        if t is None or not belongs(a, t[1]):
+            continue
+        have = t[0]
+        if have != name and not chosen(have):
             out.append((a["pane_id"], sid, have, name))
     return out
 
@@ -205,6 +265,9 @@ def to_tell(report, agents, told, chat_pane=None):
             hits = [(g, t) for g, t in tasks if t["id"].lower() == label]
         if len(hits) != 1:
             continue
+        seen = transcript(sid)
+        if seen is not None and not belongs(a, seen[1]):
+            continue
         g, t = hits[0]
         out.append((a["pane_id"], sid, g, t, t["id"] + ".brief.md" in transcript_text(sid)))
     return out
@@ -239,12 +302,31 @@ def apply(report, agents, dry_run=False, chat_pane=None):
     cache = st.setdefault("seen", {})
     by_pane = {a.get("pane_id"): a for a in agents}
     lines = []
+    known = st.setdefault("strangers", {})  # {pane: session}: logged once
+    now_strange = {}
+    for pane, sid, folder in strangers(agents, cache):
+        now_strange[pane] = sid
+        if known.get(pane) != sid:
+            lines.append("herdr pairs {} with session {}, whose transcript ran in {}: not renamed or told until the "
+                         "pane's own session reports again".format(pane, sid[:8], folder))
+    st["strangers"] = now_strange
+    sent = st.setdefault("renames", {})  # {pane: [session, name]}: a /rename goes once
+    todo = plan(report, agents, cache, chat_pane)
+    for pane in [p for p in sent if p not in {t[0] for t in todo}]:
+        sent.pop(pane)  # it took, or the pane's gone
     renamed = set()  # no second prompt to a pane this tick
-    for pane, _, have, name in plan(report, agents, cache, chat_pane):
+    for pane, sid, have, name in todo:
+        if sent.get(pane, [None])[:2] == [sid, name]:
+            if len(sent[pane]) == 2:
+                sent[pane].append("logged")
+                lines.append("the session in {} kept {} after /rename {}: not sent again".format(
+                    pane, repr(have) if have else "no name", name))
+            continue
         if not ready(by_pane[pane]) or typed(pane):
             continue  # the next tick tries again
         if dry_run or herdr_call("agent", "prompt", pane, "/rename " + name)[0]:
             renamed.add(pane)
+            sent[pane] = [sid, name]
             lines.append("named the session in {} {} (was {})".format(pane, name, repr(have) if have else "unnamed"))
     told = st.setdefault("told", {})
     for pane, sid, g, t, briefed in to_tell(report, agents, told, chat_pane):

@@ -3004,10 +3004,11 @@ class Names(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
 
-    def transcript(self, sid, *titles):
+    def transcript(self, sid, *titles, cwd=None):
         d = self.home / "projects" / "-x"
         d.mkdir(parents=True, exist_ok=True)
-        lines = [json.dumps({"type": "user", "message": {"content": "hi"}})]
+        lines = [json.dumps(dict({"type": "user", "message": {"content": "hi"}}, **({"cwd": cwd} if cwd else {})),
+                            separators=(",", ":"))]
         lines += [json.dumps({"type": "custom-title", "customTitle": t, "sessionId": sid}, separators=(",", ":"))
                   for t in titles]
         (d / (sid + ".jsonl")).write_text("\n".join(lines) + "\n")
@@ -3067,6 +3068,66 @@ class Names(unittest.TestCase):
             sent.clear()
             self.n.apply(report, [idle, dict(chat, agent_status="idle")], chat_pane="w9:p1")
             self.assertNotIn(("w9:p1", "/reload-plugins"), sent, "the reload goes once")
+
+    def run_apply(self, report, agents, state, ticks=1):
+        sent, lines = [], []
+        with mock.patch.object(self.n, "state_path", lambda: str(state)), \
+                mock.patch.object(self.n, "typed", lambda pane: ""), \
+                mock.patch.object(self.n, "herdr_call", lambda *a, **kw: (sent.append(a[2:]) or True, {})):
+            for _ in range(ticks):
+                lines += self.n.apply(report, agents)
+        return sent, lines
+
+    def test_a_transcript_from_another_folder_isnt_the_panes(self):
+        """#169: herdr pairs a pane with the last session that started in it, and a `claude -p` run from the pane's
+        shell is one: its transcript isn't the pane's session's, so nothing is renamed or told from it."""
+        work, elsewhere = tempfile.mkdtemp(), tempfile.mkdtemp()
+        os.makedirs(os.path.join(work, "tests"))
+        self.transcript("child", cwd=elsewhere)
+        self.transcript("own", cwd=os.path.join(work, "tests"))
+        self.transcript("old")
+        report = {"groovespaces": [{"name": "gs", "agents_detail": [
+            {"pane_id": p, "tab": t} for p, t in (("w1:p1", "desk-one"), ("w1:p2", "desk-two"), ("w1:p3", "desk-three"))]}]}
+        idle = {"agent": "claude", "interactive_ready": True, "agent_status": "idle", "cwd": work}
+        agents = [dict(idle, pane_id="w1:p1", agent_session={"value": "child"}),
+                  dict(idle, pane_id="w1:p2", agent_session={"value": "own"}, foreground_cwd=work),
+                  dict(idle, pane_id="w1:p3", agent_session={"value": "old"}, cwd=None)]
+        self.assertEqual([p for p, *_ in self.n.plan(report, agents)], ["w1:p2", "w1:p3"],
+                         "a subfolder of the pane's folder is the pane's; a transcript with no folder, or a pane with "
+                         "none, is trusted as before")
+        self.assertEqual([(p, s) for p, s, _ in self.n.strangers(agents)], [("w1:p1", "child")])
+        state = Path(tempfile.mkdtemp()) / "names.json"
+        sent, lines = self.run_apply(report, agents, state, ticks=3)
+        self.assertNotIn("w1:p1", [p for p, _ in sent])
+        self.assertEqual(len([l for l in lines if "herdr pairs w1:p1 with session child" in l]), 1, "logged once")
+        task = {"id": "GM-0001", "session": "child", "title": "x", "repo": "", "worktree": ""}
+        with mock.patch.object(self.n, "open_tasks", lambda r: [({"name": "gs"}, dict(task))]):
+            self.assertEqual(self.n.to_tell(report, agents, {}), [], "nor told it's a task's worker")
+            self.assertEqual(len(self.n.to_tell(report, [dict(agents[0], cwd=elsewhere)], {})), 1,
+                             "in its own folder it is")
+        self.assertTrue(self.n.belongs({"cwd": "/a/b"}, ["/a"]), "a folder around the pane's counts too")
+        self.assertFalse(self.n.belongs({"cwd": "/a/b"}, ["/a/bc"]))
+
+    def test_a_rename_goes_once_per_session_and_name(self):
+        """#169: a /rename that didn't take isn't sent again every tick: it's logged once. A new session in the pane,
+        or a new name, gets one."""
+        self.transcript("s1")
+        report = {"groovespaces": [{"name": "gs", "agents_detail": [{"pane_id": "w1:p1", "tab": "desk-one"}]}]}
+        agent = {"pane_id": "w1:p1", "agent": "claude", "agent_session": {"value": "s1"}, "interactive_ready": True,
+                 "agent_status": "idle"}
+        state = Path(tempfile.mkdtemp()) / "names.json"
+        sent, lines = self.run_apply(report, [agent], state, ticks=4)
+        self.assertEqual(sent, [("w1:p1", "/rename desk-one")], "once, not every tick")
+        self.assertEqual(len([l for l in lines if "not sent again" in l]), 1)
+        self.transcript("s2")
+        sent, _ = self.run_apply(report, [dict(agent, agent_session={"value": "s2"})], state)
+        self.assertEqual(sent, [("w1:p1", "/rename desk-one")], "another session in the pane gets one")
+        path = self.home / "projects" / "-x" / "s2.jsonl"
+        before = path.stat().st_mtime
+        self.transcript("s2", "desk-one")
+        os.utime(path, (before, before))  # a quick rewrite can keep the file's time: its size tells
+        self.run_apply(report, [dict(agent, agent_session={"value": "s2"})], state)
+        self.assertEqual(json.loads(state.read_text())["renames"], {}, "it took: forgotten")
 
     def test_an_adopted_worker_is_told_its_task_hub_and_coordinator_once(self):
         """#159: a session adopted as a task's worker (GM-0004 in a code repo) gets one message naming its coordinator;

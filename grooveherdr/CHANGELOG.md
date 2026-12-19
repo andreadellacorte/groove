@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.32.1] - 2026-12-19
+
+**Upgrading:** nothing to migrate.
+
+### 🐛 Fixed
+
+- **The watch no longer sends `/rename` to a session every tick (#169).** herdr takes a pane's session from the last Claude Code session that started in it. A `claude -p` run from the pane's own shell is one, so herdr paired the pane with that run's transcript. The watch read the saved name there, found none, and renamed the pane's real session; the rename never showed in the transcript it read, so it went again every tick. Now the watch reads a transcript only when it ran in the pane's folder, inside it or around it, and logs a pane it doesn't once. It also sends a `/rename` once per pane, session and name, and logs one that didn't take instead of sending it again. A worker is told its task only from its own transcript too. The README says how to run `claude` from a pane without herdr taking it for the pane's session.
+
 ## [0.32.0] - 2026-12-19
 
 **Upgrading:** nothing to migrate. With groove 3.2.0, compaction keeps groove's records too.
