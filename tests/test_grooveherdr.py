@@ -2038,15 +2038,11 @@ class AfterAGap(unittest.TestCase):
         return datetime.strptime(text, "%Y-%m-%d %H:%M").timestamp()
 
     def test_what_went_undone_on_the_days_before_today(self):
-        beat = self.t / "beat"
-        beat.write_text("x")
-        os.utime(beat, (self.at("2026-12-17 21:30"),) * 2)
         s = {"timed": [{"id": "t1", "at": "09:00", "when": "weekdays", "to": "notes"},
                        {"id": "t2", "at": "16:00", "when": "days", "days": "fri", "to": "desk"},
                        {"id": "t3", "at": "10:00", "when": "2026-12-18", "to": "notes"},
                        {"id": "t4", "at": "08:00", "when": "daily", "to": "notes"},
                        {"id": "t5", "when": "idle", "to": "notes"}],
-             "keep_alive": [{"target": "outreach", "heartbeat": str(beat)}, {"target": "fresh", "heartbeat": "/no/file"}],
              "daily": True, "day_start": "08:00", "day_end": "18:00", "daily_days": "weekdays"}
         due = lambda now, s: ["start", "end"] if now.date().isoformat() == "2026-12-18" else []  # noqa: E731
         with mock.patch.object(self.daily, "due", side_effect=due):
@@ -2056,8 +2052,7 @@ class AfterAGap(unittest.TestCase):
         self.assertEqual(items, [
             "timed t1 (Fri 18 Dec 09:00, to notes)", "timed t2 (Fri 18 Dec 16:00, to desk)",
             "timed t3 (Fri 18 Dec 10:00, once, to notes)", "timed t4 (Fri 18 Dec 08:00, to notes)",
-            "brief Fri 18 Dec (--day 2026-12-18)", "close Fri 18 Dec (--day 2026-12-18)",
-            "keep-alive outreach (no heartbeat for 45 h, not resumed)"],
+            "brief Fri 18 Dec (--day 2026-12-18)", "close Fri 18 Dec (--day 2026-12-18)"],
             "Thursday's were before the gap and Saturday's are today's; a when-idle prompt has no time")
         self.assertNotIn("timed t1 (Fri 18 Dec 09:00, to notes)", sent, "one that went out that day")
 
@@ -2432,6 +2427,10 @@ class KeepAlive(unittest.TestCase):
         self.assertEqual(self.k.decide(self.entry, self.idle, 40 * 3600 + 600, "", st, now + 600)[0], [], "once a stop")
         actions, _ = self.k.decide(self.entry, self.idle, 45 * 60, "", st, now + 3600)
         self.assertEqual([a[0] for a in actions], ["prompt"], "once it beats again, it's resumed as usual")
+        actions, _ = self.k.decide(self.entry, self.idle, 40 * 3600, "❯", {}, now, restarted=now - 60)
+        self.assertEqual([a[0] for a in actions], ["notify"], "a restart after a long stop asks too")
+        actions, _ = self.k.decide(self.entry, self.idle, 40 * 3600, "❯", {}, now, alive=True, restarted=now - 60)
+        self.assertEqual([a[0] for a in actions], ["prompt"], "a loop due to wake later still gets resumed")
 
     def test_alive_busy_or_asking_is_left_alone(self):
         self.assertEqual(self.k.decide(self.entry, self.idle, 5 * 60, "", {}, 1000.0)[0], [], "fresh heartbeat")

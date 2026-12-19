@@ -14,13 +14,13 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
   - grooveherdr now has a herdr startup command (`scripts/startup.py`). herdr runs it each time its server starts, once the session is restored, and it starts the board in its pane, as `restart_herdr.py` does. A board already running is left alone.
   - When `restart_herdr.py` and the startup command both start the board, only the first types its command (`board-starting`, 20 seconds). The second says `starting`.
   - The startup command uses grooveherdr's own state folder, not the one herdr gives it, and finds herdr from a login item's bare PATH.
-- **A gap is caught up, not skipped (#162).** Timed prompts from an earlier day, a weekly one included, were dropped without a word, and a one-off dated in the gap was never sent or removed. Now the first tick that acts after three hours or more without one lists what went undone on the days before today: timed prompts, briefs and closes, kept sessions. It wakes the grooveherdr once with the list (`missed …`) to offer each to you, or notifies you with the watch off. Nothing goes out on its own.
-- **Keep-alive asks after a long stop (#162).** A kept session whose heartbeat is over 12 hours old is no longer resumed on its own: you're told once, since what it was running may be out of date.
+- **A gap is caught up, not skipped (#162).** Timed prompts from an earlier day, a weekly one included, were dropped without a word, and a one-off dated in the gap was never sent or removed. Now the first tick that acts after three hours or more without one lists what went undone on the days before today: timed prompts, briefs and closes. It wakes the grooveherdr once with the list (`missed …`) to offer each to you, or notifies you with the watch off. Nothing goes out on its own.
+- **Keep-alive asks after a long stop (#162).** A kept session whose heartbeat is over 12 hours old is no longer resumed on its own, even right after a herdr restart: you're told once, since what it was running may be out of date.
 - **`check_resume.py --reload` reloads a session once, not every run (#163).** A session outside any groovespace counted as stale with no installed groove to compare with, and a reload with no version known wasn't recorded. A session outside a groovespace is never stale now, and a reload is recorded either way.
 
 ### 📚 Docs
 
-- The README says how to start herdr's server at login on macOS (a LaunchAgent), and how to keep a Mac awake while the board isn't running: with the lid closed, or on battery, `--keep-awake` isn't enough.
+- The README says how to start herdr's server at login on macOS (a LaunchAgent), and how to keep a Mac awake: `--keep-awake` works only while the board runs, and not with the lid closed.
 - herdr's sidebar can't show its own agent names while the board is down: a style rule only tests the token it styles. With the board starting with herdr, the blank rows last seconds.
 
 ## [0.30.0] - 2026-12-16

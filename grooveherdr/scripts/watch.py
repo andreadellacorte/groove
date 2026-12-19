@@ -637,11 +637,10 @@ def back_from_away(now):
 def missed(since, now, s=None, timed_state=None):
     """What should have gone out between `since` and `now` (unix) on the days before today: timed prompts not sent,
     and briefs and closes not written. Today's are left to their own checks, which send them late or say they were
-    skipped. Then the kept sessions whose heartbeat is over keepalive.ASK_AFTER old: keep-alive doesn't resume
-    those on its own. A list of short items, oldest first."""
+    skipped. A kept session stopped that long has keep-alive's own question (keepalive.ASK_AFTER). A list of short
+    items, oldest first."""
     import datetime
     import daily
-    import keepalive
     import timed
     s = settings() if s is None else s
     if timed_state is None:
@@ -665,10 +664,6 @@ def missed(since, now, s=None, timed_state=None):
             if at(day, s.get("day_start", "08:00") if kind == "start" else s.get("day_end", "18:00")) >= start:
                 out.append("{} {} (--day {})".format("brief" if kind == "start" else "close", name, day.isoformat()))
         day += datetime.timedelta(days=1)
-    for e in s.get("keep_alive") or []:
-        age = keepalive.heartbeat_age(e.get("heartbeat", ""), now)
-        if age is not None and age > keepalive.ASK_AFTER:
-            out.append("keep-alive {} (no heartbeat for {:.0f} h, not resumed)".format(e.get("target"), age / 3600))
     return out
 
 

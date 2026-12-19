@@ -159,7 +159,10 @@ def decide(entry, agent, age, output, st, now, typed="", alive=None, restarted=N
         # told over a limit ago and still on screen: the heartbeat decides, so the line can't silence keep-alive (#104)
     ready = agent.get("interactive_ready") and agent.get("agent_status") in ("idle", "done")
     beat = now - age if age is not None else None  # when the heartbeat last changed
-    if restarted and now - float(restarted) < RESTART_WINDOW and float(restarted) > float(st.get("restart_seen") or 0):
+    # stopped this long (the board down, the computer off): even right after a restart, the user decides (#162)
+    long_stop = not alive and age is not None and age > max(ASK_AFTER, stale)
+    if restarted and now - float(restarted) < RESTART_WINDOW and float(restarted) > float(st.get("restart_seen") or 0) \
+            and not long_stop:
         # a herdr restart drops what lives only in the session: resume it now, not when the heartbeat goes stale
         if beat is not None and beat > float(restarted):
             st["restart_seen"] = restarted  # it has beaten since: its loop is going
@@ -181,7 +184,7 @@ def decide(entry, agent, age, output, st, now, typed="", alive=None, restarted=N
                 name=name, minutes="{:.0f}".format((age if age is not None else stale * STUCK_AFTER) / 60),
                 since=time.strftime("%H:%M", time.localtime(beat)) if beat is not None else "it started"))], st
         return [], st
-    if age is not None and age > max(ASK_AFTER, stale):
+    if long_stop:
         if st.get("asked") != "{:.0f}".format(beat):  # once per stop: a heartbeat that moves again starts over
             st["asked"] = "{:.0f}".format(beat)
             return [("notify", ASK.format(name=name, hours=age / 3600))], st
