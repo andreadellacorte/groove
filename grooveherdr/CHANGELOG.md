@@ -4,10 +4,16 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.34.3] - 2026-12-20
+
+**Upgrading:** nothing to migrate.
+
 ### 🐞 Fixes
 
 - **Windows: Claude panes no longer flicker about once a minute (#96, #178).** herdr 0.9.5 on Windows repaints a pane each time its `recent-unwrapped` lines are read, and the board's full refresh read every Claude session that way, once a minute, for its recap. The board now reads recaps from what the pane shows, and a session whose recap is in isn't read again until it finishes a turn or changes state. `p` (peek) still reads the recent lines, only when pressed. Thanks to the contributor who found and fixed it.
 - **A recap from an earlier turn is no longer shown as the session's (#178).** A `※ recap:` line with a newer reply below it is an earlier turn's. The board shows the newer reply's last line, and reads the pane again on its next full refresh until Claude prints the new recap.
+- **Nothing is typed into a session with a question open (#96, #182).** On Windows, herdr lists a session with a question open as done once its free-text option is highlighted, and that option's empty field is drawn dim, so the session looked free: the watch's `/rename` and its Enter went in as the question's answer. A question or a confirmation on screen (Claude Code's `enter to select`, `submit` or `confirm` … `esc to cancel` footer) now counts as unsent input, so renames, `/reload-plugins`, worker briefs, keep-alive's resume and relayed messages wait. Thanks to the contributor who found and fixed it.
+- **A narrow board keeps groovehub in its header (#96, #182).** Beside the chat the board is about 64 columns wide, and `groovehub off in N — h` was cut off its header. When the header doesn't fit, the groovehub part gets its own line.
 
 ## [0.34.2] - 2026-12-20
 
