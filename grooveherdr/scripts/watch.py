@@ -83,6 +83,7 @@ POLL = 5.0  # seconds between looks at a busy or not yet resumed grooveherdr ses
 NOTIFY = ("asking", "behind", "in-home", "pr-ready", "pr-failing", "board")
 UPGRADE_EVERY = 3600  # seconds between automatic upgrade attempts for the same target
 AWAY = 2.5 * groovespaces.WATCH_EVERY  # a tick this long after the last one follows a sleep: it only records (#99)
+CATCH_UP = 3 * 3600  # a tick that acts this long after the last one that did lists what went undone meanwhile (#162)
 DAILY_RETRY = 45 * 60  # seconds before a brief or close still not written is asked for again (#106)
 DAILY_TRIES = 3  # asks a day, at most
 AWAKE_FOR = 600  # seconds each `caffeinate -i -t` lasts; renewed by the tick, so it lapses soon after the board stops
@@ -633,6 +634,67 @@ def back_from_away(now):
     return now - last if last is not None and now - last > AWAY else 0
 
 
+def missed(since, now, s=None, timed_state=None):
+    """What should have gone out between `since` and `now` (unix) on the days before today: timed prompts not sent,
+    and briefs and closes not written. Today's are left to their own checks, which send them late or say they were
+    skipped. Then the kept sessions whose heartbeat is over keepalive.ASK_AFTER old: keep-alive doesn't resume
+    those on its own. A list of short items, oldest first."""
+    import datetime
+    import daily
+    import keepalive
+    import timed
+    s = settings() if s is None else s
+    if timed_state is None:
+        timed_state = load(snapshot_path(), {}).get("timed") or {}
+    start, end = datetime.datetime.fromtimestamp(since), datetime.datetime.fromtimestamp(now)
+    out, day = [], start.date()
+
+    def at(d, hhmm):
+        h, m = map(int, hhmm.split(":"))
+        return datetime.datetime.combine(d, datetime.time(h, m))
+    while day < end.date():
+        name = day.strftime("%a %d %b")
+        for e in ([] if s.get("timed_off") else s.get("timed") or []):
+            if e.get("when") == "idle" or not e.get("at") or not timed.matches(e, day) or at(day, e["at"]) < start:
+                continue
+            if (timed_state.get(e.get("id")) or {}).get("done") != day.isoformat():
+                out.append("timed {} ({} {}{}, to {})".format(e.get("id"), name, e["at"],
+                                                             "" if e.get("when") in ("daily", "weekdays", "days")
+                                                             else ", once", e.get("to")))
+        for kind in daily.due(at(day, "23:59"), s):
+            if at(day, s.get("day_start", "08:00") if kind == "start" else s.get("day_end", "18:00")) >= start:
+                out.append("{} {} (--day {})".format("brief" if kind == "start" else "close", name, day.isoformat()))
+        day += datetime.timedelta(days=1)
+    for e in s.get("keep_alive") or []:
+        age = keepalive.heartbeat_age(e.get("heartbeat", ""), now)
+        if age is not None and age > keepalive.ASK_AFTER:
+            out.append("keep-alive {} (no heartbeat for {:.0f} h, not resumed)".format(e.get("target"), age / 3600))
+    return out
+
+
+def catch_up(now):
+    """On the first tick that acts after CATCH_UP or more without one (the board was down, the computer off or
+    asleep), what went undone meanwhile (missed()), as one wake line for the grooveherdr to offer the user, or a
+    notification with the watch off. None of it goes out on its own: a reminder or a brief days late may no longer be
+    wanted (#162). Returns the line, or ""."""
+    state = load(snapshot_path(), {})
+    last = state.get("acted_at")
+    state["acted_at"] = now
+    if not isinstance(last, (int, float)) or now - last < CATCH_UP:
+        save(snapshot_path(), state)
+        return ""
+    items = missed(last, now)
+    line = "missed {} to {}: {}".format(time.strftime("%a %d %b %H:%M", time.localtime(last)),
+                                        time.strftime("%a %d %b %H:%M", time.localtime(now)),
+                                        "; ".join(items)) if items else ""
+    if line and settings()["enabled"]:
+        state["pending_wake"] = (state.get("pending_wake") or []) + [line]
+    save(snapshot_path(), state)
+    if line and not settings()["enabled"]:
+        herdr("notification", "show", "grooveherdr", "--body", line[:400], "--sound", "request")
+    return line
+
+
 def cmd_tick(a):
     now = time.time()
     away = back_from_away(now)
@@ -644,6 +706,9 @@ def cmd_tick(a):
               "prompts, keep-alive and wakes go out from the next tick".format(away / 60))
         return
     if not a.report:
+        line = catch_up(now)
+        if line:
+            print(line)
         timed_prompts()
     if not settings()["enabled"]:
         print("watch off")
