@@ -427,8 +427,9 @@ def is_done(t: Task) -> bool:
 
 
 def memory_tree(all_tasks: List[Task]) -> Dict[str, set[str]]:
-    """IDs (lowercase) of the Groove Memory containers and of the tasks under its Promises and Mistakes epics:
-    {"containers": set, "promises": set, "mistakes": set}."""
+    """IDs (lowercase) of promises and mistakes: tasks labelled `promise` or `mistake` (groove 4.0), and tasks under
+    the Promises and Mistakes epics of the Groove Memory milestone, which groove before 4.0 kept them in. Also the
+    containers themselves: {"containers": set, "promises": set, "mistakes": set}."""
     by_id = {str(t["id"]).lower(): t for t in all_tasks}
     containers: set[str] = set()
     groups: Dict[str, set[str]] = {"promises": set(), "mistakes": set()}
@@ -443,6 +444,10 @@ def memory_tree(all_tasks: List[Task]) -> Dict[str, set[str]]:
         parent = str(t.get("parent_task_id", "")).lower()
         if parent in epics:
             groups[epics[parent]].add(tid)
+        labels = [str(l).lower() for l in t.get("labels", [])]
+        for label, group in (("promise", "promises"), ("mistake", "mistakes")):
+            if label in labels:
+                groups[group].add(tid)
     return {"containers": containers, **groups}
 
 

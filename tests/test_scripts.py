@@ -473,14 +473,12 @@ class TaskPy(unittest.TestCase):
         self.assertEqual(json.loads(self.task("show", c, "--json").stdout)["description"],
                          "## Context\nfrom a file\n\n## Goal\nheadings survive")
 
-    def test_memory_containers_are_found_or_made_once(self):
-        first = self.task("container", "promises").stdout.strip()
-        self.assertEqual(self.task("container", "promises").stdout.strip(), first)
-        mistakes = self.task("container", "mistakes").stdout.strip()
-        rows = self.rows()
-        milestones = [r for r in rows.values() if r["title"] == "Groove Memory"]
-        self.assertEqual(len(milestones), 1)
-        self.assertEqual({rows[first]["parent"], rows[mistakes]["parent"]}, {milestones[0]["id"]})
+    def test_promises_and_mistakes_are_labels(self):
+        p = self.task("create", "Come back to it", "--label", "promise", "--status", "To Do", "--priority", "deferred").stdout.strip()
+        self.task("create", "Wrong file", "--type", "bug", "--label", "mistake")
+        listed = json.loads(self.task("list", "--label", "promise", "--open", "--json").stdout)
+        self.assertEqual([t["id"] for t in listed], [p])
+        self.assertNotEqual(self.task("container", "promises", ok=False).returncode, 0, "groove 4.0 has no containers")
 
     def test_refusals(self):
         self.assertNotEqual(self.task("show", "TP-9999", ok=False).returncode, 0)

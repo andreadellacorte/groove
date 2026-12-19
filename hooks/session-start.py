@@ -24,7 +24,7 @@ import json
 import os
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Callable, Dict, List
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -170,6 +170,27 @@ def status_lines(cfg: Frontmatter) -> str:
         nodes = sum(1 for d, _, fs in os.walk(full) for f in fs if f.endswith(".md") and f != "README.md")
         return "Graph: {} ({} nodes).".format(path, nodes)
 
+    def dreamt() -> str:
+        # the latest dream's open entries, for a week; groovehub's drafts and replies waiting (local files only)
+        parts = []
+        folder = os.path.join(ROOT, ".groove", "memory", "dreams")
+        names = sorted(n for n in (os.listdir(folder) if os.path.isdir(folder) else [])
+                       if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.md", n))
+        if names and names[-1][:10] >= (date.today() - timedelta(days=7)).isoformat():
+            text = read(os.path.join(folder, names[-1]))
+            entries = len(re.findall(r"^## \d+\. ", text, re.M))
+            done = len(re.findall(r"^- status: (?!open)\S", text, re.M))
+            if entries > done:
+                parts.append("dream of {}: {} open entr{} (`/groove:dream list`)".format(
+                    names[-1][:10], entries - done, "y" if entries - done == 1 else "ies"))
+        hub = os.path.join(ROOT, ".groove", ".cache", "groovehub")
+        drafts = [n for n in (os.listdir(os.path.join(hub, "drafts")) if os.path.isdir(os.path.join(hub, "drafts")) else [])
+                  if n.endswith(".md")]
+        if drafts and get(cfg, "groovehub.post", "off") != "off":
+            parts.append("{} groovehub draft{} waiting for your OK (`/groove:groovehub drafts`)".format(
+                len(drafts), "" if len(drafts) == 1 else "s"))
+        return ("Dreams: " + "; ".join(parts) + ".") if parts else ""
+
     def coordinated() -> str:
         name, named = coordinator(ROOT)
         if not named:
@@ -177,7 +198,7 @@ def status_lines(cfg: Frontmatter) -> str:
         return ("Coordinator: the session `{}` (message it with SendMessage; `python3 \"{}/lib/groove.py\" coordinator` "
                 "looks it up from any folder).").format(name, PLUGIN_ROOT)
 
-    for fn in (version, today_log, pending_capture, tasks, decided, graph, coordinated):
+    for fn in (version, today_log, pending_capture, tasks, decided, graph, dreamt, coordinated):
         add(fn)
     return "## Status\n" + "\n".join(lines) if lines else ""
 

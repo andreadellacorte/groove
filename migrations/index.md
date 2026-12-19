@@ -9,3 +9,4 @@ Only add a migration when a repo's state must change: `.groove/index.md` keys, t
 | From | To | File | Description |
 |---|---|---|---|
 | 2.0.0 | 3.0.0 | 2.0.0-to-3.0.0.md | The last cleanup of what groove 0.x and 1.x left behind: `groove*` skills copied into `.agents/skills/` or `.claude/skills/` and their `skills-lock.json` entries, 0.x hook scripts in `.groove/hooks/claude/` and their commands in `.claude/settings.json`, the keys 2.0 dropped, and an empty `.groove/memory/git/`. Stops, changing nothing, when the repo still has beans tasks. |
+| 3.0.0 | 4.0.0 | 3.0.0-to-4.0.0.md | groovebook becomes groovehub: the `groovebook:` key becomes a `groovehub:` block with read on and post off. The tasks under the Groove Memory milestone's Promises and Mistakes epics get the label `promise` or `mistake`. |

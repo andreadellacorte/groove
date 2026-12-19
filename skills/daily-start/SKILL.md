@@ -2,7 +2,7 @@
 name: daily-start
 description: "Start the workday: review yesterday, create today's daily memory, load tasks, prepare agenda. Use when beginning the day."
 license: MIT
-allowed-tools: Bash(git:*) Read Write Edit AskUserQuestion
+allowed-tools: Bash(git:*) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/decisions.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/skills/dream/scripts/dream.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/skills/groovehub/scripts/groovehub.py" *) Read Write Edit AskUserQuestion
 metadata:
   author: andreadellacorte
 ---
@@ -34,15 +34,12 @@ The workday is prepared: recent days are reviewed, today's daily memory file is 
   - Show git activity: run `git log --oneline --after="YYYY-MM-DD 00:00" --before="YYYY-MM-DD 23:59:59"` — display commit count and first few titles; skip silently if not in a git repo or no commits
   - Do NOT block start if files are missing or incomplete — just report
 - **Create new day memory:** Create today's file at `.groove/memory/daily/YYYY-MM-DD.md` using the template at `${CLAUDE_SKILL_DIR}/templates/daily-start.md`. If the file already exists, skip (idempotent). Create `.groove/memory/daily/` if missing.
-- After the recent-days review, check for open promises via `/groove:memory-promises --list`:
-  - If open promises: show inline note: `→ N open promise(s) — run /groove:memory-promises --list to review`
-  - If none: skip silently
+- Promises and mistakes (tasks labelled `promise` and `mistake`): `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task.py" list --label promise --open` and `--label mistake --open`. Open ones: one line each, `→ N open promise(s)`, `⚠ N open mistake(s) — fix at the next /groove:work-compound`. None: skip silently.
+- Dreams (only when `.groove/memory/dreams/` exists): `python3 "${CLAUDE_PLUGIN_ROOT}/skills/dream/scripts/dream.py" list --open`. When the latest dream is newer than the last log, show its open entries, a line each with ID and next step (`→ 2026-12-19#1 [pattern] … · adopt?`), and say the user can answer in plain words ("adopt the first", "drop it").
+- groovehub (only when `groovehub:` is in `.groove/index.md`): `python3 "${CLAUDE_PLUGIN_ROOT}/skills/groovehub/scripts/groovehub.py" status`. Drafts waiting or replies to our posts: one line, and `/groove:groovehub drafts` to approve them.
 - Decisions (only when `.groove/memory/decisions.md` exists): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/decisions.py" due` and `decisions.py since <the last day with a log>`:
   - deviations due for review: `⚠ N deviation(s) due for review — /groove:decision due`
   - decisions recorded since the last workday: list them by ID and title (`→ D-0007 Keep the loop always on`)
-- After the recent-days review, check for open mistake incidents via `/groove:memory-mistakes --list`:
-  - If open incidents: show inline warning: `⚠ N open incident(s) — resolve at next /groove:work-compound`
-  - If none: skip silently
 - **herdr sessions** (only when `herdr.enabled: on` in `.groove/index.md`): run `/groove:session-list` and show its table. For each task tab, ask once whether to resume it (leave it), park it (`/groove:session-park <id>`) or kill it (close the tab without parking; the task goes back to To Do with a note that it has no report). Warn if the count is over `herdr.max_active`. If herdr isn't running, say so in one line and move on.
 - Do NOT modify tasks during start, except through a park or kill the user chose above
 - Present task list in a scannable format before the user begins

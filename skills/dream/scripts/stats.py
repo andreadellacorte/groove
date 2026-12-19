@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""memory-retrospective's numbers (also shown alone with --stats): is the compound loop working?
+"""dream's numbers (/groove:dream --stats): is the loop compounding?
 
-  funnel     lessons captured in learned/*.md vs graduated to AGENTS.md
-  adherence  daily logs over the last 5 business days, streak, weekly/monthly roll-ups, session ratings
+  dreams     dreams and their entries in the period, adopted into AGENTS.md, made tasks, posted to groovehub;
+             lessons in learned/*.md and graduated, from before groove 4.0, when there are any
+  adherence  daily logs over the last 5 business days, streak, weekly/monthly roll-ups, session ratings (if any)
   velocity   open and closed tasks, open mistakes and promises, commits
 
 Usage: stats.py [week|month|all]   (default week). Read-only. Exit 1 without .groove/ or on a bad period.
@@ -69,6 +70,18 @@ def adherence(mem, today):
     return sum(has(x) for x in window), streak, weekly, monthly
 
 
+def dreamt(mem, since):
+    """(dreams, entries, adopted, tasked, posted) in the period, by the dreams' file dates."""
+    files = [f for f in glob.glob(os.path.join(mem, "dreams", "*.md"))
+             if day(os.path.basename(f)[:-3]) and day(os.path.basename(f)[:-3]) >= since]
+    n, statuses = 0, []
+    for f in files:
+        text = read(f)
+        n += len(re.findall(r"^## \d+\. ", text, re.M))
+        statuses += re.findall(r"^- status: (\w+)", text, re.M)
+    return len(files), n, statuses.count("adopted"), statuses.count("tasked"), statuses.count("posted")
+
+
 def ratings(learned, since):
     out = []
     for line in read(os.path.join(learned, "signals.md")).splitlines():
@@ -117,15 +130,19 @@ def main():
     span = "through {}".format(today) if period == "all" else "{} to {}".format(since, today)
     this = "" if period == "all" else " ({} this " + period + ")"
     print("## Groove Stats — {} ({})\n".format("all time" if period == "all" else period, span))
-    print("### 🔁 Compound funnel")
-    print("Lessons captured: {}{}   Graduated: {}{}".format(cap, this.format(cap_p), grad, this.format(grad_p)))
-    print("Graduation rate: {}\n".format("{}%".format(round(100 * grad / cap)) if cap else "n/a"))
+    files, entries, adopted, tasked, posted = dreamt(mem, since)
+    print("### 🌙 Dreams")
+    print("Dreams: {}   Entries: {}   Adopted: {}   Tasks: {}   Posted: {}".format(files, entries, adopted, tasked, posted))
+    if cap or grad:
+        print("learned/ (before 4.0): {} lessons{}, {} graduated{}".format(cap, this.format(cap_p), grad, this.format(grad_p)))
+    print()
     print("### 📿 Adherence")
     print("Daily logs: {}/{} business days   Streak: {} days".format(covered, COVERAGE_DAYS, streak))
     print("Rollups: weekly {}, monthly {}".format(fresh(weekly), fresh(monthly)))
-    print("Ratings: {} in period | avg {}/5{}\n".format(
-        len(rated), "{:.1f}".format(sum(rated) / len(rated)) if rated else "n/a",
-        "  " + "".join("▁▂▄▆█"[r - 1] for r in rated) if rated else ""))
+    if rated:
+        print("Ratings: {} in period | avg {:.1f}/5  {}".format(
+            len(rated), sum(rated) / len(rated), "".join("▁▂▄▆█"[r - 1] for r in rated)))
+    print()
     print("### 🚀 Velocity")
     print("Tasks: {} open / {} closed   Commits: {} in period".format(
         sum(not is_done(t) for t in live), sum(is_done(t) for t in all_tasks), commits(root, since)))

@@ -112,7 +112,7 @@ class TaskStore(unittest.TestCase):
     def shipped(self):
         paths = [p for p in SKILLS.rglob("*") if p.is_file()] + [p for p in (ROOT / "hooks").rglob("*") if p.is_file()]
         paths += list((ROOT / "instructions").glob("*.md"))
-        return [p for p in paths if not p.relative_to(SKILLS if SKILLS in p.parents else ROOT).parts[0].startswith("groovebook")]
+        return [p for p in paths if p.relative_to(SKILLS if SKILLS in p.parents else ROOT).parts[0] != "groovehub"]
 
     def test_no_beans_linear_or_gh(self):
         for p in self.shipped():
@@ -122,7 +122,7 @@ class TaskStore(unittest.TestCase):
             with self.subTest(file=p.relative_to(ROOT).as_posix()):
                 self.assertIsNone(re.search(r"\bbeans\b", text, re.I), "beans was replaced by Backlog.md")
                 self.assertIsNone(re.search(r"\blinear\b", text, re.I), "the linear task store is gone")
-                self.assertIsNone(re.search(r"(^|[\s`(])gh\s", text, re.M), "only the groovebook skills use gh")
+                self.assertIsNone(re.search(r"(^|[\s`(])gh\s", text, re.M), "only groovehub uses gh")
 
     def test_no_dropped_settings(self):
         dropped = r"\bgit\.(memory|tasks|hooks|\*)|list_limit|analyse_limit|review_days|worktree_root|git-activity-buffer"
@@ -138,7 +138,7 @@ class TaskStore(unittest.TestCase):
             with self.subTest(skill=d.name):
                 for gone in ("Bash(beans:", "Bash(linear:"):
                     self.assertNotIn(gone, tools)
-                if not d.name.startswith("groovebook"):
+                if d.name != "groovehub":
                     self.assertNotIn("Bash(gh:", tools)
 
 

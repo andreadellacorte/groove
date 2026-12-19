@@ -55,6 +55,7 @@ Each groovespace keeps its own record in git:
   index.md              config: worklog gate, commit convention, roles
   memory/daily/         one log per day: Work log entries (the grooveherdr's brief and close go in its home's)
   memory/decisions.md   your decisions, in your words
+  memory/dreams/        what /groove:dream found in the record: patterns, ideas, lessons to adopt
   tasks/                Backlog.md tasks (labels such as needs-you)
   IDENTITY.md           optional: who this repo is for, in prose; loaded into each session
 ```
@@ -74,6 +75,7 @@ Each groovespace keeps its own record in git:
 
   A tick that comes after the computer slept only records, so nothing starts in a two-second dark wake.
 - **The grooveherdr acts on what the board wakes it for, and on what you ask.** It writes one brief in the morning and one close at night across every groovespace (needs-you tasks first), runs upgrades, relays your words, and keeps what's in flight (`watch.py pending`).
+- **Dreams happen when things are quiet.** Once a day, when a groovespace's sessions have been idle for half an hour (or after the close), the board wakes the grooveherdr to run `/groove:dream` there. The next brief opens with what it found, and the groovehub tab, next to the chat, holds the drafts waiting for your yes.
 
 ## How sessions talk
 

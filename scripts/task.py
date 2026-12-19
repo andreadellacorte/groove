@@ -17,7 +17,6 @@ has no flags for, are always edited in the file.
   done     ID --summary TEXT           Done with a Final Summary (only once the user confirms)
   scrap    ID --reason TEXT            Done, labelled scrapped, the reasons as its Final Summary
   archive  ID                          only when the user asks
-  container promises|mistakes          the ID of the Groove Memory epic, created with its milestone if missing
 
 Exit 0 done; 1 not found or the tool refused; 2 bad arguments. Python 3.9, standard library only.
 """
@@ -31,7 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Set, Tuple
 
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
@@ -40,7 +39,6 @@ from groove import Task, is_done, project_root, read, resolve, task as read_task
 PRIORITY = {"critical": 0, "high": 1, "normal": 2, "": 2, "low": 3, "deferred": 4}
 GROOVE_FIELDS = ("kind", "repo", "worktree", "link", "session", "decisions")
 LIST_FIELDS = ("decisions",)  # written as [D-0001, D-0003]: the decisions a task carries out, quoted in its brief
-MEMORY = {"promises": "Promises", "mistakes": "Mistakes"}
 
 
 def now_iso() -> str:
@@ -376,23 +374,6 @@ def cmd_archive(root: str, a: argparse.Namespace) -> None:
     print(t["id"])
 
 
-def cmd_container(root: str, a: argparse.Namespace) -> None:
-    """Find or create the Groove Memory milestone and its Promises or Mistakes epic; print the epic's ID."""
-    def one(title: str, type_: str, parent: Optional[str] = None) -> str:
-        for t in tasks(root, archived=False):
-            if t.get("title") == title and t.get("type") == type_ and \
-                    (parent is None or str(t.get("parent_task_id", "")).lower() == parent.lower()):
-                return str(t["id"])
-        ns = argparse.Namespace(title=title, type=type_, status="To Do", parent=parent, priority=None, desc=None,
-                                ac=[], label=[], set=[])
-        if cli():
-            args = ["task", "create", title, "--type", type_, "-s", "To Do"] + (["-p", parent] if parent else [])
-            return new_id(root, run_cli(root, args))
-        return file_create(root, ns)
-    milestone = one("Groove Memory", "milestone")
-    print(one(MEMORY[a.which], "epic", milestone))
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description="groove's task commands")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -439,8 +420,6 @@ def main() -> None:
     x.add_argument("--reason", required=True)
     r = sub.add_parser("archive")
     r.add_argument("id")
-    k = sub.add_parser("container")
-    k.add_argument("which", choices=sorted(MEMORY))
     a = ap.parse_args()
     if getattr(a, "desc_file", None):
         a.desc = read(a.desc_file).strip()
@@ -449,7 +428,6 @@ def main() -> None:
         sys.exit("task: no backlog.config.yml here — run /groove:admin-install")
     commands: Dict[str, Callable[[str, argparse.Namespace], None]] = {
         "list": cmd_list, "show": cmd_show, "create": cmd_create, "update": cmd_update, "archive": cmd_archive,
-        "container": cmd_container,
         "done": lambda root, a: finish(root, a.id, a.summary),
         "scrap": lambda root, a: finish(root, a.id, a.reason, scrapped=True)}
     commands[a.cmd](root, a)

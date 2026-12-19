@@ -1,6 +1,6 @@
 # groove's task adapter: Backlog.md
 
-Skills, rules and docs change tasks only through `scripts/task.py` (`list`, `show`, `create`, `update`, `done`, `scrap`, `archive`, `container`; `--help` has the flags). This note is for the proxy and for reading a task file by hand: it's the one place, with `task.py`, that knows the tool. groove depends on this file format, not on the `backlog` CLI: `task.py` uses the CLI when it's on PATH and edits these files when it isn't.
+Skills, rules and docs change tasks only through `scripts/task.py` (`list`, `show`, `create`, `update`, `done`, `scrap`, `archive`; `--help` has the flags). This note is for the proxy and for reading a task file by hand: it's the one place, with `task.py`, that knows the tool. groove depends on this file format, not on the `backlog` CLI: `task.py` uses the CLI when it's on PATH and edits these files when it isn't.
 
 - Config: `backlog.config.yml` at the git root (`backlog_directory: ".groove/tasks"`, `task_prefix`, statuses, priorities, types).
 - Open tasks: `.groove/tasks/tasks/<id lowercase> - <Title-slug>.md`. Archived: `.groove/tasks/archive/tasks/`.
@@ -14,7 +14,7 @@ status: In Progress            # To Do | In Progress | Done
 assignee: []
 created_date: '2026-12-05T10:00:00Z'
 updated_date: '2026-12-05T11:00:00Z'
-labels: []                     # groove uses scrapped, draft
+labels: []                     # groove uses scrapped, draft, needs-you, promise, mistake
 dependencies: []               # task IDs this one waits on
 parent_task_id: GRV-0040       # optional
 type: feature                  # task | bug | feature | epic | milestone
@@ -56,6 +56,8 @@ Backlog.md keeps keys it doesn't know (`kind`, `repo`, `worktree`, `link`, `sess
 
 Scrapped work is `Done` with the label `scrapped` and a Final Summary that gives the reasons.
 
+A promise (something deferred: "we'll come back to that") is a task labelled `promise`, `To Do`, priority `deferred`. A mistake (a workflow error to fix at its root) is a bug labelled `mistake`, its root cause in the description and the fix in its Final Summary. Before groove 4.0 they lived under the Groove Memory milestone's Promises and Mistakes epics; the 4.0 migration labels those.
+
 ## Changing a task
 
 With the CLI, `backlog task edit <id> … --plain`:
@@ -71,4 +73,4 @@ Never mark a task Done without a Final Summary, and not before the user confirms
 
 ## Archiving
 
-Only when the user asks, never as part of the day's close. Archive Done tasks one by one with `backlog task archive <id>` (`backlog cleanup` needs an interactive terminal), or move the file to `.groove/tasks/archive/tasks/`. Keep the Groove Memory containers (the "Groove Memory" milestone and its "Promises" and "Mistakes" epics) on the board.
+Only when the user asks, never as part of the day's close. Archive Done tasks one by one with `backlog task archive <id>` (`backlog cleanup` needs an interactive terminal), or move the file to `.groove/tasks/archive/tasks/`.

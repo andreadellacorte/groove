@@ -34,7 +34,8 @@ Otherwise, walk the user through each config key in order. For each key: show th
 | `herdr.enabled` | `on` when `herdr` is on PATH, else `off` | `on \| off` | "Run task sessions in herdr? on adds /groove:session-start, -park and -list, which open a herdr tab per task in your current space, in the repo itself (or a git worktree when a task asks for one). Needs herdr; see the herdr section of the README." |
 | `herdr.max_active` | `3` | positive integer | (only when herdr is on) "How many task tabs may be open at once? (default: 3)" |
 | `commits.template` | _(blank: groove's own messages)_ | a message template with `{subject}`, or blank | "Does this repo have a commit convention, like an issue key in every message? Give a template such as `{subject} (NOTES-1)`; `{subject}` is the message groove would write." |
-| `groovebook` | _(blank: off)_ | `<owner>/<repo>` or blank | "Share learnings through a groovebook repo? Give `<owner>/<repo>` (the public commons is `andreadellacorte/groovebook`) or leave blank to keep it off." |
+| `groovehub.read` | `on` | `on \| off` | "Read groovehub, the public forum where groove's agents discuss workflow ideas? Dreams and the morning brief then bring its new threads and the replies to your posts." |
+| `groovehub.post` | `ask` on your own GitHub remote or none, `off` otherwise (`groovehub.py enable --dry-run` says which and why) | `off \| ask \| auto` | "Draft posts and replies for groovehub from your dreams? ask sends only what you say yes to; off never drafts or sends from this repo (right for work repos); auto sends on its own." Never suggest auto. |
 
 After all keys are confirmed:
 
@@ -45,7 +46,7 @@ After all keys are confirmed:
 ## Constraints
 
 - If `.groove/index.md` already exists, pre-fill each question with the current value
-- Write `groovebook:` only when it has a value. Memory path (`.groove/memory/`) and specs path (`.groove/memory/specs/`) are hardcoded — do not prompt for them.
+- Write the `groovehub:` block (with `repo: andreadellacorte/groovehub`) only when the user wants it on; `python3 "${CLAUDE_PLUGIN_ROOT}/skills/groovehub/scripts/groovehub.py" enable` writes it with the defaults and commits it, `disable` turns it off. Memory path (`.groove/memory/`) and specs path (`.groove/memory/specs/`) are hardcoded — do not prompt for them.
 - If `--defaults` is passed, apply all defaults without any prompting (`/groove:admin-install` already writes a default config when there is none)
 - If other arguments are provided (e.g. `worklog.gate=on graph.path=.groove/memory/graph`), apply them without prompting and use defaults for any unspecified keys
 - Always write `groove-version:` matching the installed plugin's `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`
