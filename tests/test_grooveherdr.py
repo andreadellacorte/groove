@@ -2655,6 +2655,19 @@ class Relay(unittest.TestCase):
         self.assertEqual(self.r.unsent("❯ an earlier message\n⏺ reply\n───\n❯\xa0\n───"), "",
                          "the input line is the last one; earlier messages don't count")
 
+    def test_an_open_question_counts_as_unsent(self):
+        """#96: herdr listed a session with a question open as done once its free-text option was highlighted, and
+        that option's empty field is drawn dim, so the watch's `/rename` went in as the question's answer."""
+        question = ("  Ask · Colour\n  Which colour do you prefer?\n    1. Red\n"
+                    "  \x1b[38;5;12m❯\x1b[0m 4. \x1b[2mType something else\x1b[0m\n"
+                    "  ↑/↓ to navigate · enter to select · esc to cancel\n")
+        self.assertTrue(self.r.unsent(question).startswith("(a question is open"), self.r.unsent(question))
+        typed_answer = "  ❯ 4. purple\n  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Notepad · esc to cancel\n"
+        self.assertEqual(self.r.unsent(typed_answer), "(a question is open: 4. purple)")
+        trust = " Trust this folder?\n ❯ No, exit\n   Yes, I trust this folder\n enter to confirm · esc to cancel\n"
+        self.assertTrue(self.r.unsent(trust).startswith("(a question is open"))
+        self.assertEqual(self.r.unsent(self.EMPTY), "", "an idle input with no menu stays free")
+
     def test_unsent_never_raises_and_knows_every_dim(self):
         """#91: a ❯ the dim code removes raised IndexError; a dim run ended by 22, and a grey placeholder, read as
         typed text."""
