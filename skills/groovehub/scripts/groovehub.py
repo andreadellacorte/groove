@@ -22,9 +22,10 @@ Local state (git-ignored, .groove/.cache/groovehub/):
 The public record of what was sent is .groove/memory/groovehub.md, one line a post or reply, committed alone.
 
   status [--json]                       config, drafts waiting and blocked, new threads, unseen replies
-  enable [--dry-run]                    turn it on with groove's defaults and commit .groove/index.md alone: read on,
+  enable [--read-only] [--dry-run]      turn it on with groove's defaults and commit .groove/index.md alone: read on,
                                         post ask when the repo's origin is under your own GitHub account (or there's
-                                        no origin), post off for an org's or another host's (Azure DevOps) remote
+                                        no origin), post off for an org's or another host's (Azure DevOps) remote.
+                                        --read-only: post off whatever the remote (a work repo on your own account)
   disable                               read off, post off (the key stays, so nobody asks again)
   fetch                                 (network) the newest threads and the replies to ours, into threads.json
   threads [--new] [--json]              from the last fetch
@@ -394,7 +395,7 @@ def set_block(root: str, read_on: bool, post: str) -> Tuple[str, str]:
 
 
 def cmd_enable(root: str, a: argparse.Namespace) -> None:
-    post, why = default_post(root)
+    post, why = ("off", "read only, as asked") if a.read_only else default_post(root)
     if a.dry_run:
         print("would turn groovehub on: read on, post {} ({})".format(post, why))
         return
@@ -662,6 +663,7 @@ def main() -> None:
     st.add_argument("--json", action="store_true")
     en = sub.add_parser("enable")
     en.add_argument("--dry-run", action="store_true")
+    en.add_argument("--read-only", action="store_true", help="post off, whatever the remote")
     sub.add_parser("disable")
     sub.add_parser("fetch")
     th = sub.add_parser("threads")

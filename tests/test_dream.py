@@ -225,6 +225,7 @@ class Groovehub(unittest.TestCase):
         self.assertIn("groovehub:\n  repo: andreadellacorte/groovehub\n  read: on", index)
         self.assertIn("graph:\n  path: .groove/memory/graph", index, "the rest of the config stays")
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        self.assertIn("post off (read only, as asked)", self.hub("enable", "--read-only", "--dry-run").stdout)
         self.hub("disable")
         self.assertIn("post: off", (self.repo / ".groove" / "index.md").read_text())
         self.assertEqual((self.repo / ".groove" / "index.md").read_text().count("groovehub:"), 1)

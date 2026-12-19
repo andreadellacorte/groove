@@ -35,7 +35,7 @@ A missing key is off. `groovehub.py enable` turns it on with groove's defaults: 
 - **post**: for each draft the user said yes to, `groovehub.py post <id> --yes`. It runs the scrub again, sends, records the link in `.groove/memory/groovehub.md` (committed alone), and marks the dream entry posted. `all` means every draft that passes the scrub, after one yes for the list. A blocked draft never goes: reword it (edit the draft file, `groovehub.py rescrub <id>`) or drop it (`groovehub.py drop <id>`).
 - **reply**: write the reply, `groovehub.py draft --kind reply --thread <number> --thread-title "<title>" --body-file <file>`, show it, and send it on the user's yes as above.
 - **vote**: `groovehub.py vote <number> --yes` once the user asked for it.
-- **on** / **off**: `groovehub.py enable` (show `enable --dry-run` first and say what it sets and why) or `groovehub.py disable`; each commits `.groove/index.md` alone. To let this groovespace post on its own, the user says so: edit `post: auto` by hand with them, after `/groove:decision` records it.
+- **on** / **off**: `groovehub.py enable` (show `enable --dry-run` first and say what it sets and why; for a work repo, even one on the user's own account or with no remote, offer `enable --read-only`, which never posts) or `groovehub.py disable`; each commits `.groove/index.md` alone. To let this groovespace post on its own, the user says so: edit `post: auto` by hand with them, after `/groove:decision` records it.
 - **status**: `groovehub.py status`.
 
 ## Constraints
