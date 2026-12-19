@@ -149,14 +149,29 @@ def mark(state, recap=""):
 TOOL_CALL = re.compile(r"^([A-Z][a-z]+[A-Z][A-Za-z]*(\(|$)|[A-Z][A-Za-z]*\()")  # CronList, Bash(…), Skill(…)
 
 
-def recap_of(text):
-    """One line on where a session is at, from its pane's last lines: the last `※ recap:` line Claude Code prints in
-    an idle session, or else the last line of its last reply (tool calls and their output skipped)."""
-    lines = [l.rstrip() for l in (text or "").splitlines()]
-    for l in reversed(lines):
-        m = re.match(r"^\s*※\s*recap:\s*(.*)$", l)
+RECAP = re.compile(r"^\s*※\s*recap:\s*(.*)$")
+
+
+def current_recap(text):
+    """The last `※ recap:` line Claude Code printed, when no reply (`⏺`) comes after it; else None. A recap printed
+    after an earlier turn can still be on screen above a newer reply, and it's out of date (#178)."""
+    for l in reversed([l.rstrip() for l in (text or "").splitlines()]):
+        if l.startswith("⏺"):
+            return None
+        m = RECAP.match(l)
         if m:
             return re.sub(r"\s*\(turn off recaps in /config\)\s*$", "", m.group(1)).strip()
+    return None
+
+
+def recap_of(text):
+    """One line on where a session is at, from its pane's last lines: the last `※ recap:` line Claude Code prints in
+    an idle session, when no reply comes after it, or else the last line of its last reply (tool calls and their
+    output skipped)."""
+    recap = current_recap(text)
+    if recap is not None:
+        return recap
+    lines = [l.rstrip() for l in (text or "").splitlines()]
     blocks, block = [], None
     for l in lines:
         m = re.match(r"^⏺\s+(.*)$", l)
@@ -177,13 +192,22 @@ def peek(pane_id, lines=60):
     return out if code == 0 else "couldn't read {}: {}".format(pane_id, out.strip()[:200])
 
 
+def screen(pane_id):
+    """What the pane shows now. The board reads recaps this way: on Windows, herdr 0.9.5 repaints a pane each time
+    its `recent-unwrapped` lines are read, so reading every session once a minute made them all flicker (#96)."""
+    code, out = herdr("agent", "read", pane_id, "--source", "visible")
+    return out if code == 0 else ""
+
+
 class Recaps:
-    """Recaps read from the panes, kept until the session finishes another turn or changes state, and read again on a
-    full refresh (Claude Code prints `※ recap:` some time after a session goes idle). Only the board reads panes:
+    """Recaps read from the panes' screens, kept until the session finishes another turn or changes state, and read
+    again on a full refresh until a current `※ recap:` line is found (Claude Code prints it some time after a session
+    goes idle; one with a reply after it is an earlier turn's): a session whose recap is in isn't read again until it
+    changes (#96). Only the board reads panes:
     groovespaces.py, which the watch and the tab bar run often, doesn't."""
 
     def __init__(self, read=None):
-        self.read = read or (lambda pane: peek(pane, 80))
+        self.read = read or screen
         self.cache = {}
 
     def update(self, report, full=False):
@@ -192,12 +216,13 @@ class Recaps:
             pane = a.get("pane_id")
             key = (a.get("completion_seq"), a.get("state"))
             hit = self.cache.get(pane)
-            if hit and hit[0] == key and not full:
+            if hit and hit[0] == key and (not full or hit[2]):
                 out[pane] = hit[1]
                 continue
-            text = recap_of(self.read(pane))
-            self.cache[pane] = (key, text)
-            out[pane] = text
+            text = self.read(pane)
+            recap = recap_of(text)
+            self.cache[pane] = (key, recap, current_recap(text) is not None)
+            out[pane] = recap
         return out
 
 

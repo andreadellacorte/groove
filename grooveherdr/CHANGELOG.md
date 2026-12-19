@@ -4,6 +4,11 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+### 🐞 Fixes
+
+- **Windows: Claude panes no longer flicker about once a minute (#96, #178).** herdr 0.9.5 on Windows repaints a pane each time its `recent-unwrapped` lines are read, and the board's full refresh read every Claude session that way, once a minute, for its recap. The board now reads recaps from what the pane shows, and a session whose recap is in isn't read again until it finishes a turn or changes state. `p` (peek) still reads the recent lines, only when pressed. Thanks to the contributor who found and fixed it.
+- **A recap from an earlier turn is no longer shown as the session's (#178).** A `※ recap:` line with a newer reply below it is an earlier turn's. The board shows the newer reply's last line, and reads the pane again on its next full refresh until Claude prints the new recap.
+
 ## [0.34.2] - 2026-12-20
 
 **Upgrading:** nothing to migrate.
