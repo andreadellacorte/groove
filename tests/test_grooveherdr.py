@@ -17,15 +17,18 @@ from helpers import ROOT, frontmatter, locale_encoded
 
 # Never the real herdr. These tests fake it with stand-ins named `herdr` put first on PATH (make_stub). Before they
 # were Python with an .exe launcher on Windows, the sh ones couldn't run there, the real herdr ran instead, and in a
-# herdr pane it reached the live server and typed into its panes (#91). So on Windows the real one is still taken off
-# PATH, and herdr's variables point at a server that isn't there.
+# herdr pane it reached the live server and typed into its panes (#91). And a stand-in on PATH doesn't stop what talks
+# to herdr's socket directly: `setup.py sidebar off` cleared the live grooveboard's order on every local run from a
+# herdr pane (#180). So on every OS herdr's variables point at a server that isn't there (with no socket path, the
+# scripts would ask the real herdr for the live one), and on Windows the real herdr is also taken off PATH.
 if os.name == "nt":
     # %TEMP% can be a short 8.3 path (C:\Users\RUNNER~1\...), and the scripts resolve folders to their long names:
     # temp folders made here start from the long name, so a folder a test made and one a script reports compare equal
     tempfile.tempdir = os.path.realpath(tempfile.gettempdir())
-    for _k in [k for k in os.environ if k.startswith("HERDR_")]:
-        del os.environ[_k]
-    os.environ["HERDR_SOCKET_PATH"] = os.path.join(tempfile.mkdtemp(prefix="grooveherdr-no-server-"), "herdr.sock")
+for _k in [k for k in os.environ if k.startswith("HERDR_")]:
+    del os.environ[_k]
+os.environ["HERDR_SOCKET_PATH"] = os.path.join(tempfile.mkdtemp(prefix="grooveherdr-no-server-"), "herdr.sock")
+if os.name == "nt":
     while shutil.which("herdr"):
         _dir = os.path.normcase(os.path.dirname(os.path.abspath(shutil.which("herdr"))))
         os.environ["PATH"] = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
@@ -727,14 +730,22 @@ class Procs(unittest.TestCase):
 
 
 class NeverTheRealHerdr(unittest.TestCase):
-    """#91: on Windows, where the fake herdr can't run, the real one is out of reach."""
+    """#91: on Windows, where the fake herdr can't run, the real one is out of reach. #180: on every OS, herdr's
+    socket is: a run from a herdr pane cleared the live grooveboard's order through it."""
 
     def test_no_real_herdr(self):
         if os.name != "nt":
             self.skipTest("the fake herdr runs here, first on PATH")
         self.assertIsNone(shutil.which("herdr"))
+
+    def test_no_live_server(self):
         self.assertFalse(os.path.exists(os.environ["HERDR_SOCKET_PATH"]))
-        self.assertNotIn("HERDR_PANE_ID", os.environ)
+        self.assertEqual([k for k in os.environ if k.startswith("HERDR_")],
+                         [k for k in ("HERDR_SOCKET_PATH", "HERDR_PLUGIN_STATE_DIR") if k in os.environ],
+                         "only what the tests set themselves")
+        sys.path.insert(0, str(SCRIPTS))
+        import space
+        self.assertEqual(space.socket_path(), os.environ["HERDR_SOCKET_PATH"])
 
 
 class NoConsoleWindows(unittest.TestCase):
