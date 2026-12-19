@@ -208,6 +208,58 @@ class PreCompact(unittest.TestCase):
             with self.subTest(payload=payload):
                 self.assertNotIn("## After compaction", run_hook(SESSION_START, payload, self.repo).stdout)
 
+    def off_record(self, *args, env=None):
+        e = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}  # not the session running tests
+        e.update(CLAUDE_PROJECT_DIR=str(self.repo), CLAUDE_PLUGIN_ROOT=str(ROOT), **(env or {}))
+        return subprocess.run([sys.executable, str(ROOT / "lib" / "groove.py"), "off-record"] + list(args),
+                              capture_output=True, text=True, env=e, cwd=str(self.repo))
+
+    def test_a_session_off_the_record_keeps_no_words(self):
+        """#166: some sessions are promised that nothing they hear is written down."""
+        self.run_it()
+        self.assertTrue(self.saved.exists())
+        r = self.off_record(env={"CLAUDE_CODE_SESSION_ID": "sess-1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("off the record", r.stdout)
+        marker = self.saved.with_suffix(".off-record")
+        self.assertTrue(marker.exists(), "the marker readers of compacted/ skip it by")
+        self.assertFalse(self.saved.exists(), "what was saved for it is gone")
+        out = self.run_it()
+        self.assertFalse(self.saved.exists(), "nothing saved at the next compaction")
+        self.assertIn("Not yet recorded in groove", out, "its summary is still told what to keep")
+        self.assertNotIn(".groove/.cache/compacted", out)
+        self.assertNotIn("## After compaction",
+                          run_hook(SESSION_START, {"session_id": "sess-1", "source": "compact"}, self.repo).stdout)
+        self.assertEqual(self.off_record("--undo", "--session", "sess-1").returncode, 0)
+        self.assertFalse(marker.exists())
+        self.run_it()
+        self.assertTrue(self.saved.exists(), "on the record again")
+        self.assertIn("no session id", self.off_record().stderr, "outside a session, it needs --session")
+
+    def test_the_env_puts_a_session_off_the_record(self):
+        env = {"GROOVE_OFF_RECORD": "1"}
+        run_hook(SESSION_START, {"session_id": "sess-2", "source": "startup"}, self.repo, extra_env=env)
+        self.assertTrue((self.saved.parent / "sess-2.off-record").exists(), "marked from its start")
+        self.run_it(env=env)
+        self.assertFalse(self.saved.exists())
+        self.assertTrue(self.saved.with_suffix(".off-record").exists())
+
+    def test_saved_prompts_are_kept_seven_days(self):
+        folder = self.saved.parent
+        folder.mkdir(parents=True)
+        old, recent, marker = folder / "old.md", folder / "recent.md", folder / "old.off-record"
+        for f in (old, recent, marker):
+            f.write_text("x")
+        eight_days = time.time() - 8 * 86400
+        for f in (old, marker):
+            os.utime(f, (eight_days, eight_days))
+        run_hook(SESSION_START, {"session_id": "x", "source": "startup"}, self.repo)
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["old.off-record", "recent.md"],
+                         "old prompts go; a marker stays, however old")
+        os.utime(recent, (eight_days, eight_days))
+        self.run_it()
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["old.off-record", "sess-1.md"])
+
     def test_registered_for_every_trigger(self):
         entries = json.loads((HOOKS / "hooks.json").read_text())["hooks"]["PreCompact"]
         self.assertEqual([e.get("matcher") for e in entries], [None], "manual, auto and idle compaction alike")

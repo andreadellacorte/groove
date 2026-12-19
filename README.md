@@ -147,6 +147,8 @@ claude code compacts a conversation on `/compact`, when it reaches the auto-comp
 
 it never blocks a compaction and never commits. a task's worker outside its hub saves nothing there; its summary keeps its task, its brief and its coordinator.
 
+saved prompts are private to this machine: git-ignored, and removed once they're 7 days old (a session's file is rewritten at each compaction, so a live one stays). a session that's been promised nothing it hears is written down goes **off the record**: it runs `python3 "${CLAUDE_PLUGIN_ROOT}/lib/groove.py" off-record` (`--undo` to come back), or starts with `GROOVE_OFF_RECORD=1` in its environment (in a folder's `.claude/settings.local.json` `env`, for every session there). then nothing of its words is saved, what was saved is removed, and the marker `.groove/.cache/compacted/<session id>.off-record` tells anything else that reads `compacted/` to skip it. markers aren't pruned. its summary is still told what to keep.
+
 ## config
 
 settings live in `.groove/index.md` frontmatter. `/groove:admin-install` writes it with groove's defaults; `/groove:admin-config` changes it.
@@ -230,7 +232,7 @@ these come with the plugin and run outside the model. every one of them does not
 | hook | event | what it does |
 |---|---|---|
 | `session-start` | `SessionStart` (start, resume, clear, compact, fork) | adds groove's session context (see above) |
-| `pre-compact` | `PreCompact` (`/compact`, auto and idle compaction) | saves the session's prompts verbatim to `.groove/.cache/compacted/`, stages the git capture, and tells the summary what to keep (see "what compaction keeps") |
+| `pre-compact` | `PreCompact` (`/compact`, auto and idle compaction) | saves the session's prompts verbatim to `.groove/.cache/compacted/` (not for a session off the record; removed after 7 days), stages the git capture, and tells the summary what to keep (see "what compaction keeps") |
 | `session-capture` | `Stop` | stages a capture draft from the day's commits and uncommitted changes to `.groove/.cache/pending-capture.md` for next-session review |
 | `daily-end-reminder` | `Stop` | reminds about `/groove:daily-end` during work hours (16–21h) |
 | `worklog-gate` | `Stop` | on when `worklog.gate` is `on` or `strict` (admin-install sets `on`; `GROOVE_WORKLOG_GATE` overrides it for one session). sends the turn back once when work isn't tracked (no Work log entry from this session, or uncommitted groove files git tracks that this session changed; with `strict`, any uncommitted file this session changed) and tells claude to log the thread, update the task and commit. other sessions in the same checkout aren't sent back for each other's files: a file counts when one of this session's writing tools named it, a bash command mentioned it (or a task file's id), or groove's task and decisions scripts reported it. in a repo with no git identity it doesn't ask for commits, which the session couldn't make. it doesn't check tasks |

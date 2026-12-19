@@ -110,11 +110,73 @@ def stage_capture(root: str) -> None:
             datetime.now().strftime("%Y-%m-%d %H:%M"), commits or "(none)", changes or "(none)"))
 
 
+KEEP_COMPACTED_DAYS = 7  # saved prompts older than this are removed (#166)
+OFF_RECORD_ENV = "GROOVE_OFF_RECORD"
+
+
+def compacted_dir(root: str) -> str:
+    return os.path.join(root, ".groove", ".cache", "compacted")
+
+
+def _session_file(root: str, session_id: str, suffix: str) -> str:
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", session_id or "") or "session"
+    return os.path.join(compacted_dir(root), name + suffix)
+
+
 def compacted_path(root: str, session_id: str) -> str:
     """Where groove's PreCompact hook saves a session's prompts, verbatim, before a compaction (#164): in
-    .groove/.cache/ (git-ignored), one file per Claude session."""
-    name = re.sub(r"[^A-Za-z0-9._-]", "_", session_id or "") or "session"
-    return os.path.join(root, ".groove", ".cache", "compacted", name + ".md")
+    .groove/.cache/compacted/ (git-ignored), one file per Claude session."""
+    return _session_file(root, session_id, ".md")
+
+
+def off_record_path(root: str, session_id: str) -> str:
+    """A session's off-the-record marker: .groove/.cache/compacted/<session id>.off-record. While it's there, groove
+    keeps none of that session's words verbatim, and anything that reads compacted/ skips the session (#166)."""
+    return _session_file(root, session_id, ".off-record")
+
+
+def env_off_record() -> bool:
+    return os.environ.get(OFF_RECORD_ENV, "").strip().lower() in ("1", "on", "true", "yes")
+
+
+def off_record(root: str, session_id: str) -> bool:
+    """Whether a session is off the record: $GROOVE_OFF_RECORD in its environment, or its marker."""
+    return env_off_record() or bool(session_id) and os.path.isfile(off_record_path(root, session_id))
+
+
+def mark_off_record(root: str, session_id: str, on: bool = True) -> None:
+    """Put a session off the record (its marker written, any prompts saved for it removed), or back on it."""
+    marker = off_record_path(root, session_id)
+    if on:
+        os.makedirs(os.path.dirname(marker), exist_ok=True)
+        with open(marker, "w", encoding="utf-8", newline="\n") as f:
+            f.write("groove keeps none of this session's words verbatim (groove.py off-record)\n")
+        if os.path.exists(compacted_path(root, session_id)):
+            os.remove(compacted_path(root, session_id))
+    elif os.path.exists(marker):
+        os.remove(marker)
+
+
+def prune_compacted(root: str, days: float = KEEP_COMPACTED_DAYS, now: Optional[float] = None) -> List[str]:
+    """Remove saved prompts not rewritten for `days` (a live session's file is rewritten at each compaction). The
+    off-the-record markers stay: a long-running session can stay off the record for weeks. The paths removed."""
+    import time
+    folder = compacted_dir(root)
+    removed: List[str] = []
+    cutoff = (now if now is not None else time.time()) - days * 86400
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return removed
+    for name in names:
+        path = os.path.join(folder, name)
+        try:
+            if name.endswith(".md") and os.path.getmtime(path) < cutoff:
+                os.remove(path)
+                removed.append(path)
+        except OSError:
+            pass
+    return removed
 
 
 def plugin_version() -> str:
@@ -600,6 +662,8 @@ if __name__ == "__main__":
     # `groove.py worker [ROOT]`: exit 0 and print the task id when ROOT is a worker's worktree (for a shell)
     # `groove.py coordinator [PATH]`: print the coordinator's session name for PATH's groovespace (hub, worktree or
     # task repo); the grooveherdr when it names none (a note says so on stderr); exit 1 when PATH is in no groovespace
+    # `groove.py off-record [--undo] [--session ID]`: put this session off the record in this repo (#166), from
+    # $CLAUDE_CODE_SESSION_ID, which Claude Code gives a session's Bash commands
     if len(sys.argv) > 1 and sys.argv[1] == "worker":
         w = worker(sys.argv[2] if len(sys.argv) > 2 else None)
         if w:
@@ -616,4 +680,19 @@ if __name__ == "__main__":
         print(name)
         if not named:
             sys.stderr.write("groove: {} names no coordinator in roles:, so this is the grooveherdr\n".format(hub))
+        sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == "off-record":
+        args = sys.argv[2:]
+        sid = args[args.index("--session") + 1] if "--session" in args[:-1] else os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+        if not sid:
+            sys.exit("groove: no session id: run it from the session's own Bash tool, or give --session ID")
+        root = project_root()
+        if not os.path.isfile(os.path.join(root, ".groove", "index.md")):
+            sys.exit("groove: {} isn't a groove repo".format(root))
+        mark_off_record(root, sid, "--undo" not in args)
+        if "--undo" in args:
+            print("on the record again: session {}'s prompts are saved before each compaction".format(sid))
+        else:
+            print("off the record: groove keeps none of session {}'s words verbatim ({})".format(
+                sid, os.path.relpath(off_record_path(root, sid), root).replace(os.sep, "/")))
         sys.exit(0)

@@ -5,7 +5,9 @@ Claude Code runs it before it summarises a conversation: on `/compact` (trigger 
 and on idle compaction (`auto`). What lives only in the conversation would be paraphrased or lost, so in a groove repo
 it:
   1. saves the prompts of this session, verbatim, to .groove/.cache/compacted/<session id>.md (git-ignored), so the
-     user's exact words don't depend on the summary. The newest are kept when there are too many;
+     user's exact words don't depend on the summary. The newest are kept when there are too many. Not for a session
+     off the record (#166): $GROOVE_OFF_RECORD, or its marker from `groove.py off-record`, which this writes when the
+     env says so. Saved prompts older than 7 days are removed;
   2. stages the day's git capture, as the Stop hook does (.groove/.cache/pending-capture.md);
   3. prints instructions for the summary, which is what Claude Code does with a PreCompact hook's output: keep the tasks
      in flight by ID and step, refer to recorded decisions by ID, quote the user's words for what isn't recorded, and
@@ -28,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
 sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
-from groove import NO_WINDOW, compacted_path, coordinator_line, decisions, read, stage_capture, tasks as task_files, worker  # noqa: E402
+from groove import NO_WINDOW, compacted_path, coordinator_line, decisions, env_off_record, mark_off_record, off_record, prune_compacted, read, stage_capture, tasks as task_files, worker  # noqa: E402
 
 PROMPT_MAX = 8000  # characters of one prompt kept: its start and its end
 SAVED_MAX = 200000  # characters of prompts kept in all, the newest first
@@ -144,6 +146,10 @@ def save_prompts(data: Dict[str, Any]) -> str:
     """Write this session's prompts to .groove/.cache/compacted/; its path from the repo, "" when there's none."""
     transcript = str(data.get("transcript_path") or "")
     session_id = str(data.get("session_id") or "") or os.path.splitext(os.path.basename(transcript))[0]
+    if off_record(ROOT, session_id):
+        if session_id:
+            mark_off_record(ROOT, session_id)  # the marker, for readers of compacted/, and nothing of its words kept
+        return ""
     items = prompts(transcript) if transcript else []
     if not any(item is not COMPACTED for item in items):
         return ""
@@ -233,6 +239,7 @@ def main() -> None:
         return
     saved = ""
     try:
+        prune_compacted(ROOT)
         saved = save_prompts(data)
     except Exception:
         pass

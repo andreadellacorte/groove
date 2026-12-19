@@ -8,7 +8,9 @@ Adds groove's context at session start, on resume and fork, after /clear and aft
   4. this session's role, when the repo's `roles:` (written by grooveherdr) names it: its tab label or agent name,
      asked of herdr in the pane (#130). So a coordinator still knows it's the coordinator after /clear or compaction
 After a compaction (source `compact`), when groove's PreCompact hook saved this session's prompts (#164), a short
-section names that file and asks the session to record what the summary lists as not yet recorded.
+section names that file and asks the session to record what the summary lists as not yet recorded. In a groove repo it
+also removes saved prompts older than 7 days, and writes a session's off-the-record marker when $GROOVE_OFF_RECORD
+says so (#166).
 A task's worker outside its hub (a worktree, or a code repo with or without .groove/) gets a short worker note
 instead, naming its brief and its coordinator: from $GROOVE_WORKER, a task's worktree, or the session id on stdin
 matching an open task's `session:` in a known groovespace (lib/groove.py worker()).
@@ -33,7 +35,7 @@ sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
 WINDOWS = os.name == "nt"
 WINDOWS_RULE = ('On Windows, run the `python3 ...` commands skills give as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/py" ...`: '
                 '`python3` may be the Microsoft Store placeholder.')
-from groove import BELOW_2, NO_WINDOW, Frontmatter, below_2, capture, compacted_path, config, coordinator, coordinator_line, decisions, deviations_due, get, plugin_version, read, remember_hub, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
+from groove import BELOW_2, NO_WINDOW, Frontmatter, below_2, capture, compacted_path, config, env_off_record, mark_off_record, prune_compacted, coordinator, coordinator_line, decisions, deviations_due, get, plugin_version, read, remember_hub, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
 
 
 def python3_works() -> bool:
@@ -305,6 +307,13 @@ def main() -> None:
         return
     if groove_repo and not os.path.isfile(os.path.join(ROOT, ".git")):
         remember_hub(ROOT)  # so a task's worker in a code repo can find this groovespace (lib/groove.py known_hubs)
+    if groove_repo:
+        try:
+            prune_compacted(ROOT)  # saved prompts are kept 7 days (#166)
+            if sid and env_off_record():
+                mark_off_record(ROOT, sid)  # off the record from its start, for anything that reads compacted/
+        except Exception:
+            pass
     text = build()
     if not text:
         if "--text" in sys.argv:
