@@ -3490,9 +3490,26 @@ class CoordinatorHome(unittest.TestCase):
         out = json.loads(self.guard(self.home))["hookSpecificOutput"]["additionalContext"]
         self.assertIn("only the grooveherdr session writes here", out)
         self.assertEqual(self.guard(self.home, GROOVEHERDR_COORDINATOR="1"), "", "the grooveherdr itself")
+        self.assertIn("/grooveherdr:new", out, "it names the way out")
         elsewhere = self.t / "other"
         elsewhere.mkdir()
         self.assertEqual(self.guard(elsewhere), "", "silent outside the home")
+        beside = self.t / "hub-notes"
+        beside.mkdir()
+        self.assertEqual(self.guard(beside), "", "a folder whose name only starts like the home's")
+
+    def test_a_session_in_a_folder_inside_the_home_is_told_too(self):
+        """#171: a session ran in a folder of notes inside the home, and nothing told it."""
+        inside = self.home / ".groove" / "memory" / "imports"
+        inside.mkdir(parents=True)
+        out = json.loads(self.guard(inside))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("is inside the grooveherdr's home", out)
+        self.assertIn("/grooveherdr:new", out)
+        own = self.home / "projects" / "app"
+        (own / ".groove").mkdir(parents=True)
+        (own / ".groove" / "index.md").write_text("---\ngroove-version: 4.0.0\n---\n")
+        subprocess.run(["git", "init", "-q", str(own)], check=True)
+        self.assertEqual(self.guard(own), "", "a groovespace of its own inside the home isn't the home")
 
     def test_a_resumed_coordinator_is_known_by_its_pane(self):
         bin_ = self.t / "bin"
