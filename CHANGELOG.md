@@ -20,6 +20,10 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 - **Off the record, and 7 days at most.** Saved prompts are removed once they're 7 days old, at each compaction and session start. A session that's been promised nothing it hears is written down goes off the record with `python3 "${CLAUDE_PLUGIN_ROOT}/lib/groove.py" off-record` (`--undo` to come back; it reads the session's id from `CLAUDE_CODE_SESSION_ID`), or starts with `GROOVE_OFF_RECORD=1` (a folder's `.claude/settings.local.json` `env` puts every session there off the record). Nothing of its words is saved, anything already saved for it is removed, and the marker `.groove/.cache/compacted/<session id>.off-record` tells other readers of `compacted/` to skip it. Markers aren't pruned. Its summary is still told what to keep.
 - **After a compaction, session start asks the session to record what isn't.** When the PreCompact hook saved this session's prompts, groove's session context after the compaction adds a short note (under 500 characters): record what the summary lists as not yet recorded (decisions with `/groove:decision`, tasks, today's log), quoting the user from the saved prompts, not from the summary.
 
+### 🐞 Fixes
+
+- **groove 3.0's migration no longer stops on Windows at read-only files or directory junctions (#160, from a contributor's Windows test pass, #96).** `to-3.0.0.py` clears a read-only file's bit and tries again, and treats a junction as a link: it removes the link and leaves its target alone. On Python before 3.12, `os.path.islink` doesn't count a junction.
+
 ## [3.1.0] - 2026-12-17
 
 **Upgrading:** nothing to migrate. Restart or `/clear` running workers to get the new note; workers opened from now on get `GROOVE_WORKER` and `GROOVE_HUB` wherever they run. With grooveherdr, update it to 0.30.0 too, so sessions adopted as workers are told their coordinator.
