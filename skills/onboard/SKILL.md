@@ -52,7 +52,7 @@ claude plugin install groove@groove --scope project
 /groove:admin-install
 ```
 
-groove adds its context at the start of every session, and again after `/clear` and compaction.
+groove adds its context at the start of every session, and again after `/clear` and compaction. Before a compaction, it saves the session's prompts word for word in `.groove/.cache/compacted/` and tells the summary to keep the tasks in flight and anything not yet recorded.
 
 ## Daily workflow
 

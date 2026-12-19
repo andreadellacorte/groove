@@ -98,6 +98,173 @@ class SessionCapture(unittest.TestCase):
         self.assertFalse((d / ".groove" / ".cache").exists())
 
 
+def prompt(text, at="2026-12-19T19:26:00.000Z", **extra):
+    return dict({"type": "user", "timestamp": at, "message": {"role": "user", "content": text}}, **extra)
+
+
+def jsonl(entries):
+    p = Path(tempfile.mkdtemp(prefix="groove-tx-")) / "sess-1.jsonl"
+    p.write_text("\n".join(json.dumps(e) for e in entries) + "\n", encoding="utf-8")
+    return str(p)
+
+
+class PreCompact(unittest.TestCase):
+    """#164: before a compaction, the session's prompts are saved verbatim and the summary is told what to keep."""
+    HOOK = HOOKS / "pre-compact.py"
+    WORDS = "We decided: the review stays on Fridays — «keep it»\nsecond line ✓"
+
+    def setUp(self):
+        self.repo = make_repo()
+        (self.repo / ".groove" / ".gitignore").write_text(".cache/\n")  # as admin-install writes it
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "ignore the cache")
+        self.tx = jsonl([
+            prompt(self.WORDS),
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash",
+                                                           "input": {"command": "ls"}}]}},
+            prompt([{"type": "tool_result", "tool_use_id": "t1", "content": "TOOL-OUTPUT"}]),
+            {"type": "system", "subtype": "compact_boundary"},
+            prompt("SUMMARY-TEXT", isCompactSummary=True),
+            prompt("META-TEXT", isMeta=True),
+            prompt("<command-message>decision</command-message>\n<command-name>/groove:decision</command-name>\n"
+                   "<command-args>record the Friday review</command-args>", at="2026-12-19T19:30:00.000Z"),
+            prompt("<local-command-stdout>Session renamed</local-command-stdout>"),
+            prompt([{"type": "text", "text": '<cross-session-message from="peer">lock free</cross-session-message>'},
+                    {"type": "text", "text": "<system-reminder>REMINDER</system-reminder>"}], at="2026-12-19T19:31:00.000Z"),
+        ])
+        self.payload = {"session_id": "sess-1", "transcript_path": self.tx, "trigger": "auto",
+                        "hook_event_name": "PreCompact", "custom_instructions": None}
+        self.saved = self.repo / ".groove" / ".cache" / "compacted" / "sess-1.md"
+
+    def run_it(self, payload=None, where=None, env=None):
+        r = run_hook(self.HOOK, self.payload if payload is None else payload, where or self.repo, extra_env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_saves_the_prompts_verbatim(self):
+        self.run_it()
+        text = self.saved.read_text(encoding="utf-8")
+        self.assertIn(self.WORDS, text, "the user's words, as they are")
+        self.assertIn("/groove:decision record the Friday review", text, "a slash command as its name and arguments")
+        self.assertIn("· from another session (not the user's words)", text)
+        self.assertLess(text.index(self.WORDS), text.index("---- compacted here ----"))
+        self.assertLess(text.index("---- compacted here ----"), text.index("/groove:decision record"))
+        for left_out in ("TOOL-OUTPUT", "SUMMARY-TEXT", "META-TEXT", "Session renamed", "REMINDER"):
+            self.assertNotIn(left_out, text)
+        git(self.repo, "check-ignore", "-q", self.saved.relative_to(self.repo).as_posix())  # fails unless git-ignored
+
+    def test_the_newest_prompts_are_kept_when_there_are_too_many(self):
+        tx = jsonl([prompt("prompt {:03d} ".format(i) + "x" * 9000) for i in range(40)])
+        self.run_it(dict(self.payload, transcript_path=tx))
+        text = self.saved.read_text(encoding="utf-8")
+        self.assertIn("prompt 039", text)
+        self.assertNotIn("prompt 000", text)
+        self.assertRegex(text, r"\d+ earlier prompts left out here")
+        self.assertIn("characters left out here", text, "a long prompt keeps its start and its end")
+        self.assertLess(len(text), 220000)
+
+    def test_tells_the_summary_what_to_keep(self):
+        folder = self.repo / ".groove" / "tasks" / "tasks"
+        folder.mkdir(parents=True)
+        (folder / "gt-0007 - x.md").write_text("---\nid: GT-0007\ntitle: 'Ship the thing'\nstatus: In Progress\n---\n")
+        (folder / "gt-0008 - y.md").write_text("---\nid: GT-0008\ntitle: 'Not started'\nstatus: To Do\n---\n")
+        memory = self.repo / ".groove" / "memory"
+        (memory / "daily").mkdir(parents=True)
+        (memory / "decisions.md").write_text("# Decisions\n\n## D-0001 — a\n- date: 2026-12-01 10:00 · by: the user · "
+                                             "status: active\n\n> a\n\n## D-0002 — b\n- date: 2026-12-02 10:00 · by: "
+                                             "the user · status: active\n\n> b\n")
+        (memory / "daily" / (date.today().isoformat() + ".md")).write_text("## Work log\n\n### Release prep\n- x\n")
+        out = self.run_it()
+        self.assertFalse(out.lstrip().startswith("{"), "plain text: Claude Code reads a PreCompact hook's stdout as "
+                                                       "instructions for the summary")
+        for expected in ("`.groove/.cache/compacted/sess-1.md`", 'GT-0007 "Ship the thing"', "D-0001 to D-0002",
+                         "verbatim", 'titled "Not yet recorded in groove"', "Release prep"):
+            self.assertIn(expected, out)
+        self.assertNotIn("GT-0008", out, "only tasks in flight")
+        self.assertLess(len(out), 3000, "well under Claude Code's 10,000 characters")
+
+    def test_stages_the_capture_and_commits_nothing(self):
+        (self.repo / "new.md").write_text("x")
+        head = git(self.repo, "rev-parse", "HEAD")
+        self.run_it()
+        self.assertTrue((self.repo / ".groove" / ".cache" / "pending-capture.md").exists())
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
+        self.assertIn("?? new.md", git(self.repo, "status", "--short"), "nothing staged or committed")
+
+    def test_no_transcript_still_tells_the_summary(self):
+        out = self.run_it({"trigger": "manual"})
+        self.assertIn("Not yet recorded in groove", out)
+        self.assertNotIn(".groove/.cache/compacted", out)
+        self.assertFalse(self.saved.parent.exists())
+
+    def test_after_the_compaction_session_start_names_the_saved_prompts(self):
+        self.run_it()
+        after = json.loads(run_hook(SESSION_START, {"session_id": "sess-1", "source": "compact"}, self.repo).stdout)
+        note = after["hookSpecificOutput"]["additionalContext"].split("## After compaction", 1)
+        self.assertEqual(len(note), 2, "the note is there")
+        self.assertIn("`.groove/.cache/compacted/sess-1.md`", note[1])
+        self.assertLess(len("## After compaction" + note[1]), 500)
+        for payload in ({"session_id": "sess-1", "source": "startup"}, {"session_id": "other", "source": "compact"}):
+            with self.subTest(payload=payload):
+                self.assertNotIn("## After compaction", run_hook(SESSION_START, payload, self.repo).stdout)
+
+    def off_record(self, *args, env=None):
+        e = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}  # not the session running tests
+        e.update(CLAUDE_PROJECT_DIR=str(self.repo), CLAUDE_PLUGIN_ROOT=str(ROOT), **(env or {}))
+        return subprocess.run([sys.executable, str(ROOT / "lib" / "groove.py"), "off-record"] + list(args),
+                              capture_output=True, text=True, env=e, cwd=str(self.repo))
+
+    def test_a_session_off_the_record_keeps_no_words(self):
+        """#166: some sessions are promised that nothing they hear is written down."""
+        self.run_it()
+        self.assertTrue(self.saved.exists())
+        r = self.off_record(env={"CLAUDE_CODE_SESSION_ID": "sess-1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("off the record", r.stdout)
+        marker = self.saved.with_suffix(".off-record")
+        self.assertTrue(marker.exists(), "the marker readers of compacted/ skip it by")
+        self.assertFalse(self.saved.exists(), "what was saved for it is gone")
+        out = self.run_it()
+        self.assertFalse(self.saved.exists(), "nothing saved at the next compaction")
+        self.assertIn("Not yet recorded in groove", out, "its summary is still told what to keep")
+        self.assertNotIn(".groove/.cache/compacted", out)
+        self.assertNotIn("## After compaction",
+                          run_hook(SESSION_START, {"session_id": "sess-1", "source": "compact"}, self.repo).stdout)
+        self.assertEqual(self.off_record("--undo", "--session", "sess-1").returncode, 0)
+        self.assertFalse(marker.exists())
+        self.run_it()
+        self.assertTrue(self.saved.exists(), "on the record again")
+        self.assertIn("no session id", self.off_record().stderr, "outside a session, it needs --session")
+
+    def test_the_env_puts_a_session_off_the_record(self):
+        env = {"GROOVE_OFF_RECORD": "1"}
+        run_hook(SESSION_START, {"session_id": "sess-2", "source": "startup"}, self.repo, extra_env=env)
+        self.assertTrue((self.saved.parent / "sess-2.off-record").exists(), "marked from its start")
+        self.run_it(env=env)
+        self.assertFalse(self.saved.exists())
+        self.assertTrue(self.saved.with_suffix(".off-record").exists())
+
+    def test_saved_prompts_are_kept_seven_days(self):
+        folder = self.saved.parent
+        folder.mkdir(parents=True)
+        old, recent, marker = folder / "old.md", folder / "recent.md", folder / "old.off-record"
+        for f in (old, recent, marker):
+            f.write_text("x")
+        eight_days = time.time() - 8 * 86400
+        for f in (old, marker):
+            os.utime(f, (eight_days, eight_days))
+        run_hook(SESSION_START, {"session_id": "x", "source": "startup"}, self.repo)
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["old.off-record", "recent.md"],
+                         "old prompts go; a marker stays, however old")
+        os.utime(recent, (eight_days, eight_days))
+        self.run_it()
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["old.off-record", "sess-1.md"])
+
+    def test_registered_for_every_trigger(self):
+        entries = json.loads((HOOKS / "hooks.json").read_text())["hooks"]["PreCompact"]
+        self.assertEqual([e.get("matcher") for e in entries], [None], "manual, auto and idle compaction alike")
+
+
 class DailyEndReminder(unittest.TestCase):
     def test_reminds_only_in_work_hours(self):
         repo = make_repo()
@@ -495,6 +662,14 @@ class WorkerWorktree(unittest.TestCase):
         (self.wt / "x.txt").write_text("x")
         run_hook(HOOKS / "session-capture.py", {}, self.wt)
         self.assertFalse((self.wt / ".groove" / ".cache" / "pending-capture.md").exists())
+
+    def test_before_a_compaction_the_worker_keeps_its_task_and_writes_nothing(self):
+        tx = jsonl([prompt("do the thing")])
+        r = run_hook(HOOKS / "pre-compact.py", {"session_id": "w1", "transcript_path": tx, "trigger": "auto"}, self.wt)
+        self.assertIn("worker for task GT-0001", r.stdout)
+        self.assertIn("GT-0001.brief.md", r.stdout)
+        self.assertFalse((self.wt / ".groove" / ".cache").exists())
+        self.assertFalse((self.hub / ".groove" / ".cache" / "compacted").exists())
 
     def test_the_hub_and_other_worktrees_keep_groove(self):
         self.assertIn("/groove:daily-start", run_hook(SESSION_START, {}, self.hub).stdout)

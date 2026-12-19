@@ -6,6 +6,26 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-19
+
+**Upgrading:** nothing to migrate. Sessions pick up the new hook when they restart or reload plugins (`/reload-plugins`, or grooveherdr's `check_resume.py --reload`).
+
+### ✨ New
+
+- **Compaction keeps groove's records: a `PreCompact` hook (#164).** Claude Code compacts a conversation on `/compact`, at the auto-compact window and when it's left idle (idle compaction), and the summary paraphrases what lived only in the conversation: the user's exact words for a decision not yet recorded, agreements with other sessions, the tasks in flight and the step each is at. Before each compaction, groove now:
+  - saves the session's prompts, verbatim, to `.groove/.cache/compacted/<session id>.md` (git-ignored). Messages from other sessions are marked as such, earlier compactions are marked where they happened, and the newest prompts are kept when there are too many (200,000 characters; a very long prompt keeps its start and its end);
+  - stages the day's git capture, as the Stop hook does;
+  - tells the summary what to keep: every task in flight by its ID and step (it names the ones in progress), recorded decisions by ID rather than restated, the user's words quoted for what isn't recorded yet, agreements with other sessions (who, what, by when), and a closing section "Not yet recorded in groove" (it names today's Work log entries, so the summary can tell what's missing). Claude Code uses a PreCompact hook's output as instructions for the summary; groove's are under 3,000 characters.
+  - It never blocks a compaction and never commits. A task's worker outside its hub saves nothing; its summary keeps its task, its brief and its coordinator.
+- **Off the record, and 7 days at most.** Saved prompts are removed once they're 7 days old, at each compaction and session start. A session that's been promised nothing it hears is written down goes off the record with `python3 "${CLAUDE_PLUGIN_ROOT}/lib/groove.py" off-record` (`--undo` to come back; it reads the session's id from `CLAUDE_CODE_SESSION_ID`), or starts with `GROOVE_OFF_RECORD=1` (a folder's `.claude/settings.local.json` `env` puts every session there off the record). Nothing of its words is saved, anything already saved for it is removed, and the marker `.groove/.cache/compacted/<session id>.off-record` tells other readers of `compacted/` to skip it. Markers aren't pruned. Its summary is still told what to keep.
+- **After a compaction, session start asks the session to record what isn't.** When the PreCompact hook saved this session's prompts, groove's session context after the compaction adds a short note (under 500 characters): record what the summary lists as not yet recorded (decisions with `/groove:decision`, tasks, today's log), quoting the user from the saved prompts, not from the summary.
+
+### 🐞 Fixes
+
+- **groove 3.0's migration no longer stops on Windows at read-only files or directory junctions (#160, from a contributor's Windows test pass, #96).** `to-3.0.0.py` clears a read-only file's bit and tries again, and treats a junction as a link: it removes the link and leaves its target alone. On Python before 3.12, `os.path.islink` doesn't count a junction.
+
+## [3.1.0] - 2026-12-17
+
 **Upgrading:** nothing to migrate. Restart or `/clear` running workers to get the new note; workers opened from now on get `GROOVE_WORKER` and `GROOVE_HUB` wherever they run. With grooveherdr, update it to 0.30.0 too, so sessions adopted as workers are told their coordinator.
 
 ### ✨ New

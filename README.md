@@ -133,7 +133,21 @@ at the start of every session, when a session is resumed or forked, after `/clea
 2. **status lines** — repo behind the plugin version, today's log, an unsaved session capture, task counts, the graph.
 3. **your identity file** — `.groove/IDENTITY.md`, unless your `CLAUDE.md` already imports it with `@.groove/IDENTITY.md` (then claude code loads it and groove skips it).
 
+after a compaction, when groove saved the session's prompts before it (see below), a short note (under 500 characters) asks the session to record what the summary lists as not yet recorded, quoting the user from that file.
+
 it makes no network calls, and each part fails on its own without breaking the rest.
+
+### what compaction keeps
+
+claude code compacts a conversation on `/compact`, when it reaches the auto-compact window, and when it's left idle (idle compaction). the summary paraphrases what lived only in the conversation. so before each compaction, groove's `pre-compact` hook:
+
+1. **saves the session's prompts, verbatim,** to `.groove/.cache/compacted/<session id>.md` (git-ignored), so the user's exact words don't depend on the summary. messages from other sessions are marked as such; the newest are kept when there are too many.
+2. **stages the day's git capture,** as the stop hook does.
+3. **tells the summary what to keep:** the tasks in flight by ID and step (it names the ones in progress), recorded decisions by ID, the user's words quoted for what isn't recorded yet, agreements with other sessions, and a closing section "Not yet recorded in groove" (it names today's Work log entries, so the summary can tell what's missing).
+
+it never blocks a compaction and never commits. a task's worker outside its hub saves nothing there; its summary keeps its task, its brief and its coordinator.
+
+saved prompts are private to this machine: git-ignored, and removed once they're 7 days old (a session's file is rewritten at each compaction, so a live one stays). a session that's been promised nothing it hears is written down goes **off the record**: it runs `python3 "${CLAUDE_PLUGIN_ROOT}/lib/groove.py" off-record` (`--undo` to come back), or starts with `GROOVE_OFF_RECORD=1` in its environment (in a folder's `.claude/settings.local.json` `env`, for every session there). then nothing of its words is saved, what was saved is removed, and the marker `.groove/.cache/compacted/<session id>.off-record` tells anything else that reads `compacted/` to skip it. markers aren't pruned. its summary is still told what to keep.
 
 ## config
 
@@ -218,6 +232,7 @@ these come with the plugin and run outside the model. every one of them does not
 | hook | event | what it does |
 |---|---|---|
 | `session-start` | `SessionStart` (start, resume, clear, compact, fork) | adds groove's session context (see above) |
+| `pre-compact` | `PreCompact` (`/compact`, auto and idle compaction) | saves the session's prompts verbatim to `.groove/.cache/compacted/` (not for a session off the record; removed after 7 days), stages the git capture, and tells the summary what to keep (see "what compaction keeps") |
 | `session-capture` | `Stop` | stages a capture draft from the day's commits and uncommitted changes to `.groove/.cache/pending-capture.md` for next-session review |
 | `daily-end-reminder` | `Stop` | reminds about `/groove:daily-end` during work hours (16–21h) |
 | `worklog-gate` | `Stop` | on when `worklog.gate` is `on` or `strict` (admin-install sets `on`; `GROOVE_WORKLOG_GATE` overrides it for one session). sends the turn back once when work isn't tracked (no Work log entry from this session, or uncommitted groove files git tracks that this session changed; with `strict`, any uncommitted file this session changed) and tells claude to log the thread, update the task and commit. other sessions in the same checkout aren't sent back for each other's files: a file counts when one of this session's writing tools named it, a bash command mentioned it (or a task file's id), or groove's task and decisions scripts reported it. in a repo with no git identity it doesn't ask for commits, which the session couldn't make. it doesn't check tasks |
