@@ -7,6 +7,8 @@ Adds groove's context at session start, on resume and fork, after /clear and aft
   3. .groove/IDENTITY.md, unless the repo's CLAUDE.md already imports it
   4. this session's role, when the repo's `roles:` (written by grooveherdr) names it: its tab label or agent name,
      asked of herdr in the pane (#130). So a coordinator still knows it's the coordinator after /clear or compaction
+After a compaction (source `compact`), when groove's PreCompact hook saved this session's prompts (#164), a short
+section names that file and asks the session to record what the summary lists as not yet recorded.
 A task's worker outside its hub (a worktree, or a code repo with or without .groove/) gets a short worker note
 instead, naming its brief and its coordinator: from $GROOVE_WORKER, a task's worktree, or the session id on stdin
 matching an open task's `session:` in a known groovespace (lib/groove.py worker()).
@@ -31,7 +33,7 @@ sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
 WINDOWS = os.name == "nt"
 WINDOWS_RULE = ('On Windows, run the `python3 ...` commands skills give as `sh "${CLAUDE_PLUGIN_ROOT}/hooks/py" ...`: '
                 '`python3` may be the Microsoft Store placeholder.')
-from groove import BELOW_2, NO_WINDOW, Frontmatter, below_2, capture, config, coordinator, coordinator_line, decisions, deviations_due, get, plugin_version, read, remember_hub, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
+from groove import BELOW_2, NO_WINDOW, Frontmatter, below_2, capture, compacted_path, config, coordinator, coordinator_line, decisions, deviations_due, get, plugin_version, read, remember_hub, tasks as task_files, version_tuple, worker, worklog_gate  # noqa: E402
 
 
 def python3_works() -> bool:
@@ -268,20 +270,34 @@ def worker_note(task_id: str, hub: str) -> str:
         PLUGIN_ROOT, hub or ".")
 
 
-def session_id() -> str:
-    """The Claude session id from the hook's JSON on stdin, "" without one."""
+def hook_input() -> Dict[str, Any]:
+    """The hook's JSON on stdin (session_id, source), {} without it."""
     try:
         if sys.stdin is None or sys.stdin.isatty():
-            return ""
+            return {}
         data = json.loads(sys.stdin.read() or "{}")
-        return str(data.get("session_id") or "") if isinstance(data, dict) else ""
+        return data if isinstance(data, dict) else {}
     except Exception:
+        return {}
+
+
+def after_compaction(session_id: str) -> str:
+    """After a compaction: record what the summary lists as not yet recorded, quoting the prompts the PreCompact hook
+    saved (#164). "" when it saved none for this session. Outside the 3,000-character budget, and under 500 (a test
+    checks): it's added only once, after a compaction."""
+    path = compacted_path(ROOT, session_id) if session_id else ""
+    if not path or not os.path.isfile(path):
         return ""
+    return ("## After compaction\nBefore going on, record what the summary lists as not yet recorded in groove (decisions "
+            "with `/groove:decision`, tasks, today's log). Quote the user from `{}`, this session's prompts verbatim, not "
+            "from the summary.").format(os.path.relpath(path, ROOT).replace(os.sep, "/"))
 
 
 def main() -> None:
     groove_repo = os.path.exists(os.path.join(ROOT, ".groove", "index.md"))
-    w = worker(ROOT, session_id())
+    data = hook_input()
+    sid = str(data.get("session_id") or "")
+    w = worker(ROOT, sid)
     if w:
         note = worker_note(*w)
         print(note if "--text" in sys.argv else json.dumps(
@@ -294,6 +310,11 @@ def main() -> None:
         if "--text" in sys.argv:
             print("groove: no .groove/index.md here. Run /groove:admin-install to set this repo up.")
         return
+    if data.get("source") == "compact":
+        try:
+            text = "\n\n".join(p for p in (text, after_compaction(sid)) if p)
+        except Exception:
+            pass
     if "--text" in sys.argv:
         print(text)
     else:

@@ -88,6 +88,35 @@ def capture(cmd: List[str], cwd: Optional[str] = None, timeout: float = 60) -> T
         return 127, str(e)
 
 
+def stage_capture(root: str) -> None:
+    """Stage .groove/.cache/pending-capture.md from the day's git activity: today's commits (since midnight) and the
+    working changes (`git status --short`, which unlike `diff --stat HEAD` lists new files), for next-session review.
+    No activity clears a stale draft. The Stop hook and the PreCompact hook run it; nothing is committed."""
+    def git(*args: str) -> str:
+        r = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=10)
+        return r.stdout.rstrip("\n")
+    from datetime import datetime
+    cache = os.path.join(root, ".groove", ".cache")
+    pending = os.path.join(cache, "pending-capture.md")
+    commits, changes = git("log", "--since=midnight", "--oneline"), git("status", "--short")
+    if not commits and not changes:
+        if os.path.exists(pending):
+            os.remove(pending)
+        return
+    os.makedirs(cache, exist_ok=True)
+    with open(pending, "w", encoding="utf-8", newline="\n") as f:
+        f.write("# Pending capture — {}\n\n## Commits since midnight\n{}\n\n## Working changes\n{}\n".format(
+            datetime.now().strftime("%Y-%m-%d %H:%M"), commits or "(none)", changes or "(none)"))
+
+
+def compacted_path(root: str, session_id: str) -> str:
+    """Where groove's PreCompact hook saves a session's prompts, verbatim, before a compaction (#164): in
+    .groove/.cache/ (git-ignored), one file per Claude session."""
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", session_id or "") or "session"
+    return os.path.join(root, ".groove", ".cache", "compacted", name + ".md")
+
+
 def plugin_version() -> str:
     try:
         return str(json.loads(read(os.path.join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"))).get("version", ""))

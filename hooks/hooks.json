@@ -1,11 +1,18 @@
 {
-  "description": "groove: session context, a capture of the day's git activity, a daily-end reminder and the opt-in worklog gate. Every hook does nothing in a repo without .groove/index.md.",
+  "description": "groove: session context, what compaction keeps, a capture of the day's git activity, a daily-end reminder and the opt-in worklog gate. Every hook does nothing in a repo without .groove/index.md.",
   "hooks": {
     "SessionStart": [
       {
         "matcher": "startup|resume|clear|compact|fork",
         "hooks": [
           { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.py\"", "timeout": 15 }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-compact.py\"", "timeout": 30 }
         ]
       }
     ],
