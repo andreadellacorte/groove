@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The grooveboard: the board in herdr's own left sidebar, so no separate sidebar plugin is needed. Turned on with
-`setup.py sidebar on` ("use grooveherdr's sidebar"). The approach, the token rows and the working spinner come from
+"""The grooveboard: the board in herdr's own left sidebar, so no separate sidebar plugin is needed. On by default
+since 0.34.0 (`setup.py install` writes its rows); `setup.py sidebar off` ("turn the sidebar off") turns it off. The approach, the token rows and the working spinner come from
 kriuchkov/herdr-scope (MIT), done again here with the board's marks, colours and order.
 
 herdr's sidebar has two parts: spaces on top, agents below. Only an agent's row can be clicked to go to that session
@@ -94,7 +94,7 @@ def pane_names():
 def enabled():
     try:
         import watch
-        return bool(watch.load(watch.settings_path(), {}).get("sidebar"))
+        return watch.load(watch.settings_path(), {}).get("sidebar", True) is not False  # on by default (0.34.0)
     except Exception:
         return False
 

@@ -3271,28 +3271,39 @@ class Setup(unittest.TestCase):
         return p.stdout
 
     def test_sidebar_on_and_off(self):
-        """grooveherdr's look in herdr's Agents panel: its rows go in grooveherdr's block, only while it's on."""
+        """grooveherdr's look in herdr's Agents panel: its rows go in grooveherdr's block, on unless turned off. A
+        user on herdr's default sidebar saw each name three times and never knew the grooveboard was there."""
         cfg = self.t / "config.toml"
         cfg.write_text('onboarding = false\n')
         self.setup("install", "--config", str(cfg))
-        self.assertNotIn("[ui.sidebar.agents]", cfg.read_text(), "off unless asked")
-        out = self.setup("sidebar", "on", "--config", str(cfg))
-        self.assertIn("turned grooveherdr's sidebar on in", out)
         text = cfg.read_text()
-        self.assertIn("[ui.sidebar.agents]", text)
+        self.assertIn("[ui.sidebar.agents]", text, "on by default (0.34.0)")
         self.assertLess(text.index("[ui.sidebar.agents]"), text.index("# <<< grooveherdr"), "inside grooveherdr's block")
-        self.assertTrue(json.loads((self.cfg / "watch.json").read_text())["sidebar"])
-        self.setup("install", "--config", str(cfg))
-        self.assertIn("[ui.sidebar.agents]", cfg.read_text(), "kept by a later install while it's on")
         self.setup("sidebar", "off", "--config", str(cfg))
         self.assertNotIn("[ui.sidebar.agents]", cfg.read_text())
         self.assertFalse(json.loads((self.cfg / "watch.json").read_text())["sidebar"])
+        self.setup("install", "--config", str(cfg))
+        self.assertNotIn("[ui.sidebar.agents]", cfg.read_text(), "turned off stays off through a later install")
+        out = self.setup("sidebar", "on", "--config", str(cfg))
+        self.assertIn("turned grooveherdr's sidebar on in", out)
+        self.assertIn("[ui.sidebar.agents]", cfg.read_text())
+        self.assertTrue(json.loads((self.cfg / "watch.json").read_text())["sidebar"])
+
+    def test_the_board_publishes_the_grooveboard_unless_it_was_turned_off(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import sidebar
+        with mock.patch.dict(os.environ, {"HERDR_PLUGIN_CONFIG_DIR": str(self.cfg)}):
+            self.assertTrue(sidebar.enabled(), "no setting: on")
+            self.cfg.mkdir(parents=True, exist_ok=True)
+            (self.cfg / "watch.json").write_text(json.dumps({"sidebar": False}))
+            self.assertFalse(sidebar.enabled())
 
     def test_sidebar_refused_next_to_another_plugins_rows(self):
         cfg = self.t / "config.toml"
-        cfg.write_text('onboarding = false\n')
-        self.setup("install", "--config", str(cfg))
-        cfg.write_text(cfg.read_text() + '\n# >>> HERDR-SCOPE-BEGIN sidebar\n[ui.sidebar.spaces]\nrows = []\n')
+        cfg.write_text('onboarding = false\n\n# >>> HERDR-SCOPE-BEGIN sidebar\n[ui.sidebar.spaces]\nrows = []\n')
+        out = self.setup("install", "--config", str(cfg))
+        self.assertIn("the grooveboard left out", out, "install goes ahead without it, and says so")
+        self.assertEqual(cfg.read_text().count("[ui.sidebar.spaces]"), 1, "only the other plugin's rows")
         before = cfg.read_text()
         p = subprocess.run([sys.executable, str(SCRIPTS / "setup.py"), "sidebar", "on", "--config", str(cfg)],
                            capture_output=True, text=True, env=self.env)

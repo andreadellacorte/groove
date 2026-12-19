@@ -4,6 +4,21 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-19
+
+**Upgrading:** nothing to migrate. Updating grooveherdr now refreshes its block in herdr's config (`setup.py install`), which turns the grooveboard on unless you turned it off. "Turn the sidebar off" (`setup.py sidebar off`) takes it out again, and it stays out.
+
+### 🔧 Changed
+
+- **The grooveboard is on by default.** A user on herdr's default sidebar saw each session's name three times, cut off, and didn't know the grooveboard existed: it was only there if you asked for it.
+  - `setup.py install` now writes the grooveboard's rows unless the `sidebar` setting is off. The board publishes to it on the same terms.
+  - Next to another plugin's sidebar rows, install leaves it out and says so; `sidebar on` is still refused there.
+- **Updating grooveherdr refreshes herdr's config.** Step 4 of `/grooveherdr:upgrade grooveherdr`, which auto-upgrades run too, now runs `setup.py install`, then reloads the board, so a new version's settings reach an existing install. Before, they came only with a manual `setup.py install`. Only grooveherdr's block changes.
+
+### 📚 Docs
+
+- `docs/concepts.md` describes the board, the grooveboard, dreams and groovehub: the words, who makes what, the picture (the sidebar and the groovehub tab), what runs where, and how a draft reaches groovehub.
+
 ## [0.33.0] - 2026-12-19
 
 **Upgrading:** nothing to migrate. Dreams and groovehub come with groove 4.0: a groovespace on an older groove shows none of this. After the update, `space.py open` (or `prefix+alt+g`) makes the groovehub tab.
