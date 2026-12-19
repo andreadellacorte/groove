@@ -190,10 +190,22 @@ def undimmed(line):
     return "".join(out)
 
 
+# the footer Claude Code draws under a question or a confirmation: "↑/↓ to navigate · enter to select · esc to cancel",
+# "enter to submit · ctrl+g to edit in Notepad · esc to cancel", "enter to confirm · esc to cancel"
+MENU = re.compile(r"(?mi)\benter to (?:select|submit|confirm)\b.*\besc to cancel")
+
+
 def unsent(screen):
     """Text typed into a Claude Code input line and not sent yet, from `herdr agent read --source visible --ansi`.
     The input line is the last `❯` line on screen. Claude Code's own suggestion there is drawn dim or grey, and isn't
-    text anyone typed. Never raises (#91): a `❯` that is itself dim leaves nothing typed."""
+    text anyone typed. Never raises (#91): a `❯` that is itself dim leaves nothing typed.
+    A question (AskUserQuestion) or a confirmation open on screen counts too, as "(a question is open: <option>)":
+    herdr can list such a session as idle or done, and with the free-text option highlighted its empty field is drawn
+    dim, so it looked free; the watch's `/rename` and its Enter went in as the question's answer (#96)."""
+    plain = ANSI.sub("", screen or "")
+    if MENU.search(plain):  # a question or a confirmation is open: anything typed, and its Enter, would answer it
+        chosen = [l for l in plain.splitlines() if "❯" in l]
+        return "(a question is open{})".format(": " + chosen[-1].split("❯", 1)[1].strip() if chosen else "")
     lines = [l for l in (screen or "").splitlines() if "❯" in ANSI.sub("", l)]
     if not lines:
         return ""

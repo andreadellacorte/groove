@@ -32,9 +32,19 @@ def read(path):
         return ""
 
 
+def eol(path):
+    """The line ending a file already uses: "\\r\\n" when it has one, else "\\n". A rewrite keeps it, rather than
+    Python's default on Windows, which made every line of an LF file show as changed (#96)."""
+    try:
+        with open(path, "rb") as f:
+            return "\r\n" if b"\r\n" in f.read() else "\n"
+    except OSError:
+        return "\n"
+
+
 def write(path, text):
     if not dry_run:
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8", newline=eol(path)) as f:
             f.write(text)
 
 
