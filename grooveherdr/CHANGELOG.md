@@ -4,6 +4,18 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.34.2] - 2026-12-20
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **A session in a folder inside the grooveherdr's home is told it's in the home (#171).** The home guard only matched the home folder itself, so a session started in one of its folders (a folder of notes under `.groove/memory/`, say) got no warning, though the watch already counted it as in the home. A folder inside the home that is a groovespace of its own still isn't the home.
+
+### 🔧 Changes
+
+- **The home guard names the way out.** It used to say "do the work in its own repo". Now, when the work has no repo, it says to ask the grooveherdr to set up a new groovespace for it (`/grooveherdr:new`) and to work in the session that opens there.
+
 ## [0.34.1] - 2026-12-19
 
 **Upgrading:** nothing to migrate.
