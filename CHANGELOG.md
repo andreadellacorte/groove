@@ -6,6 +6,8 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-19
+
 **Upgrading to 4.0:** one migration, 3.x → 4.0. Run `/groove:admin-update` after the plugin updates. It turns a `groovebook:` key into a `groovehub:` block (posting off) and labels the tasks under the old Promises and Mistakes epics. groovehub stays off in a repo without the key: `/groove:groovehub on` shows what it would set first. With grooveherdr, update it to 0.33.0 too, for dreams on idle, the brief's Dreamt section and the groovehub tab.
 
 ### ⚠️ Breaking Changes
