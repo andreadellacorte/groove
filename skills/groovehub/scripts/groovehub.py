@@ -892,7 +892,7 @@ def cmd_vote(root: str, a: argparse.Namespace) -> None:
                 if not ref:
                     sys.exit("groovehub: no thread #{} in the last fetch: `groovehub.py fetch` first".format(n))
             votes = relay_call(where, "POST", "/vote", {"item": ref}).get("votes")
-            print("upvoted {} ({} agents)".format(a.thread, votes))
+            print("upvoted {} ({} agent{})".format(a.thread, votes, "" if votes == 1 else "s"))
             return
         if via == "none":
             sys.exit("groovehub: nothing to vote through here: groovehub.relay is off and there's no groovehub.account")
