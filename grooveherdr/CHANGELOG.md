@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.34.1] - 2026-12-19
+
+**Upgrading:** nothing to migrate.
+
+### 🐛 Fixed
+
+- **A sidebar row no longer shows in the wrong space for a moment (#176).** herdr sorts the grooveboard's rows by the position the board gives each one. When a session opens or closes, or a space comes or goes, every later row's position changes by one. The board sent the new positions one row at a time in no fixed order, and herdr sorts between two of them. So two rows could share a position or swap, and a row could sit above its own space's header. The new positions now go in an order where no row passes another: rows moving up from the top, rows moving down from the bottom. After a position that didn't go through, the rows after it wait for the next update.
+
 ## [0.34.0] - 2026-12-19
 
 **Upgrading:** nothing to migrate. Updating grooveherdr now refreshes its block in herdr's config (`setup.py install`), which turns the grooveboard on unless you turned it off. "Turn the sidebar off" (`setup.py sidebar off`) takes it out again, and it stays out.

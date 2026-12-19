@@ -2914,9 +2914,12 @@ class Sidebar(unittest.TestCase):
 
         def __init__(self, state=None):
             self.calls, self.views, self.state, self.unread = [], 0, state or {}, False
+            self.fail, self.orders = set(), []  # panes whose reports fail; the order after each report
 
         def report(self, kind, target, changed):
             self.calls.append((kind, target, dict(changed)))
+            if target in self.fail:
+                return False
             if kind == "pane":
                 t = self.state.setdefault(target, {})
                 for k, v in changed.items():
@@ -2926,6 +2929,7 @@ class Sidebar(unittest.TestCase):
                         t[k] = v
                 if not t:
                     self.state.pop(target)
+                self.orders.append({p: x["gh_order"] for p, x in self.state.items() if "gh_order" in x})
             return True
 
         def held(self):
@@ -3040,6 +3044,70 @@ class Sidebar(unittest.TestCase):
                          "an indented mark keeps its indent")
         dead = self.s.Publisher(self.s.Transport(live=False))
         self.assertEqual(dead.spin(1), 0, "no socket (Windows): no spinner")
+
+    def board_of(self, spaces):
+        """A model for spaces [(workspace_id, [pane, ...])], one tab a pane, in that order."""
+        report = {"spaces": [{"workspace_id": w, "label": "space-" + w,
+                              "tabs": [{"tab_id": p + "t"} for p in panes]} for w, panes in spaces],
+                  "other_agents": [{"pane_id": p, "workspace_id": w, "workspace": "space-" + w, "tab_id": p + "t",
+                                    "tab": "s-" + p, "state": "idle"} for w, panes in spaces for p in panes]}
+        return self.b.build_model(report)
+
+    def assert_no_crossing(self, fake, before, after):
+        """Between any two reports: no two rows share a position, and no two rows are in an order that's neither
+        the one before nor the one after."""
+        for orders in fake.orders:
+            vals = list(orders.values())
+            self.assertEqual(len(vals), len(set(vals)), "two rows share a position: {}".format(sorted(orders.items())))
+            for a in orders:
+                for b in orders:
+                    was = before.get(a) and before.get(b) and before[a] < before[b]
+                    will = after.get(a) and after.get(b) and after[a] < after[b]
+                    if was and will:
+                        self.assertLess(orders[a], orders[b], "{} crossed {}".format(a, b))
+
+    def orders_of(self, model):
+        return {p: t["gh_order"] for p, t in self.s.tokens(model)[1].items()}
+
+    def test_rows_never_cross_while_positions_change(self):
+        """#176: one session opening or closing near the top moves every later row by one, and herdr sorts between
+        two reports: the reports go in an order where no row passes another."""
+        full = [("w1", ["a1", "a2"]), ("w2", ["b1", "b2", "b3"]), ("w3", ["c1", "c2", "c3", "c4"])]
+        fewer = [("w1", ["a1"]), ("w2", ["b1", "b2", "b3"]), ("w3", ["c1", "c2", "c3", "c4"])]
+        no_w2 = [("w1", ["a1", "a2"]), ("w3", ["c1", "c2", "c3", "c4"])]
+        for first, then in ((full, fewer), (fewer, full), (full, no_w2), (no_w2, full)):
+            fake = self.Fake()
+            pub = self.s.Publisher(fake)
+            a, b = self.board_of(first), self.board_of(then)
+            pub.publish(a, now=1000.0)
+            fake.orders.clear()
+            pub.publish(b, now=1001.0)
+            self.assert_no_crossing(fake, self.orders_of(a), self.orders_of(b))
+            self.assertEqual({p: t.get("gh_order") for p, t in fake.state.items()}, self.orders_of(b))
+
+    def test_a_failed_report_holds_the_later_moves(self):
+        """#176: a row whose new position didn't go through keeps the rows after it from moving into it; the next
+        publish finishes. A pane that's gone, whose report fails, holds nothing up."""
+        full = self.board_of([("w1", ["a1", "a2"]), ("w2", ["b1", "b2", "b3"])])
+        fewer = self.board_of([("w1", ["a1"]), ("w2", ["b1", "b2", "b3"])])
+        fake = self.Fake()
+        pub = self.s.Publisher(fake)
+        pub.publish(full, now=1000.0)
+        fake.orders.clear()
+        fake.fail = {"b1"}
+        pub.publish(fewer, now=1001.0)
+        self.assert_no_crossing(fake, self.orders_of(full), self.orders_of(fewer))
+        self.assertEqual(fake.state["b2"]["gh_order"], self.orders_of(full)["b2"], "held back")
+        fake.fail = set()
+        pub.publish(fewer, now=1002.0)
+        self.assertEqual({p: t.get("gh_order") for p, t in fake.state.items()}, self.orders_of(fewer))
+        fake = self.Fake()
+        pub = self.s.Publisher(fake)
+        pub.publish(full, now=1000.0)
+        fake.fail = {"a2"}
+        pub.publish(fewer, now=1001.0)
+        moved = {p: t.get("gh_order") for p, t in fake.state.items() if p != "a2"}
+        self.assertEqual(moved, self.orders_of(fewer), "the gone pane's failure didn't stop the others")
 
     def test_rows_pass_herdrs_own_check_when_herdr_is_here(self):
         rows = self.s.rows()
