@@ -2906,12 +2906,27 @@ class Sidebar(unittest.TestCase):
         self.model = board.build_model(self.report)
 
     class Fake:
-        def __init__(self):
-            self.calls, self.views = [], 0
+        """A transport to a herdr that keeps what it's sent: `state` is the pane tokens it holds, and held() gives them
+        back (None when `unread`, as when herdr doesn't answer)."""
+
+        def __init__(self, state=None):
+            self.calls, self.views, self.state, self.unread = [], 0, state or {}, False
 
         def report(self, kind, target, changed):
             self.calls.append((kind, target, dict(changed)))
+            if kind == "pane":
+                t = self.state.setdefault(target, {})
+                for k, v in changed.items():
+                    if v is None:
+                        t.pop(k, None)
+                    else:
+                        t[k] = v
+                if not t:
+                    self.state.pop(target)
             return True
+
+        def held(self):
+            return None if self.unread else json.loads(json.dumps(self.state))
 
         def view(self):
             self.views += 1
@@ -2955,7 +2970,53 @@ class Sidebar(unittest.TestCase):
                          "the old state's tokens cleared")
         fake.calls.clear()
         pub.publish(moved, now=1000.0 + self.s.RESEND_EVERY + 1)
-        self.assertEqual(len(fake.calls), 3, "every few minutes everything goes again, for tokens herdr lost")
+        self.assertEqual(fake.calls, [], "every few minutes it compares with herdr: nothing lost, nothing sent")
+        fake.state.clear()
+        pub.publish(moved, now=1000.0 + 2 * self.s.RESEND_EVERY + 2)
+        self.assertEqual(len(fake.calls), 3, "herdr lost its tokens (a restart): everything goes again")
+
+    def row_states(self, fake, pane):
+        return sorted(k[len("gh_mark_"):] for k in fake.state.get(pane, {}) if k.startswith("gh_mark_"))
+
+    def test_a_new_board_clears_an_earlier_boards_tokens(self):
+        """#170: a board that starts (a restart, an upgrade) clears what an earlier board left for another state, and
+        on panes it no longer shows: one mark and one name a row."""
+        fake = self.Fake({"w2:p1": {"gh_order": "000001", "gh_group": "notes", "gh_mark_idle": "○",
+                                    "gh_title_idle": "★ notes", "gh_mark_working": "⣿"},
+                          "w2:p2": {"gh_order": "000002", "gh_mark_working": self.s.INDENT + "⣿",
+                                    "gh_title_working": "gt-0012", "gh_group": "notes"},
+                          "w7:p1": {"gh_mark_idle": "○", "gh_title_idle": "gone"}})
+        self.s.Publisher(fake).publish(self.model, now=1000.0)
+        _, panes = self.s.tokens(self.model)
+        self.assertEqual(fake.state, panes, "herdr holds exactly the board: the old states' tokens and the gone "
+                                            "pane's cleared")
+        sent = dict((t, c) for k, t, c in fake.calls if k == "pane")
+        self.assertEqual(sent["w2:p1"], {"gh_mark_working": "●", "gh_title_working": "★ notes", "gh_mark_idle": None,
+                                         "gh_title_idle": None}, "what herdr already had isn't sent again")
+
+    def test_a_state_change_at_the_comparison_leaves_one_state(self):
+        """#170: a session that changes state in the same publish as the comparison every few minutes keeps one."""
+        fake = self.Fake()
+        pub = self.s.Publisher(fake)
+        pub.publish(self.model, now=1000.0)
+        pub.spin(5)
+        moved = json.loads(json.dumps(self.model))
+        next(x for sp in moved["spaces"] for x in sp["sessions"] if x["pane_id"] == "w2:p1")["mark"] = "idle"
+        pub.publish(moved, now=1000.0 + self.s.RESEND_EVERY + 1)
+        self.assertEqual(self.row_states(fake, "w2:p1"), ["idle"])
+        self.assertEqual(self.row_states(fake, "w2:p2"), ["unread"])
+
+    def test_when_herdr_cant_be_read_every_other_token_is_cleared(self):
+        fake = self.Fake({"w2:p2": {"gh_mark_idle": "○", "gh_title_idle": "gt-0012", "gh_group": "notes"}})
+        fake.unread = True
+        pub = self.s.Publisher(fake)
+        pub.publish(self.model, now=1000.0)
+        self.assertEqual(self.row_states(fake, "w2:p2"), ["unread"])
+        self.assertNotIn("gh_group", fake.state["w2:p2"], "only a space's first session carries the header")
+        call = next(c for k, t, c in fake.calls if t == "w2:p2")
+        self.assertEqual(sorted(k for k, v in call.items() if v is None),
+                         sorted(set(self.s.pane_names()) - set(fake.state["w2:p2"])), "every other token, in one report")
+        self.assertLessEqual(len(call), self.s.PER_REPORT)
 
     def test_the_spinner_turns_only_working_marks_and_isnt_remembered(self):
         fake = self.Fake()

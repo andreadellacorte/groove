@@ -18,8 +18,9 @@ How: setup.py writes the row templates (rows()); herdr fills the agents rows wit
 the source `plugin:grooveherdr`, and a segment whose token is unset draws nothing, so each state has its own
 coloured token and only the current one is set. The board, which runs all the time, hands each model it loads to
 one background thread (publishing()), which reports only what changed, steps the spinner, sets the panel's order
-every minute (herdr keeps a view in memory only) and sends everything again every few minutes, so tokens herdr
-lost come back. One thread does all of it, so the spinner can't race a state change. 0.27.0 put the board in
+every minute (herdr keeps a view in memory only) and every few minutes compares with what herdr holds, so tokens
+herdr lost come back and tokens nobody wants go (#170: an earlier board's, after a restart, or an old state's that
+changed at that moment). One thread does all of it, so the spinner can't race a state change. 0.27.0 put the board in
 spaces as workspace tokens; those are cleared once, and by `clear`.
 
   sidebar.py status | publish [--dry-run] | clear      (the board publishes on its own; these are for checks)
@@ -53,7 +54,7 @@ COLOR = {"working": "#ffd7af", "asking": "#ff87af", "unread": "#afd7af", "idle":
 SPACE_LINES = 15  # 0.27.0 put the board in spaces, 15 session lines a space: its tokens, to clear
 PER_REPORT = 16  # tokens one report may carry
 VIEW_EVERY = 60  # seconds between setting the panel's order again
-RESEND_EVERY = 300  # seconds between sending everything again
+RESEND_EVERY = 300  # seconds between comparing with what herdr holds
 CHECK_EVERY = 2.0  # seconds between looks at whether the sidebar is on
 
 
@@ -124,6 +125,9 @@ def tokens(model):
             panes[s["pane_id"]] = t
             order += 1
     return {}, panes
+
+
+UNKNOWN = object()  # a token herdr may hold: never equal to a value, so it's sent, and cleared when not wanted
 
 
 def changes(now, before, names):
@@ -212,22 +216,44 @@ class Transport:
     def live(self):
         return self.sock is not None
 
+    def held(self):
+        """{pane_id: {token: value}} for the grooveboard's tokens herdr holds now, from `herdr agent list` (on every
+        platform), or None when herdr didn't answer."""
+        code, data = herdr("agent", "list")
+        agents = (data.get("result") or {}).get("agents") if code == 0 and "error" not in data else None
+        if not isinstance(agents, list):
+            return None
+        names, out = set(pane_names()), {}
+        for a in agents:
+            t = {k: v for k, v in (a.get("tokens") or {}).items() if k in names}
+            if t and a.get("pane_id"):
+                out[a["pane_id"]] = t
+        return out
+
 
 # ---------------------------------------------------------------- the publisher
 
 class Publisher:
-    """What's been sent, kept between models: per workspace and per pane. spin() animates the spinner."""
+    """What herdr holds, kept between models: per workspace and per pane. spin() animates the spinner.
+
+    `sent` starts from what herdr holds, read on the first publish and every few minutes after: a board that started
+    from nothing cleared only what it had sent itself, so an earlier board's tokens for another state stayed, and the
+    row showed two marks and the name twice (#170). When herdr can't be read, a pane not yet sent to gets every other
+    token cleared."""
 
     def __init__(self, transport=None):
         self.t = transport or Transport()
         self.sent = {"workspace": {}, "pane": {}}
+        self.blind = False  # what herdr holds couldn't be read
         self.view_at = self.resend_at = 0.0
         self.old_spaces = True  # 0.27.0's workspace tokens (the board in spaces) still to clear
 
     def publish(self, model, now=None):
         now = time.time() if now is None else now
-        if now - self.resend_at >= RESEND_EVERY:  # tokens herdr lost (a restart) come back
-            self.sent = {"workspace": {}, "pane": {}}
+        if now - self.resend_at >= RESEND_EVERY:  # tokens herdr lost (a restart) come back, unwanted ones go
+            held = self.t.held()
+            self.sent = {"workspace": {}, "pane": dict(held or {})}
+            self.blind = held is None
             self.resend_at = now
         spaces, panes = tokens(model)
         if self.old_spaces:
@@ -237,7 +263,10 @@ class Publisher:
             self.old_spaces = False
         for kind, want, names in (("workspace", spaces, set(space_names())), ("pane", panes, set(pane_names()))):
             for target in set(want) | set(self.sent[kind]):
-                diff = changes(want.get(target, {}), self.sent[kind].get(target, {}), names)
+                before = self.sent[kind].get(target)
+                if before is None:
+                    before = dict.fromkeys(names, UNKNOWN) if kind == "pane" and self.blind else {}
+                diff = changes(want.get(target, {}), before, names)
                 if diff and not self.t.report(kind, target, diff):
                     continue
                 if target in want:
