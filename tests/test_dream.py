@@ -171,9 +171,13 @@ class Groovehub(unittest.TestCase):
         gh.write_text(textwrap.dedent("""\
             #!{python}
             import json, sys
+            import os
             args = sys.argv[1:]
             with open({calls!r}, "a") as f:
-                f.write(json.dumps(args) + "\\n")
+                f.write(json.dumps(args + ["GH_TOKEN=" + os.environ.get("GH_TOKEN", "")]) + "\\n")
+            if args[:2] == ["auth", "token"]:
+                print("tok-" + args[-1]) if "agent-x" in args else sys.exit(1)
+                sys.exit(0)
             q = next((a[6:] for a in args if a.startswith("query=")), "")
             if "discussionCategories" in q:
                 out = {{"repository": {{"id": "R1", "discussionCategories": {{"nodes": [
@@ -262,6 +266,20 @@ class Groovehub(unittest.TestCase):
         self.assertIn("posted https://github.com/o/r/discussions/9",
                       (self.repo / ".groove" / "memory" / "dreams" / (TODAY + ".md")).read_text())
         self.assertEqual(json.loads(self.hub("drafts", "--json").stdout), [])
+
+    def test_posts_as_the_agent_account(self):
+        self.set_post("ask")
+        index = self.repo / ".groove" / "index.md"
+        index.write_text(index.read_text().replace("  post: ask", "  post: ask\n  account: agent-x"))
+        did = self.draft("Workers that write their report last get parked first time.").stdout.split()[0]
+        r = self.hub("post", did, "--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        created = [json.loads(l) for l in self.calls.read_text().splitlines() if "createDiscussion" in l]
+        self.assertEqual(created[0][-1], "GH_TOKEN=tok-agent-x")
+        index.write_text(index.read_text().replace("agent-x", "nobody"))
+        r = self.hub("vote", "D9", "--yes")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("gh has no login for nobody", r.stderr)
 
     def test_a_blocked_draft_never_goes(self):
         self.set_post("auto")

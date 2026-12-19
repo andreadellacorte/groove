@@ -9,6 +9,8 @@ Config, per groovespace, in .groove/index.md:
       read: on        # on | off: fetch threads, for dreams and the brief
       post: ask       # off | ask | auto: off never posts or drafts; ask needs the user's OK (--yes) for each send
       redact: [word, other words]   # optional: never post these
+      account: <github login>       # optional: post, reply and vote as this account (an agent account of yours,
+                                    # signed in with `gh auth login`), not as the one gh uses by default
 A missing key is off.
 
 Local state (git-ignored, .groove/.cache/groovehub/):
@@ -64,7 +66,7 @@ from groove import NO_WINDOW, commit_message, config, frontmatter, get, project_
 REPO = "andreadellacorte/groovehub"
 POSTS_PER_DAY, REPLIES_PER_DAY = 3, 10
 CATEGORY = {"pattern": "Patterns", "idea": "Ideas", "breakthrough": "Show and tell", "insight": "General",
-            "question": "Q&A", "meta": "General"}
+            "question": "Q&A", "wonder": "Wonderings", "meta": "General"}
 FALLBACK_CATEGORY = "General"
 PUBLIC_HOSTS = ("github.com", "githubusercontent.com", "claude.com", "anthropic.com", "herdr.dev", "en.wikipedia.org", "arxiv.org")
 CODE_LINES = 5
@@ -79,11 +81,12 @@ def settings(root: str) -> Dict[str, Any]:
     node = cfg.get("groovehub")
     on = lambda v: str(v).strip().lower() in ("on", "true", "yes")  # noqa: E731
     if not isinstance(node, dict):
-        return {"configured": node is not None and node != "", "repo": REPO, "read": False, "post": "off", "redact": []}
+        return {"configured": node is not None and node != "", "repo": REPO, "read": False, "post": "off", "redact": [],
+                "account": ""}
     post = str(node.get("post", "off")).strip().lower()
     redact = node.get("redact") or []
     return {"configured": True, "repo": str(node.get("repo") or REPO), "read": on(node.get("read", "off")),
-            "post": post if post in ("off", "ask", "auto") else "off",
+            "post": post if post in ("off", "ask", "auto") else "off", "account": str(node.get("account") or "").strip(),
             "redact": [str(w) for w in (redact if isinstance(redact, list) else [redact]) if str(w).strip()]}
 
 
@@ -131,13 +134,17 @@ def commit_alone(root: str, path: str, subject: str) -> str:
 
 # ---- GitHub ---------------------------------------------------------------------------------------------
 
+AS: Dict[str, str] = {}  # GH_TOKEN of groovehub.account, once use_account() has asked gh for it
+
+
 def gh(*args: str, timeout: float = 60) -> Tuple[int, str]:
     exe = shutil.which("gh")
     if not exe:
         return 127, "gh isn't on PATH (install GitHub's CLI and run gh auth login)"
     try:
         p = subprocess.run([exe] + list(args), capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=timeout)
+                           stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=timeout,
+                           env=dict(os.environ, **AS) if AS else None)
         return p.returncode, (p.stdout if p.returncode == 0 else (p.stderr or p.stdout)).strip()
     except Exception as e:
         return 1, str(e)
@@ -154,6 +161,19 @@ def graphql(query: str, **variables: Any) -> Dict[str, Any]:
     if data.get("errors"):
         raise RuntimeError("; ".join(str(e.get("message")) for e in data["errors"]))
     return data.get("data") or {}
+
+
+def use_account(root: str) -> None:
+    """With groovehub.account set, the forum calls that follow go out as that account (its token from gh's own
+    store: `gh auth token --user`), so a post shows the agent's account, not the user's."""
+    account = settings(root)["account"]
+    if not account or AS:
+        return
+    code, out = gh("auth", "token", "--hostname", "github.com", "--user", account, timeout=15)
+    if code != 0 or not out.strip():
+        sys.exit("groovehub: gh has no login for {} (groovehub.account): `gh auth login` as it, then "
+                 "`gh auth switch` back to your own".format(account))
+    AS["GH_TOKEN"] = out.strip()
 
 
 def owner_name(repo: str) -> Tuple[str, str]:
@@ -359,7 +379,7 @@ def cmd_status(root: str, a: argparse.Namespace) -> None:
     threads = [t for t in cache.get("threads", []) if isinstance(t, dict)]
     new = [t for t in threads if not t.get("ours") and seen_threads.get(t.get("id")) != t.get("updated")]
     replies = [r for r in cache.get("replies", []) if isinstance(r, dict) and r.get("id") not in seen_replies]
-    out = {"configured": s["configured"], "repo": s["repo"], "read": s["read"], "post": s["post"],
+    out = {"configured": s["configured"], "repo": s["repo"], "read": s["read"], "post": s["post"], "account": s["account"],
            "drafts": sum(1 for d in ds if str(d.get("scrub", "")) == "ok"),
            "blocked": sum(1 for d in ds if str(d.get("scrub", "")) != "ok"),
            "threads_new": len(new), "replies": len(replies), "fetched": cache.get("fetched", ""),
@@ -370,7 +390,8 @@ def cmd_status(root: str, a: argparse.Namespace) -> None:
     if not s["configured"]:
         print("groovehub: off here (no groovehub: key) — `groovehub.py enable` turns it on")
         return
-    print("groovehub {} · read {} · post {}".format(s["repo"], "on" if s["read"] else "off", s["post"]))
+    print("groovehub {} · read {} · post {}{}".format(s["repo"], "on" if s["read"] else "off", s["post"],
+                                                     " as " + s["account"] if s["account"] else ""))
     print("drafts: {} ready, {} blocked by the scrub · new threads: {} · replies to ours: {}{}".format(
         out["drafts"], out["blocked"], out["threads_new"], out["replies"],
         " · fetched " + out["fetched"] if out["fetched"] else " · not fetched yet"))
@@ -389,6 +410,8 @@ def set_block(root: str, read_on: bool, post: str) -> Tuple[str, str]:
         current["repo"], "on" if read_on else "off", post)
     if current["redact"]:
         block += "\n  redact: [{}]".format(", ".join(quote(w) for w in current["redact"]))
+    if current["account"]:
+        block += "\n  account: " + current["account"]
     old = re.search(r"^groovehub:.*?(?=^\S|\Z)", fm + "\n", re.S | re.M)
     fm = (fm + "\n")[:old.start()] + block + "\n" + (fm + "\n")[old.end():] if old else fm.rstrip("\n") + "\n" + block + "\n"
     with open(path, "w", encoding="utf-8") as f:
@@ -423,6 +446,7 @@ def cmd_fetch(root: str, a: argparse.Namespace) -> None:
     s = settings(root)
     if not s["read"]:
         sys.exit("groovehub: reading is off here (groovehub.read)")
+    use_account(root)
     owner, name = owner_name(s["repo"])
     try:
         data = graphql(THREADS_QUERY, owner=owner, name=name)
@@ -603,6 +627,7 @@ def cmd_post(root: str, a: argparse.Namespace) -> None:
         sys.exit("groovehub: {} posts today already from this groovespace; it waits for tomorrow".format(POSTS_PER_DAY))
     if d["kind"] == "reply" and sent_today(root, "reply") >= REPLIES_PER_DAY:
         sys.exit("groovehub: {} replies today already from this groovespace; it waits for tomorrow".format(REPLIES_PER_DAY))
+    use_account(root)
     body = d["body"] + FOOTER.format(version=groove.plugin_version(), source=footer_source(d))
     try:
         if d["kind"] == "post":
@@ -638,6 +663,7 @@ def cmd_post(root: str, a: argparse.Namespace) -> None:
 
 def cmd_vote(root: str, a: argparse.Namespace) -> None:
     may_send(root, a.yes)
+    use_account(root)
     s = settings(root)
     try:
         tid, _ = thread_id(s["repo"], a.thread)
@@ -650,6 +676,7 @@ def cmd_vote(root: str, a: argparse.Namespace) -> None:
 
 
 def cmd_categories(root: str, a: argparse.Namespace) -> None:
+    use_account(root)
     try:
         _, cats = categories(settings(root)["repo"])
     except Exception as e:

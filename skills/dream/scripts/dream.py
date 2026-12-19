@@ -2,7 +2,8 @@
 """dream's mechanical half: gather a groovespace's record for a dream, keep the dreams, act on their entries.
 
 A dream is a pass over the record (daily logs, roll-ups, decisions, handoff reports, tasks, learned/, git, earlier
-dreams, groovehub threads) for patterns, ideas, breakthroughs, insights and questions. The judgement is the skill's;
+dreams, groovehub threads) for patterns, ideas, breakthroughs, insights and questions, and then a wander: wonders,
+questions about people, work and life that the record sparks. The judgement is the skill's;
 this script reads, checks, writes and commits. Dreams live in .groove/memory/dreams/YYYY-MM-DD.md:
 
     # Dream — 2026-12-19
@@ -10,7 +11,7 @@ this script reads, checks, writes and commits. Dreams live in .groove/memory/dre
     Read 2026-12-12 to 2026-12-19: 6 daily logs, 3 handoff reports, ...
 
     ## 1. <one-line title>
-    - kind: pattern | idea | breakthrough | insight | question
+    - kind: pattern | idea | breakthrough | insight | question | wonder
     - seen: 2 (2026-12-12#3)               how many dreams have seen it, this one included, and where before
     - evidence: daily 2026-12-17 "<thread>", GRV-0042, D-0007, handoffs/GRV-0040.md
     - next: adopt | task | decide | post | none
@@ -57,7 +58,7 @@ sys.path.insert(0, os.path.join(PLUGIN_ROOT, "lib"))
 import groove  # noqa: E402
 from groove import NO_WINDOW, commit_message, config, decisions, get, is_done, memory_tree, project_root, read, tasks  # noqa: E402
 
-KINDS = ("pattern", "idea", "breakthrough", "insight", "question")
+KINDS = ("pattern", "idea", "breakthrough", "insight", "question", "wonder")
 NEXTS = ("adopt", "task", "decide", "post", "none")
 FIRST_DAYS = 14  # how far back the first dream reads
 MAX = 60000
@@ -118,14 +119,9 @@ def clip(text: str, n: int) -> str:
 
 
 def off_record(root: str, session_id: str) -> bool:
-    """A session that went off the record (groove 3.2.0's marker beside its saved prompts)."""
-    fn = getattr(groove, "off_record", None)
-    if callable(fn):
-        try:
-            return bool(fn(root, session_id))
-        except Exception:
-            return True
-    return os.path.exists(os.path.join(root, ".groove", ".cache", "compacted", session_id + ".off-record"))
+    """A session that went off the record: its marker beside the saved prompts (groove 3.2.0). Only the marker:
+    groove.off_record() also reads this process's own $GROOVE_OFF_RECORD, which says nothing about other sessions."""
+    return os.path.isfile(groove.off_record_path(root, session_id))
 
 
 def gather_items(root: str, since: str) -> Dict[str, List[str]]:
@@ -212,7 +208,7 @@ def gather_items(root: str, since: str) -> Dict[str, List[str]]:
                 e["id"], e["kind"], e["title"], e["seen"] or "1", e["next"], e["status"] or "open"))
 
     if str(get(cfg, "dream.prompts", "off")).lower() in ("on", "true"):
-        folder = os.path.join(root, ".groove", ".cache", "compacted")
+        folder = groove.compacted_dir(root)
         for f in sorted(glob.glob(os.path.join(folder, "*.md")), key=os.path.getmtime, reverse=True):
             sid = os.path.basename(f)[:-3]
             if day_of(f) >= since and not off_record(root, sid):
