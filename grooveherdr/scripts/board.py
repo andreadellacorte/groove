@@ -149,17 +149,29 @@ def mark(state, recap=""):
 TOOL_CALL = re.compile(r"^([A-Z][a-z]+[A-Z][A-Za-z]*(\(|$)|[A-Z][A-Za-z]*\()")  # CronList, Bash(…), Skill(…)
 
 
-RECAP = re.compile(r"(?m)^\s*※\s*recap:")
+RECAP = re.compile(r"^\s*※\s*recap:\s*(.*)$")
+
+
+def current_recap(text):
+    """The last `※ recap:` line Claude Code printed, when no reply (`⏺`) comes after it; else None. A recap printed
+    after an earlier turn can still be on screen above a newer reply, and it's out of date (#178)."""
+    for l in reversed([l.rstrip() for l in (text or "").splitlines()]):
+        if l.startswith("⏺"):
+            return None
+        m = RECAP.match(l)
+        if m:
+            return re.sub(r"\s*\(turn off recaps in /config\)\s*$", "", m.group(1)).strip()
+    return None
 
 
 def recap_of(text):
     """One line on where a session is at, from its pane's last lines: the last `※ recap:` line Claude Code prints in
-    an idle session, or else the last line of its last reply (tool calls and their output skipped)."""
+    an idle session, when no reply comes after it, or else the last line of its last reply (tool calls and their
+    output skipped)."""
+    recap = current_recap(text)
+    if recap is not None:
+        return recap
     lines = [l.rstrip() for l in (text or "").splitlines()]
-    for l in reversed(lines):
-        m = re.match(r"^\s*※\s*recap:\s*(.*)$", l)
-        if m:
-            return re.sub(r"\s*\(turn off recaps in /config\)\s*$", "", m.group(1)).strip()
     blocks, block = [], None
     for l in lines:
         m = re.match(r"^⏺\s+(.*)$", l)
@@ -189,8 +201,9 @@ def screen(pane_id):
 
 class Recaps:
     """Recaps read from the panes' screens, kept until the session finishes another turn or changes state, and read
-    again on a full refresh until a `※ recap:` line is found (Claude Code prints it some time after a session goes
-    idle): a session whose recap is in isn't read again until it changes (#96). Only the board reads panes:
+    again on a full refresh until a current `※ recap:` line is found (Claude Code prints it some time after a session
+    goes idle; one with a reply after it is an earlier turn's): a session whose recap is in isn't read again until it
+    changes (#96). Only the board reads panes:
     groovespaces.py, which the watch and the tab bar run often, doesn't."""
 
     def __init__(self, read=None):
@@ -208,7 +221,7 @@ class Recaps:
                 continue
             text = self.read(pane)
             recap = recap_of(text)
-            self.cache[pane] = (key, recap, RECAP.search(text or "") is not None)
+            self.cache[pane] = (key, recap, current_recap(text) is not None)
             out[pane] = recap
         return out
 

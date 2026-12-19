@@ -5006,6 +5006,23 @@ class RecapReads(unittest.TestCase):
         r.update(self.report(seq=2), full=False)
         self.assertEqual(sorted(self.reads), ["w1:p1", "w1:p2"], "another turn finished: both read again")
 
+    def test_an_earlier_turns_recap_isnt_the_recap(self):
+        """#178: a recap printed after an earlier turn can still be on screen above the newer reply. It isn't the
+        session's recap, and it doesn't stop the next full refresh from reading the pane for the new one."""
+        self.screens["w1:p1"] = "\n".join([
+            "⏺ Fixed.", "", "※ recap: Fixed the build. (turn off recaps in /config)", "",
+            "> now bump the version", "", "⏺ Bumped to 1.2.", "", "❯ "])
+        r = self.b.Recaps(read=self.read)
+        self.assertEqual(r.update(self.report(), full=True)["w1:p1"], "Bumped to 1.2.", "the newer reply, not the old recap")
+        self.screens["w1:p1"] = self.screens["w1:p1"].replace(
+            "❯ ", "※ recap: Bumped to 1.2; ready to release. (turn off recaps in /config)\n\n❯ ")
+        self.reads.clear()
+        self.assertEqual(r.update(self.report(), full=True)["w1:p1"], "Bumped to 1.2; ready to release.")
+        self.assertIn("w1:p1", self.reads, "no current recap yet: read again on the full refresh")
+        self.reads.clear()
+        r.update(self.report(), full=True)
+        self.assertNotIn("w1:p1", self.reads, "now it's in: not read again until the session changes")
+
     def test_recaps_read_the_visible_screen(self):
         calls = []
         saved = self.b.herdr
