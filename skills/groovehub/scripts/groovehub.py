@@ -263,7 +263,9 @@ def scrub(root: str, text: str) -> List[str]:
         if len(block.strip("\n").splitlines()) > CODE_LINES:
             problems.append("a code block over {} lines".format(CODE_LINES))
     for word, why in private_words(root):
-        if re.search(r"(?<![\w])" + re.escape(word) + r"(?![\w])", text, re.I):
+        # a part of a name ("Mark", "Will") matches only as a capitalised word; a whole name, a repo, an email any way
+        flags = 0 if why.startswith(("part of", "your git name")) else re.I
+        if re.search(r"(?<![\w])" + re.escape(word) + r"(?![\w])", text, flags):
             problems.append("{}: {}".format(why, word))
     return list(dict.fromkeys(problems))
 
