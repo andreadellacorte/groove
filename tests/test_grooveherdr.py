@@ -1626,6 +1626,23 @@ class SpaceBoard(unittest.TestCase):
         self.assertTrue((t / "xdg-state" / "grooveherdr" / "board-starting").exists(), "grooveherdr's own state")
         self.assertFalse((t / "herdr-state").exists(), "not the folder herdr gives its startup command")
 
+    def test_the_startup_command_drops_board_records_from_before_the_server(self):
+        """After #160, on Windows board.pid decides whether a board runs. One left from before a reboot names a pid
+        Windows may have given another process since, and the board wouldn't be started again."""
+        sys.path.insert(0, str(SCRIPTS))
+        import startup
+        self.assertTrue(os.environ.get("HERDR_PLUGIN_STATE_DIR"), "importing it leaves this process's state alone")
+        state = Path(tempfile.mkdtemp())
+        with mock.patch.dict(os.environ, {"HERDR_PLUGIN_STATE_DIR": str(state)}):
+            for name in ("board.pid", "board-modal"):
+                (state / name).write_text("{}")
+                os.utime(state / name, (time.time() - 3600,) * 2)
+            startup.drop_old_records(started=time.time() - 60)
+            self.assertEqual(sorted(p.name for p in state.iterdir()), [], "an earlier server's")
+            (state / "board.pid").write_text('{"w1:p2": 42}')
+            startup.drop_old_records(started=time.time() - 60)
+            self.assertTrue((state / "board.pid").exists(), "a board of this server's")
+
     def test_the_manifest_runs_the_startup_command_on_every_platform(self):
         toml = (HERDR / "herdr-plugin.toml").read_text()
         entries = re.findall(r'(?ms)^\[\[startup\]\]\n(.*?)(?=^\[|\Z)', toml)

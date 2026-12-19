@@ -4,6 +4,13 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-19
+
+### 🐛 Fixed
+
+- **Windows: a running board is seen (#96, #160).** herdr's `pane process-info` lists only the pane's shell on Windows while the board runs under it, so `space.py board` typed the launch command into a live board. On Windows the board's pid record and its header on screen now decide. Thanks to the contributor who found and fixed it.
+- **Windows: the board starts after a reboot.** With the record deciding, a `board.pid` left from before a reboot could name a pid Windows has since given another process, and the board wouldn't be started. herdr's startup command now drops `board.pid` and `board-modal` written before its server started.
+
 ## [0.31.0] - 2026-12-19
 
 **Upgrading:** nothing to migrate. The board starts with herdr from the next time herdr's server starts.
