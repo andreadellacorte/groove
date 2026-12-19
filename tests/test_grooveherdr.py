@@ -1251,6 +1251,35 @@ class Board(unittest.TestCase):
         self.assertEqual(self.board.mouse((0, 5, y, 0, Curses.BUTTON5_PRESSED), hits, 3, Curses), (4, False))
         self.assertEqual(self.board.mouse((0, 5, y, 0, Curses.BUTTON4_PRESSED), hits, 3, Curses), (2, False))
 
+    def test_a_narrow_board_keeps_the_groovehub_part_of_its_header(self):
+        """#96: beside the chat the board is about 64 columns wide, and `groovehub off in N — h` was cut off."""
+        class Curses:
+            A_BOLD, A_DIM = 1, 2
+            error = Exception
+
+        class Screen:
+            def __init__(self, w):
+                self.w, self.lines = w, {}
+
+            def getmaxyx(self):
+                return 40, self.w
+
+            def erase(self):
+                self.lines = {}
+
+            def addnstr(self, y, x, text, n, attr=0):
+                self.lines[y] = (self.lines.get(y, "") + text)[:self.w - 1]
+
+            def refresh(self):
+                pass
+        model = self.board.build_model(report_with(["idle"]))
+        model["hub"] = {"line": "", "off": [{"name": "notes", "path": "x"}]}
+        for w, line in ((64, 1), (200, 0)):
+            scr = Screen(w)
+            self.board.draw(scr, Curses, model, 0, {}, "")
+            self.assertIn("groovehub off in 1 — h", scr.lines[line], (w, scr.lines))
+        self.assertTrue(scr.lines[0].startswith("grooveherdr board ·"), "a wide board keeps it on one line")
+
     def test_needs_you_lists_asking_then_unread_and_selection_starts_there(self):
         model = self.board.build_model(report_with(["idle", "done", "working", "blocked", "idle"]))
         self.assertEqual([a["mark"] for a in model["needs_you"]], ["asking", "unread"],
