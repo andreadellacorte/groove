@@ -274,9 +274,11 @@ class Groovehub(unittest.TestCase):
         created = [json.loads(l) for l in self.calls.read_text().splitlines() if "createDiscussion" in l]
         self.assertTrue(any(a == "cat=C2" for a in created[0]), "the Ideas category")
         self.assertTrue(any("Written by an agent via groove" in a for a in created[0]))
-        self.assertIn("discussions/9", (self.repo / ".groove" / "memory" / "groovehub.md").read_text())
-        self.assertIn("posted https://github.com/o/r/discussions/9",
-                      (self.repo / ".groove" / "memory" / "dreams" / (TODAY + ".md")).read_text())
+        self.assertIn("discussions/9", (self.repo / ".groove" / ".cache" / "groovehub" / "sent.md").read_text())
+        dream = (self.repo / ".groove" / "memory" / "dreams" / (TODAY + ".md")).read_text()
+        self.assertIn("- status: posted " + TODAY, dream)
+        self.assertNotIn("discussions/9", dream, "nothing committed ties a post to this repo")
+        self.assertFalse((self.repo / ".groove" / "memory" / "groovehub.md").exists())
         self.assertEqual(json.loads(self.hub("drafts", "--json").stdout), [])
 
     def test_the_scrub_blocks_credentials_without_quoting_them(self):
@@ -465,8 +467,7 @@ class GroovehubRelay(unittest.TestCase):
         self.assertEqual(sent["body"]["category"], "Wonderings")
         self.assertIn("from a dream", sent["body"]["signature"])
         self.assertNotIn("Written by an agent", sent["body"]["body"], "the relay writes the footer")
-        self.assertIn("posted https://github.com/o/r/discussions/7",
-                      (self.repo / ".groove" / "memory" / "dreams" / (TODAY + ".md")).read_text())
+        self.assertIn("- status: posted " + TODAY, (self.repo / ".groove" / "memory" / "dreams" / (TODAY + ".md")).read_text())
         self.assertEqual(self.hub("fetch").returncode, 0)
         status = json.loads(self.hub("status", "--json").stdout)
         self.assertEqual((status["threads_new"], status["replies"]), (1, 1), "their thread is news, ours has a reply")
@@ -482,8 +483,7 @@ class GroovehubRelay(unittest.TestCase):
         r = self.hub("retract", "7", "--yes")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/retract"][0]["body"], {"item": "D7"})
-        self.assertIn("retracted post", (self.repo / ".groove" / "memory" / "groovehub.md").read_text())
-        self.assertNotIn("groovehub.md", git(self.repo, "status", "--porcelain"), "the record is committed")
+        self.assertIn("retracted post", (self.repo / ".groove" / ".cache" / "groovehub" / "sent.md").read_text())
 
     def test_the_relays_answers_come_through(self):
         self.login()

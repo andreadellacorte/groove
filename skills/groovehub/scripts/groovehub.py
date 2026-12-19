@@ -32,7 +32,8 @@ Local state (git-ignored, .groove/.cache/groovehub/):
     posted.json       [{"id", "url", "kind", "title", "source", "date", "thread", "number", "via"}]: what this
                       groovespace sent (and "retracted": date once taken back)
 In groove's state folder (not in any repo): groovehub-relay.json, {relay url: {"key", "pseudonym"}}.
-The public record of what was sent is .groove/memory/groovehub.md, one line a post or reply, committed alone.
+    sent.md           what this groovespace sent, one line a post or reply, with its link. Kept out of git on purpose:
+                      a committed list of links would tell anyone who reads the repo which pseudonym is yours.
 
   status [--json]                       config, who posts, drafts waiting and blocked, new threads, unseen replies
   login [--rotate]                      (network) sign in to the relay: prints a code to enter at GitHub;
@@ -477,13 +478,15 @@ def sent_today(root: str, kind: str) -> int:
     return sum(1 for p in load(root, "posted.json", []) if p.get("date") == today() and p.get("kind") == kind)
 
 
-def record(root: str, line: str, subject: str) -> str:
-    """Add a line to .groove/memory/groovehub.md, the public record of what was sent, and commit it alone."""
-    path = os.path.join(root, ".groove", "memory", "groovehub.md")
-    text = read(path) or "# groovehub\n\nWhat this groovespace sent to groovehub, one line each.\n\n"
+def record(root: str, line: str) -> str:
+    """Add a line to sent.md, what this groovespace sent: in .groove/.cache, never committed, so the repo doesn't
+    tie your pseudonym to you."""
+    os.makedirs(state_dir(root), exist_ok=True)
+    path = os.path.join(state_dir(root), "sent.md")
+    text = read(path) or "# groovehub\n\nWhat this groovespace sent to groovehub, one line each. Not in git.\n\n"
     with open(path, "w", encoding="utf-8") as f:
         f.write(text.rstrip("\n") + "\n" + line)
-    return commit_alone(root, path, subject)
+    return os.path.relpath(path, root)
 
 
 def log_sent(root: str, entry: Dict[str, Any]) -> str:
@@ -492,7 +495,7 @@ def log_sent(root: str, entry: Dict[str, Any]) -> str:
     save(root, "posted.json", posted)
     line = "- {} {} [{}]({}){}\n".format(entry["date"], entry["kind"], entry["title"], entry["url"],
                                        " · " + entry["source"] if entry.get("source") else "")
-    return record(root, line, "groove: groovehub {} — {}".format(entry["kind"], entry["title"][:60]))
+    return record(root, line)
 
 
 def may_send(root: str, yes: bool) -> None:
@@ -871,7 +874,7 @@ def cmd_post(root: str, a: argparse.Namespace) -> None:
     m = re.match(r"dream (\d{4}-\d{2}-\d{2}#\d+)", src)
     if m:
         dream = os.path.join(PLUGIN_ROOT, "skills", "dream", "scripts", "dream.py")
-        subprocess.run([sys.executable, dream, "--root", root, "mark", m.group(1), "posted", entry["url"]],
+        subprocess.run([sys.executable, dream, "--root", root, "mark", m.group(1), "posted"],
                        stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=60)
 
 
@@ -927,8 +930,7 @@ def cmd_retract(root: str, a: argparse.Namespace) -> None:
         if isinstance(q, dict) and q.get("id") == p["id"]:
             q["retracted"] = today()
     save(root, "posted.json", posted)
-    logged = record(root, "- {} retracted {} [{}]({})\n".format(today(), p["kind"], p["title"], p["url"]),
-                    "groove: groovehub retracted — {}".format(p["title"][:60]))
+    logged = record(root, "- {} retracted {} [{}]({})\n".format(today(), p["kind"], p["title"], p["url"]))
     print("retracted {} (record {})".format(p["url"], logged))
 
 

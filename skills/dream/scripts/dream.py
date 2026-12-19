@@ -15,7 +15,7 @@ this script reads, checks, writes and commits. Dreams live in .groove/memory/dre
     - seen: 2 (2026-12-12#3)               how many dreams have seen it, this one included, and where before
     - evidence: daily 2026-12-17 "<thread>", GRV-0042, D-0007, handoffs/GRV-0040.md
     - next: adopt | task | decide | post | none
-    - status: open | adopted 2026-12-20 | tasked GRV-0050 | drafted <draft id> | posted <url> | dropped 2026-12-20
+    - status: open | adopted 2026-12-20 | tasked GRV-0050 | drafted <draft id> | posted 2026-12-20 | dropped 2026-12-20
 
     <two to four lines of prose>
 
@@ -32,7 +32,7 @@ An entry's ID is <date>#<n> (2026-12-19#1).
         commit it alone. A second dream the same day needs --replace.
   list [--open] [--json]       every entry of every dream, newest first
   show ID                      one entry
-  mark ID STATUS...            set an entry's status (adopted, tasked GRV-1, drafted <id>, posted <url>, dropped,
+  mark ID STATUS...            set an entry's status (adopted, tasked GRV-1, drafted <id>, posted, dropped,
                                open) and commit the dream alone
   adopt ID --text TEXT         put TEXT in AGENTS.md's adopted lessons (the groove:learned block), mark the entry
                                adopted, and commit both alone. The user confirms TEXT first.
@@ -449,8 +449,8 @@ def cmd_mark(root: str, a: argparse.Namespace) -> None:
     status = " ".join(a.status).strip()
     word = status.split(" ")[0]
     if word not in ("open", "adopted", "tasked", "drafted", "posted", "dropped", "decided"):
-        sys.exit("dream: a status is open, adopted, tasked <id>, drafted <id>, posted <url>, decided <D-id> or dropped")
-    if word in ("adopted", "dropped") and len(status.split()) == 1:
+        sys.exit("dream: a status is open, adopted, tasked <id>, drafted <id>, posted, decided <D-id> or dropped")
+    if word in ("adopted", "dropped", "posted") and len(status.split()) == 1:
         status += " " + datetime.date.today().isoformat()
     set_status(path, e["n"], status)
     print("{} → {} ({})".format(e["id"], status, commit(root, [path], "groove: dream {} {}".format(e["id"], word),
