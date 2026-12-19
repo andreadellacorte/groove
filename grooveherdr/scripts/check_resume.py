@@ -111,12 +111,13 @@ def collect(since, claude_dir, data):
         sid = (ag.get("agent_session") or {}).get("value")
         path = transcript(claude_dir, sid) if sid else None
         installed = plugin_versions(plugins, root)[0] if root != "(no groovespace)" else ""
-        state = classify(path, since, installed) if path else "no turn yet"
+        # outside a groovespace there's no groove to be on: never stale, so --reload leaves it alone (#163)
+        state = "fresh" if root == "(no groovespace)" else classify(path, since, installed) if path else "no turn yet"
         entry = by_space.setdefault(root, {"fresh": 0, "no_turn_yet": [], "stale": [], "reloaded": [],
                                            "installed": installed, "stale_agents": []})
         name = ag.get("name") or ag.get("pane_id")
         have = last_version(path) if path else ""
-        if state == "stale" and sid and installed and reloaded.get(sid) == installed:
+        if state == "stale" and sid and reloaded.get(sid) == (installed or "?"):
             entry["reloaded"].append(name)  # its hooks and skills are the installed groove's already
         elif state == "fresh":
             entry["fresh"] += 1
@@ -148,8 +149,8 @@ def reload_stale(by_space):
                 lines.append("couldn't reach {}".format(ag["name"]))
                 continue
             if ag["session"]:
-                reloaded[ag["session"]] = e["installed"]
-            lines.append("reloaded {} (groove {} → {})".format(ag["name"], ag["have"] or "?", e["installed"]))
+                reloaded[ag["session"]] = e["installed"] or "?"  # unknown still counts: once, not every run (#163)
+            lines.append("reloaded {} (groove {} → {})".format(ag["name"], ag["have"] or "?", e["installed"] or "?"))
     try:
         with open(reloaded_path(), "w", encoding="utf-8") as f:
             json.dump(reloaded, f, indent=2)

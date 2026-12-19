@@ -66,6 +66,9 @@ HELD = ("{name} has stopped, but its input holds text not sent yet, so the board
         "over that). Send or clear it, and the board resumes it on its next check.")
 
 
+ASK_AFTER = 12 * 3600  # a heartbeat this old (the board was down, the computer off): the user decides (#162)
+ASK = ("{name} stopped {hours:.0f} hours ago (its heartbeat), too long ago for the board to resume it on its own: what "
+       "it was running may be out of date. Resume it yourself, or ask the grooveherdr to, if it should carry on.")
 RESTART_WINDOW = 30 * 60  # a restart this recent still gets its sessions resumed straight away
 GRACE_AFTER_WAKE = 15 * 60  # a loop that said when it wakes next is late this long after it
 
@@ -156,7 +159,10 @@ def decide(entry, agent, age, output, st, now, typed="", alive=None, restarted=N
         # told over a limit ago and still on screen: the heartbeat decides, so the line can't silence keep-alive (#104)
     ready = agent.get("interactive_ready") and agent.get("agent_status") in ("idle", "done")
     beat = now - age if age is not None else None  # when the heartbeat last changed
-    if restarted and now - float(restarted) < RESTART_WINDOW and float(restarted) > float(st.get("restart_seen") or 0):
+    # stopped this long (the board down, the computer off): even right after a restart, the user decides (#162)
+    long_stop = not alive and age is not None and age > max(ASK_AFTER, stale)
+    if restarted and now - float(restarted) < RESTART_WINDOW and float(restarted) > float(st.get("restart_seen") or 0) \
+            and not long_stop:
         # a herdr restart drops what lives only in the session: resume it now, not when the heartbeat goes stale
         if beat is not None and beat > float(restarted):
             st["restart_seen"] = restarted  # it has beaten since: its loop is going
@@ -177,6 +183,11 @@ def decide(entry, agent, age, output, st, now, typed="", alive=None, restarted=N
             return [("notify", STUCK.format(
                 name=name, minutes="{:.0f}".format((age if age is not None else stale * STUCK_AFTER) / 60),
                 since=time.strftime("%H:%M", time.localtime(beat)) if beat is not None else "it started"))], st
+        return [], st
+    if long_stop:
+        if st.get("asked") != "{:.0f}".format(beat):  # once per stop: a heartbeat that moves again starts over
+            st["asked"] = "{:.0f}".format(beat)
+            return [("notify", ASK.format(name=name, hours=age / 3600))], st
         return [], st
     last = st.get("prompted")  # unset or 0: never resumed since it was last alive
     if not ready or (last and now - float(last) < stale):

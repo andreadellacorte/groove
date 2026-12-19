@@ -107,9 +107,12 @@ Every two minutes the **board** runs the check (`scripts/watch.py tick`), with n
 - **Its output says the browser extension isn't connected:** you get a notification with how to reconnect, once per occurrence, and the resume waits one limit for you to reconnect. A line telling of a drop that's over (with a clock time, "had", "when", "is back", "reconnected" and the like) doesn't count.
 - **Working, with the heartbeat over twice the limit old:** you get a notification, once per stall, that it may be stuck: a background job that hangs, or a turn the computer's sleep cut off. Nothing is typed into it or interrupted; that's your call.
 - **No session any more:** you get a notification, once.
+- **Heartbeat over 12 hours old** (the board was down, the computer off): you get a notification, once per stop, and it isn't resumed, not even right after a herdr restart. What it was running may be out of date, so resuming it is your call, or the grooveherdr's when you ask.
 - **Otherwise working, or asking you something:** it's left alone.
 
 **When the computer sleeps.** A Mac asleep wakes for a second or two every quarter of an hour (a dark wake), and the board's tick runs then too. Anything it started there, a wake, a timed prompt or a resume, would be cut off by the next sleep and sent again at the next dark wake. So a tick that comes over five minutes after the last one only records its time, and the next tick, two minutes later if the computer is still awake, acts as usual. To keep a Mac awake while sessions are kept going, tell the grooveherdr to "keep the Mac awake while the loop runs" (`watch.py config --keep-awake on`): each tick holds off idle sleep for ten minutes with `caffeinate`, so it lapses soon after the board stops. A closed lid still sleeps. It's off by default and does nothing off macOS.
+
+**After a gap.** When the board's first tick that acts comes over three hours after the last one that did (the board was down, the computer off or asleep), it lists what went undone on the days before today: timed prompts not sent, briefs and closes not written. It wakes the grooveherdr once with that list (`missed …`), and the grooveherdr offers each to you. Nothing goes out on its own, since a reminder or a brief two days late may no longer be wanted. Today's timed prompts go out late as usual, or you're told they were skipped.
 
 **Upgrading on its own** (on by default). Whatever is behind comes up as `upgrade due` at most once an hour each, and the grooveherdr runs `/grooveherdr:upgrade <target> --auto`. When no migration is due, it upgrades straight away, even while that groovespace's sessions work: only the plugin and the `groove-version:` line change, and running sessions keep their groove until they restart or resume. A migration waits for idle sessions and for you. For a groovespace whose session works all the time, the grooveherdr can agree a window with that session and snooze the upgrade until then (`watch.py snooze <groovespace> --until 22:00`, or until `unsnooze`), so the watch stops asking every hour. To stop it, tell the grooveherdr to "stop upgrading on your own" (`watch.py config --auto-upgrade off`); `--auto-upgrade on` turns it back on. That mode:
 - **Asks nothing,** for a groovespace whose upgrade only moves the plugin and `groove-version`, and for grooveherdr itself.
@@ -124,9 +127,28 @@ python3 <plugin folder>/scripts/watch.py config --repo owner/name   # and this r
 python3 <plugin folder>/scripts/watch.py config --off               # turn the watch off
 ```
 
-**Keeping the watch going.** It runs as long as the board does. `space.py open`, `/grooveherdr:watch start` and `restart_herdr.py` make sure the board runs (`watch.py ensure-loop`), and `start` and `/grooveherdr:status` delete a `/loop 2m /grooveherdr:watch` left from before 0.5.2. A second board (the popup) doesn't double the checks.
+**Keeping the watch going.** It runs as long as the board does. herdr's restore brings panes back but not their commands, so grooveherdr starts the board each time herdr's server starts, once the session is restored (a plugin startup command, `scripts/startup.py`; on herdr versions with startup commands, such as 0.9.5). `space.py open`, `/grooveherdr:watch start` and `restart_herdr.py` also make sure the board runs (`watch.py ensure-loop`), and `start` and `/grooveherdr:status` delete a `/loop 2m /grooveherdr:watch` left from before 0.5.2. A second board (the popup) doesn't double the checks.
 
 The tab bar and the board say `watch off` when no check has run for 6 minutes.
+
+**After a reboot.** The board comes back whenever herdr's server starts, but nothing starts herdr after a reboot: until you run `herdr`, there's no board, no watch and no timed prompts. On macOS, a LaunchAgent can start herdr's server at login, and `herdr` then attaches to it as usual:
+
+```bash
+cat > ~/Library/LaunchAgents/local.herdr.server.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>local.herdr.server</string>
+  <key>ProgramArguments</key><array><string>$(command -v herdr)</string><string>server</string></array>
+  <key>RunAtLoad</key><true/>
+</dict></plist>
+EOF
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.herdr.server.plist
+```
+
+Panes still run your login shell, so they get your PATH; grooveherdr's startup command finds herdr itself. With herdr already running, the agent's server just exits ("already running"). `launchctl bootout gui/$(id -u)/local.herdr.server` and deleting the file undo it. Run it again with the new path if herdr moves.
+
+**Keeping the Mac awake.** A Mac on battery sleeps when idle, and the board's tick then only runs in its dark wakes, which act on nothing (see *After a gap* above). `--keep-awake on` holds off idle sleep only while the board runs, and with the lid closed a Mac sleeps whatever is running. To keep it up anyway, set it in System Settings (Battery, then Options), or with `pmset`: `sudo pmset -c sleep 0` never sleeps on the power adapter, and `-b` in place of `-c` on battery too, at the battery's cost (`man pmset`).
 
 ## Scripts
 

@@ -53,7 +53,7 @@ The groovespace runs the newest groove installed on this machine: its plugin is 
    - Before restarting, write today's daily-log entry for the upgrade (the version change, the commit) in the groovespace this session runs in, with "after the restart: `/grooveherdr:upgrade verify`" as its open item.
 9. **`verify`**, after the restart:
    - `herdr status`: the server is the version expected;
-   - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board`: the grooveherdr board is `running`, or it was down and is now `restarted`. Say which. It never touches the chat or creates the space. `no board pane` or `busy` means the space needs a look; suggest `space.py open`;
+   - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board`: the grooveherdr board is `running`, or it was down and is now `restarted` (`starting`: another start, such as herdr's own at a restart, is under way). Say which. It never touches the chat or creates the space. `no board pane` or `busy` means the space needs a look; suggest `space.py open`;
    - groovespaces.py: `needs_upgrade` is empty for the groovespace;
    - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_resume.py"`: its Claude agents are `fresh` (groove's new context arrived on resume), `no turn yet`, or `stale`. A resumed session writes its hook entries only with its next turn, so `no turn yet` is normal. `stale` means its last groove context is older than the groove installed for its groovespace (shown as `<name> (groove X)`), or it worked since the restart without the new context; list those and suggest `/clear` in each. It also works after a restart done by hand (it falls back to when the herdr server started) and after an upgrade without a restart.
 

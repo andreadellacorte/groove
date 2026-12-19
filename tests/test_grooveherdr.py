@@ -1007,6 +1007,37 @@ class CheckResume(unittest.TestCase):
                          "after a restart, an old context with no turn since is the resumed session's: not known yet")
         self.assertEqual(result["fresh"], 1)
 
+    def test_no_groove_to_compare_with_is_reloaded_once_at_most(self):
+        """#163: --reload sent /reload-plugins on every run to sessions shown as `groove 3.0.0 → `: outside any
+        groovespace there's no installed groove, and a reload with none known was never counted as done."""
+        sys.path.insert(0, str(SCRIPTS))
+        import check_resume
+        t = Path(tempfile.mkdtemp())
+        make_repo(t / "hub", "---\ngroove-version: 2.7.0\n---\n")
+        (t / "loose").mkdir()
+        since = time.time() - 600
+        turn = json.dumps({"type": "user", "message": {"content": "hi"}, "timestamp": datetime.fromtimestamp(
+            since + 5, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")})
+        proj = t / "claude" / "projects" / "-x"
+        proj.mkdir(parents=True)
+        for sid in ("s-loose", "s-bare"):
+            (proj / (sid + ".jsonl")).write_text(turn + "\n")
+        data = {"result": {"agents": [
+            {"agent": "claude", "name": n, "cwd": str(t / d), "agent_session": {"value": sid}, "pane_id": "w1:p" + n,
+             "agent_status": "idle", "interactive_ready": True}
+            for n, d, sid in (("loose", "loose", "s-loose"), ("bare", "hub", "s-bare"))]}}
+        hub = str((t / "hub").resolve())
+        with mock.patch.dict(os.environ, {"HERDR_PLUGIN_STATE_DIR": tempfile.mkdtemp()}):
+            first = check_resume.collect(since, str(t / "claude"), data)
+            self.assertEqual(first["(no groovespace)"]["stale"], [], "outside a groovespace: no groove to be on")
+            self.assertEqual(first[hub]["installed"], "", "no groove installed for the hub")
+            self.assertEqual(first[hub]["stale"], ["bare"])
+            with mock.patch("relay.herdr_call", return_value=(True, {})), mock.patch("relay.screen_of", return_value=""):
+                self.assertEqual(check_resume.reload_stale(first), ["reloaded bare (groove ? → ?)"])
+            again = check_resume.collect(since, str(t / "claude"), data)
+        self.assertEqual(again[hub]["stale"], [], "reloaded already: not sent again")
+        self.assertEqual(again[hub]["reloaded"], ["bare"])
+
     def test_reload_sends_reload_plugins_to_idle_stale_sessions_only(self):
         """Sessions kept a week-old groove: nothing acted on check_resume's stale list. /reload-plugins costs no turn
         and moves hooks and skills to the installed version."""
@@ -1520,7 +1551,7 @@ class SpaceBoard(unittest.TestCase):
         make_stub(stub, FAKE_HERDR.format(python=sys.executable))
         (t / "bin" / "state.json").write_text(json.dumps(state))
         env = dict(os.environ, PATH=bin_path(stub.parent),
-                   HERDR_PLUGIN_CONFIG_DIR=str(t / "cfg"))
+                   HERDR_PLUGIN_CONFIG_DIR=str(t / "cfg"), HERDR_PLUGIN_STATE_DIR=str(t / "state"))
         p = subprocess.run([sys.executable, str(SCRIPTS / "space.py"), "board"] + list(args), capture_output=True,
                            text=True, env=env, timeout=30)
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -1562,6 +1593,43 @@ class SpaceBoard(unittest.TestCase):
         self.assertIn("pane send-keys w1:p2 R", calls)
         self.assertNotIn("pane send-keys w1:p2 q", calls)
         self.assertFalse(any(c.startswith("pane run") for c in calls), "no new board typed into the pane")
+
+    def test_a_second_start_right_after_the_first_types_nothing(self):
+        """#162: after a restart both restart_herdr.py and herdr's startup command start the board. A second command
+        typed into a board already starting would land in it as keys."""
+        sys.path.insert(0, str(SCRIPTS))
+        import space
+        with mock.patch.dict(os.environ, {"HERDR_PLUGIN_STATE_DIR": tempfile.mkdtemp()}):
+            self.assertTrue(space.claim_start())
+            self.assertFalse(space.claim_start(), "the other one just typed it")
+            self.assertTrue(space.claim_start(now=time.time() + space.STARTING_FOR + 1), "it had its time to come up")
+
+    def test_herdrs_startup_command_starts_the_board_with_grooveherdrs_own_state(self):
+        """#162: after a reboot herdr was started without restart_herdr.py, and its restore doesn't re-run the board:
+        the board and the watch stayed down for two days. herdr runs scripts/startup.py whenever its server starts,
+        with a state folder of its own and, from a login item, a PATH without herdr on it."""
+        t = Path(tempfile.mkdtemp())
+        stub = t / "bin" / "herdr"
+        make_stub(stub, FAKE_HERDR.format(python=sys.executable))
+        (t / "bin" / "state.json").write_text(json.dumps({"space": True, "running": False}))
+        env = dict(os.environ, PATH=system_path(), HERDR_BIN_PATH=str(stub), HERDR_PLUGIN_CONFIG_DIR=str(t / "cfg"),
+                   HERDR_PLUGIN_STATE_DIR=str(t / "herdr-state"), XDG_STATE_HOME=str(t / "xdg-state"))
+        p = subprocess.run([sys.executable, str(SCRIPTS / "startup.py")], capture_output=True, text=True, env=env,
+                           encoding="utf-8", timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn('"board": "restarted"', p.stdout)
+        calls = (t / "bin" / "calls.log").read_text().splitlines()
+        self.assertTrue(any(c.startswith("pane run w1:p2") and c.endswith("board.py") for c in calls), calls)
+        self.assertTrue((t / "xdg-state" / "grooveherdr" / "board-starting").exists(), "grooveherdr's own state")
+        self.assertFalse((t / "herdr-state").exists(), "not the folder herdr gives its startup command")
+
+    def test_the_manifest_runs_the_startup_command_on_every_platform(self):
+        toml = (HERDR / "herdr-plugin.toml").read_text()
+        entries = re.findall(r'(?ms)^\[\[startup\]\]\n(.*?)(?=^\[|\Z)', toml)
+        self.assertEqual(len(entries), 2, entries)
+        self.assertTrue(all("startup.py" in e for e in entries))
+        self.assertEqual(sorted(re.search(r'platforms = (\[.*\])', e).group(1) for e in entries),
+                         ['["linux", "macos"]', '["windows"]'])
 
     def test_waits_for_the_board_pane_to_come_back(self):
         """Right after a restart herdr may not have restored the board pane yet."""
@@ -1948,6 +2016,64 @@ class AutoUpgrade(unittest.TestCase):
         self.assertEqual(again.strip().splitlines()[0], "no change", "tried a moment ago: not due again yet")
 
 
+class AfterAGap(unittest.TestCase):
+    """#162: herdr wasn't started for two days after a reboot. The board was down, and the timed prompts, a weekly
+    one too, the briefs and closes and keep-alive went undone, with nobody told. The first tick that acts after a
+    gap lists them for the grooveherdr to offer; nothing goes out on its own."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import daily
+        import watch
+        self.w, self.daily = watch, daily
+        self.t = Path(tempfile.mkdtemp())
+        (self.t / "state").mkdir()
+        (self.t / "cfg").mkdir()
+        env = mock.patch.dict(os.environ, {"HERDR_PLUGIN_STATE_DIR": str(self.t / "state"),
+                                           "HERDR_PLUGIN_CONFIG_DIR": str(self.t / "cfg")})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def at(self, text):
+        return datetime.strptime(text, "%Y-%m-%d %H:%M").timestamp()
+
+    def test_what_went_undone_on_the_days_before_today(self):
+        s = {"timed": [{"id": "t1", "at": "09:00", "when": "weekdays", "to": "notes"},
+                       {"id": "t2", "at": "16:00", "when": "days", "days": "fri", "to": "desk"},
+                       {"id": "t3", "at": "10:00", "when": "2026-12-18", "to": "notes"},
+                       {"id": "t4", "at": "08:00", "when": "daily", "to": "notes"},
+                       {"id": "t5", "when": "idle", "to": "notes"}],
+             "daily": True, "day_start": "08:00", "day_end": "18:00", "daily_days": "weekdays"}
+        due = lambda now, s: ["start", "end"] if now.date().isoformat() == "2026-12-18" else []  # noqa: E731
+        with mock.patch.object(self.daily, "due", side_effect=due):
+            items = self.w.missed(self.at("2026-12-17 21:40"), self.at("2026-12-19 18:59"), s, timed_state={})
+            sent = self.w.missed(self.at("2026-12-17 21:40"), self.at("2026-12-19 18:59"), s,
+                                 timed_state={"t1": {"done": "2026-12-18"}})
+        self.assertEqual(items, [
+            "timed t1 (Fri 18 Dec 09:00, to notes)", "timed t2 (Fri 18 Dec 16:00, to desk)",
+            "timed t3 (Fri 18 Dec 10:00, once, to notes)", "timed t4 (Fri 18 Dec 08:00, to notes)",
+            "brief Fri 18 Dec (--day 2026-12-18)", "close Fri 18 Dec (--day 2026-12-18)"],
+            "Thursday's were before the gap and Saturday's are today's; a when-idle prompt has no time")
+        self.assertNotIn("timed t1 (Fri 18 Dec 09:00, to notes)", sent, "one that went out that day")
+
+    def test_one_wake_after_a_gap_none_after_a_short_one(self):
+        start = 1000000.0
+        self.assertEqual(self.w.catch_up(start), "", "no tick that acted before: nothing to go by")
+        with mock.patch.object(self.w, "missed", return_value=["brief Fri 18 Dec (--day 2026-12-18)"]):
+            self.assertEqual(self.w.catch_up(start + 600), "", "ten minutes is no gap")
+            line = self.w.catch_up(start + 600 + 4 * 3600)
+        self.assertTrue(line.startswith("missed ") and line.endswith(": brief Fri 18 Dec (--day 2026-12-18)"), line)
+        self.assertEqual(json.loads((self.t / "state" / "watch.json").read_text())["pending_wake"], [line],
+                         "the next tick's wake takes it to the grooveherdr")
+        with mock.patch.object(self.w, "missed", return_value=[]):
+            self.assertEqual(self.w.catch_up(start + 600 + 8 * 3600), "", "a gap with nothing missed says nothing")
+        (self.t / "cfg" / "watch.json").write_text(json.dumps({"enabled": False}))
+        with mock.patch.object(self.w, "missed", return_value=["timed t1 (Fri 18 Dec 09:00, to notes)"]), \
+                mock.patch.object(self.w, "herdr", return_value=(0, {})) as herdr:
+            self.w.catch_up(start + 600 + 12 * 3600)
+        self.assertEqual(herdr.call_args[0][:3], ("notification", "show", "grooveherdr"), "the watch off: told")
+
+
 class WatchTick(unittest.TestCase):
     """watch.py tick: the board's token-free watch. It wakes the grooveherdr session only for what it acts on, and
     never types into a busy or unready session: the wake waits for the next tick."""
@@ -2290,6 +2416,21 @@ class KeepAlive(unittest.TestCase):
         self.assertEqual(self.k.decide(self.entry, self.idle, 50 * 60, "", st, now + 300)[0], [],
                          "not again until another limit has passed")
         self.assertEqual([a[0] for a in self.k.decide(self.entry, self.idle, 80 * 60, "", st, now + 1900)[0]], ["prompt"])
+
+    def test_a_heartbeat_over_twelve_hours_old_is_asked_about_not_resumed(self):
+        """#162: after two days with the board down, keep-alive would have resumed a loop whose work may be out of
+        date. Past ASK_AFTER the user hears once per stop, and nothing is typed into it."""
+        now = 1000000.0
+        actions, st = self.k.decide(self.entry, self.idle, 40 * 3600, "", {}, now)
+        self.assertEqual([a[0] for a in actions], ["notify"])
+        self.assertIn("stopped 40 hours ago", actions[0][1])
+        self.assertEqual(self.k.decide(self.entry, self.idle, 40 * 3600 + 600, "", st, now + 600)[0], [], "once a stop")
+        actions, _ = self.k.decide(self.entry, self.idle, 45 * 60, "", st, now + 3600)
+        self.assertEqual([a[0] for a in actions], ["prompt"], "once it beats again, it's resumed as usual")
+        actions, _ = self.k.decide(self.entry, self.idle, 40 * 3600, "❯", {}, now, restarted=now - 60)
+        self.assertEqual([a[0] for a in actions], ["notify"], "a restart after a long stop asks too")
+        actions, _ = self.k.decide(self.entry, self.idle, 40 * 3600, "❯", {}, now, alive=True, restarted=now - 60)
+        self.assertEqual([a[0] for a in actions], ["prompt"], "a loop due to wake later still gets resumed")
 
     def test_alive_busy_or_asking_is_left_alone(self):
         self.assertEqual(self.k.decide(self.entry, self.idle, 5 * 60, "", {}, 1000.0)[0], [], "fresh heartbeat")

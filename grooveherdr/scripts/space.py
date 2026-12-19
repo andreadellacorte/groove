@@ -168,8 +168,33 @@ def ensure_board(workspace_id):
         return "running"
     if pane_busy(pane["pane_id"]):
         return "the board pane is busy; left alone"
+    if not claim_start():
+        return "starting"
     run_board(pane["pane_id"])
     return "restarted"
+
+
+STARTING_FOR = 20  # seconds a board just typed into its pane is given to come up before it may be typed again
+
+
+def claim_start(now=None):
+    """Whether this caller may type the board's command into its pane: not when another did in the last STARTING_FOR
+    seconds. After a restart both restart_herdr.py and herdr's startup command start the board (#162), and a second
+    command typed into a board already starting would land in it as keys."""
+    import dirs
+    path = os.path.join(dirs.state_dir(create=True), "board-starting")
+    now = time.time() if now is None else now
+    try:
+        if now - os.path.getmtime(path) < STARTING_FOR:
+            return False
+        os.remove(path)
+    except OSError:
+        pass
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        return True
+    except OSError:
+        return False  # the other caller made it between the two steps
 
 
 def recorded_board(pane_id):
@@ -220,7 +245,7 @@ def cmd_board(a):
         ws = find_space(label)
         result = {"space": ws["workspace_id"] if ws else None,
                   "board": ensure_board(ws["workspace_id"]) if ws else "no {} space".format(label)}
-        if result["board"] in ("running", "restarted") or time.time() >= deadline:
+        if result["board"] in ("running", "restarted", "starting") or time.time() >= deadline:
             break
         time.sleep(1.0)
     print(json.dumps(result))
