@@ -144,13 +144,15 @@ BOARD_HEADER = "grooveherdr board ·"  # the first line the board draws, curses 
 def board_running(pane_id):
     """Whether the board runs in the pane: board.py in its foreground processes, or else, unless only a shell runs
     there, the board's record of its pid (board.pid), or the board's header on its screen. On Windows process-info can come back without argv, and the launch
-    command typed into a live board went to a session as a message (#91)."""
+    command typed into a live board went to a session as a message (#91). On Windows it also lists only the pane's
+    shell while the board runs under it (no process groups there), so "only a shell" says nothing there: the record
+    and the screen decide (#96)."""
     code, data = herdr("pane", "process-info", "--pane", pane_id)
     found = ((data.get("result") or {}).get("process_info") or {}).get("foreground_processes", [])
     if any("board.py" in " ".join(p.get("argv") or [p.get("name", "")]) for p in found):
         return True
     names = {shell_name((p.get("argv") or [p.get("name", "")])[0] or p.get("name", "")) for p in found}
-    if names and names <= SHELLS:
+    if names and names <= SHELLS and not procs.WINDOWS:
         return False
     if recorded_board(pane_id):  # the board's own record (#95), for when the screen read fails or is empty
         return True
