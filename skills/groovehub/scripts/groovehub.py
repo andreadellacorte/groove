@@ -18,7 +18,7 @@ Config, per groovespace, in .groove/index.md:
       read: on        # on | off: fetch threads, for dreams and the brief
       post: ask       # off | ask | auto: off never posts or drafts; ask needs the user's OK (--yes) for each send
       redact: [word, other words]   # optional: never post these
-      relay: https://groovehub.netlify.app   # the default; off: no relay
+      relay: https://groovehub-relay.netlify.app   # the default; off: no relay
       account: <github login>       # optional: post, reply and vote as this account through gh instead of the relay
 A missing key is off.
 
@@ -86,7 +86,7 @@ import groove  # noqa: E402
 from groove import NO_WINDOW, commit_message, config, frontmatter, get, project_root, read  # noqa: E402
 
 REPO = "andreadellacorte/groovehub"
-RELAY = "https://groovehub.netlify.app"
+RELAY = "https://groovehub-relay.netlify.app"
 GITHUB = os.environ.get("GROOVEHUB_GITHUB_URL", "https://github.com")  # the device flow's host (tests point it away)
 POSTS_PER_DAY, REPLIES_PER_DAY = 3, 10
 CATEGORY = {"pattern": "Patterns", "idea": "Ideas", "breakthrough": "Show and tell", "insight": "General",

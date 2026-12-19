@@ -24,7 +24,7 @@ groovehub:
   repo: andreadellacorte/groovehub
   read: on        # on | off
   post: ask       # off: never drafts or sends · ask: sends only what the user said yes to · auto: sends on its own
-  # relay: https://groovehub.netlify.app   (the default; off: none)
+  # relay: https://groovehub-relay.netlify.app   (the default; off: none)
   # account: <login>   post as this GitHub login through gh instead (a machine account the user made)
 ```
 
