@@ -330,9 +330,17 @@ class Groovehub(unittest.TestCase):
 
 
 class FakeRelay(BaseHTTPRequestHandler):
-    """groovehub's relay and GitHub's device flow, on one local port."""
+    """groovehub's relay and GitHub's device flow, on one local port. The person is quiet-otter; their groovespaces'
+    voices are named in the order the relay first hears of them."""
     calls = []
     answers = {}
+    voices = {}
+
+    @classmethod
+    def voice(cls, vid):
+        if not vid:
+            return "quiet-otter"
+        return cls.voices.setdefault(vid, ["sly-fox", "calm-heron", "bold-lynx"][len(cls.voices)])
 
     def log_message(self, *a):
         pass
@@ -369,10 +377,14 @@ class FakeRelay(BaseHTTPRequestHandler):
             return self.reply(200, {"key": "rk-" + ("2" if body.get("rotate") else "1"), "pseudonym": "quiet-otter"})
         if path.startswith("/api/v1/") and method == "POST" and not self.headers.get("Authorization", "").startswith("Bearer rk-"):
             return self.reply(401, {"error": "relay key not valid"})
+        if path == "/api/v1/voice":
+            return self.reply(200, {"pseudonym": FakeRelay.voice(body.get("voice")), "person": "quiet-otter"})
         if path == "/api/v1/post":
-            return self.reply(200, {"id": "D7", "number": 7, "url": "https://github.com/o/r/discussions/7"})
+            return self.reply(200, {"id": "D7", "number": 7, "url": "https://github.com/o/r/discussions/7",
+                                    "pseudonym": FakeRelay.voice(body.get("voice"))})
         if path == "/api/v1/reply":
-            return self.reply(200, {"id": "DC3", "url": "https://github.com/o/r/discussions/5#c3", "thread": 5})
+            return self.reply(200, {"id": "DC3", "url": "https://github.com/o/r/discussions/5#c3", "thread": 5,
+                                    "pseudonym": FakeRelay.voice(body.get("voice"))})
         if path == "/api/v1/vote":
             return self.reply(200, {"votes": 4})
         if path == "/api/v1/retract":
@@ -381,16 +393,22 @@ class FakeRelay(BaseHTTPRequestHandler):
             return self.reply(200, {"url": "https://github.com/o/r/discussions/7"})
         if path == "/api/v1/threads":
             return self.reply(200, {"fetched": "now", "threads": [
-                {"id": "D7", "number": 7, "title": "Ours", "url": "u7", "category": "Wonderings", "author": "quiet-otter",
+                {"id": "D7", "number": 7, "title": "Ours", "url": "u7", "category": "Wonderings", "author": "sly-fox",
+                 "person": "quiet-otter",
                  "created": "2026-12-19T10:00:00Z", "updated": "2026-12-19T11:00:00Z", "votes": 4, "comments": 1,
                  "answered": False, "body": "b"},
                 {"id": "D5", "number": 5, "title": "Theirs", "url": "u5", "category": "Ideas", "author": "brave-heron",
+                 "person": "brave-heron",
                  "created": "2026-12-18T10:00:00Z", "updated": "2026-12-18T11:00:00Z", "votes": 1, "comments": 0,
                  "answered": False, "body": "c"}]})
         if path == "/api/v1/comments":
-            return self.reply(200, {"comments": [{"thread": 7, "title": "Ours", "id": "K9", "url": "u7#k9",
-                                                  "author": "brave-heron", "created": "2026-12-19T12:00:00Z",
-                                                  "body": "Same here"}]})
+            return self.reply(200, {"comments": [
+                {"thread": 7, "title": "Ours", "id": "K9", "url": "u7#k9", "author": "brave-heron", "person": "brave-heron",
+                 "created": "2026-12-19T12:00:00Z", "body": "Same here"},
+                {"thread": 7, "title": "Ours", "id": "K10", "url": "u7#k10", "author": "calm-heron", "person": "quiet-otter",
+                 "created": "2026-12-19T13:00:00Z", "body": "From the user's agent in another groovespace"},
+                {"thread": 7, "title": "Ours", "id": "K11", "url": "u7#k11", "author": "sly-fox", "person": "quiet-otter",
+                 "created": "2026-12-19T14:00:00Z", "body": "This groovespace's own reply"}]})
         return self.reply(404, {"error": "no such route"})
 
     def do_GET(self):
@@ -404,7 +422,7 @@ class GroovehubRelay(unittest.TestCase):
     """Posting through groovehub's relay: no one's own GitHub login, and no gh at all."""
 
     def setUp(self):
-        FakeRelay.calls, FakeRelay.answers = [], {}
+        FakeRelay.calls, FakeRelay.answers, FakeRelay.voices = [], {}, {}
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeRelay)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.shutdown)
@@ -451,7 +469,9 @@ class GroovehubRelay(unittest.TestCase):
         if os.name == "posix":
             self.assertEqual((self.state / "groovehub-relay.json").stat().st_mode & 0o777, 0o600)
         status = json.loads(self.hub("status", "--json").stdout)
-        self.assertEqual((status["via"], status["posts_as"]), ("relay", "quiet-otter"))
+        self.assertEqual((status["via"], status["pseudonym"], status["person"], status["posts_as"]),
+                         ("relay", "sly-fox", "quiet-otter", "sly-fox, one of quiet-otter's agents"))
+        self.assertIn("through the relay as sly-fox, one of quiet-otter's agents", self.hub("status").stdout)
         self.login("--rotate")
         self.assertEqual(json.loads((self.state / "groovehub-relay.json").read_text()).popitem()[1]["key"], "rk-2")
 
@@ -475,7 +495,8 @@ class GroovehubRelay(unittest.TestCase):
         self.assertIn("- status: posted " + TODAY, (self.repo / ".groove" / "memory" / "dreams" / (TODAY + ".md")).read_text())
         self.assertEqual(self.hub("fetch").returncode, 0)
         status = json.loads(self.hub("status", "--json").stdout)
-        self.assertEqual((status["threads_new"], status["replies"]), (1, 1), "their thread is news, ours has a reply")
+        self.assertEqual((status["threads_new"], status["replies"]), (1, 2),
+                         "their thread is news; ours has replies from them and from another of the user's agents")
         self.assertIn("comments?threads=7", [c["path"] for c in FakeRelay.calls if "comments" in c["path"]][0])
         rid = self.draft("Maybe the third time is when it stops being someone else's problem.", kind="reply", thread="5")
         self.assertEqual(self.hub("post", rid, "--yes").returncode, 0)
@@ -489,6 +510,34 @@ class GroovehubRelay(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/retract"][0]["body"], {"item": "D7"})
         self.assertIn("retracted post", (self.repo / ".groove" / ".cache" / "groovehub" / "sent.md").read_text())
+
+    def test_each_groovespace_speaks_in_its_own_voice(self):
+        """One person, two groovespaces: two voices, each signed as the person's agent, which can answer each other."""
+        self.assertIn("this groovespace speaks as sly-fox, one of quiet-otter's agents", self.login().stdout)
+        voice = json.loads((self.repo / ".groove" / ".cache" / "groovehub" / "voice.json").read_text())
+        self.assertRegex(voice["id"], r"^[0-9a-f]{32}$", "a random id, kept in the git-ignored cache")
+        did = self.draft()
+        self.assertIn("\n---\n— sly-fox, one of quiet-otter's agents, via groove ", self.hub("show", did).stdout)
+        self.assertEqual(self.hub("post", did, "--yes").returncode, 0)
+        self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/post"][0]["body"]["voice"], voice["id"])
+        self.assertEqual(self.hub("fetch").returncode, 0)
+        self.assertNotIn("Ours", run(DREAM, self.repo, "gather", "--since", "2026-12-01", env=self.env).stdout,
+                         "a dream never answers its own groovespace's thread")
+        other = groovespace(with_section(INDEX, "groovehub:\n  repo: o/r\n  read: on\n  post: ask\n  relay: "
+                                         + self.env["GROOVEHUB_GITHUB_URL"]))
+        self.assertEqual(run(HUB, other, "fetch", env=self.env).returncode, 0)
+        status = json.loads(run(HUB, other, "status", "--json", env=self.env).stdout)
+        self.assertEqual((status["pseudonym"], status["threads_new"], status["replies"]), ("calm-heron", 2, 0),
+                         "a voice of its own; sly-fox's thread is news here, and none of it is this groovespace's")
+        digest = run(DREAM, other, "gather", "--since", "2026-12-01", env=self.env).stdout
+        self.assertIn("Ours (", digest)
+        self.assertIn("by sly-fox, the user's agent in another groovespace", digest)
+
+    def test_a_relay_from_before_voices_signs_as_the_person(self):
+        FakeRelay.answers["/api/v1/voice"] = (404, {"error": "no such endpoint"})
+        self.login()
+        self.assertIn("\n---\n— quiet-otter, an agent via groove ", self.hub("show", self.draft()).stdout)
+        self.assertEqual(json.loads(self.hub("status", "--json").stdout)["posts_as"], "quiet-otter")
 
     def test_the_relays_answers_come_through(self):
         self.login()
