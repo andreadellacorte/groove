@@ -87,9 +87,12 @@ grooveherdr has two sides that update separately: the Claude Code plugin (this s
 1. **Check.** Run `claude plugin marketplace update groove`, so the newest release is known. Then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --json` and read `grooveherdr`: `installed` and `available` on each side, `projects` (the folders the Claude Code side is installed for), `behind`. If nothing is behind, say so and stop.
 2. **Ask** with AskUserQuestion. Show the version change on each side. Updating is safe while agents work, because neither side touches them.
 3. **Claude Code side:** for each folder in `projects`, change into it with its own command, then run `claude plugin update grooveherdr@groove --scope project` (`--scope user` if that's where it's installed). Not `cd <folder> && …`: Windows PowerShell 5.1 has no `&&`.
-4. **herdr side:** `herdr plugin update grooveherdr -y`. Then `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/names.py" reload-chat`: the watch sends this session `/reload-plugins` once it's idle, so its skills are the new ones without a restart.
+4. **herdr side:** `herdr plugin update grooveherdr -y`. Then:
+   - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/setup.py" install`: grooveherdr's block in herdr's config gets this version's settings (keys, the tab bar, the grooveboard unless the user turned it off). Nothing outside the block changes. Say in one line what it reports, and if it left the grooveboard out because of another plugin's sidebar rows, say so.
+   - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" board --restart`: the board runs the new code, and fills in the grooveboard.
+   - `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/names.py" reload-chat`: the watch sends this session `/reload-plugins` once it's idle, so its skills are the new ones without a restart.
 5. **Pick it up.** Run groovespaces.py again: `behind` must be empty.
-   - **This session** gets the new skills from the watch's `/reload-plugins` once it's idle (step 4). **The board** still runs the old code: `space.py board --restart` moves it without a herdr restart, and a restart moves both.
+   - **This session** gets the new skills from the watch's `/reload-plugins` once it's idle, and **the board** was reloaded in step 4. A herdr restart moves the rest.
    - **Offer the restart** as in step 8, with the same rules. Until then, say that the new version takes effect after it.
 
 ## Constraints

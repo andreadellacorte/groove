@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The grooveboard: the board in herdr's own left sidebar, so no separate sidebar plugin is needed. Turned on with
-`setup.py sidebar on` ("use grooveherdr's sidebar"). The approach, the token rows and the working spinner come from
+"""The grooveboard: the board in herdr's own left sidebar, so no separate sidebar plugin is needed. On by default
+since 0.34.0 (`setup.py install` writes its rows); `setup.py sidebar off` ("turn the sidebar off") turns it off. The approach, the token rows and the working spinner come from
 kriuchkov/herdr-scope (MIT), done again here with the board's marks, colours and order.
 
 herdr's sidebar has two parts: spaces on top, agents below. Only an agent's row can be clicked to go to that session
@@ -94,7 +94,7 @@ def pane_names():
 def enabled():
     try:
         import watch
-        return bool(watch.load(watch.settings_path(), {}).get("sidebar"))
+        return watch.load(watch.settings_path(), {}).get("sidebar", True) is not False  # on by default (0.34.0)
     except Exception:
         return False
 
@@ -128,6 +128,27 @@ def tokens(model):
 
 
 UNKNOWN = object()  # a token herdr may hold: never equal to a value, so it's sent, and cleared when not wanted
+
+
+def sending_order(want, sent):
+    """The targets in the order their reports go, so no two rows cross in herdr's sorted list while their positions
+    change (#176): herdr sorts between two reports, and one session opening or closing moves every later row by one.
+    Panes leaving go first, then rows moving up (a smaller gh_order) from the top, then the rest, then rows moving
+    down or new from the bottom. A row moved across others can still tie for a moment: no order avoids that."""
+    leaving, up, same, down = [], [], [], []
+    for target in sorted(set(want) | set(sent)):
+        if target not in want:
+            leaving.append(target)
+            continue
+        new, old = want[target].get("gh_order"), (sent.get(target) or {}).get("gh_order")
+        if not isinstance(new, str) or new == old:
+            same.append(target)
+        elif isinstance(old, str) and new < old:
+            up.append(target)
+        else:
+            down.append(target)
+    order = lambda t: want[t].get("gh_order") or ""  # noqa: E731
+    return leaving + sorted(up, key=order) + same + sorted(down, key=order, reverse=True)
 
 
 def changes(now, before, names):
@@ -262,12 +283,17 @@ class Publisher:
                     self.t.report("workspace", sp["workspace_id"], {k: None for k in space_names()})
             self.old_spaces = False
         for kind, want, names in (("workspace", spaces, set(space_names())), ("pane", panes, set(pane_names()))):
-            for target in set(want) | set(self.sent[kind]):
+            moved = True  # every position sent so far went through
+            for target in sending_order(want, self.sent[kind]):
                 before = self.sent[kind].get(target)
                 if before is None:
                     before = dict.fromkeys(names, UNKNOWN) if kind == "pane" and self.blind else {}
                 diff = changes(want.get(target, {}), before, names)
+                if "gh_order" in diff and target in want and not moved:
+                    continue  # a position after one that failed would cross it: the next publish sends both
                 if diff and not self.t.report(kind, target, diff):
+                    if target in want and "gh_order" in diff:
+                        moved = False  # a pane that's gone fails too, and doesn't hold anything up
                     continue
                 if target in want:
                     self.sent[kind][target] = dict(want[target])

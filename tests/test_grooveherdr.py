@@ -2914,9 +2914,12 @@ class Sidebar(unittest.TestCase):
 
         def __init__(self, state=None):
             self.calls, self.views, self.state, self.unread = [], 0, state or {}, False
+            self.fail, self.orders = set(), []  # panes whose reports fail; the order after each report
 
         def report(self, kind, target, changed):
             self.calls.append((kind, target, dict(changed)))
+            if target in self.fail:
+                return False
             if kind == "pane":
                 t = self.state.setdefault(target, {})
                 for k, v in changed.items():
@@ -2926,6 +2929,7 @@ class Sidebar(unittest.TestCase):
                         t[k] = v
                 if not t:
                     self.state.pop(target)
+                self.orders.append({p: x["gh_order"] for p, x in self.state.items() if "gh_order" in x})
             return True
 
         def held(self):
@@ -3040,6 +3044,70 @@ class Sidebar(unittest.TestCase):
                          "an indented mark keeps its indent")
         dead = self.s.Publisher(self.s.Transport(live=False))
         self.assertEqual(dead.spin(1), 0, "no socket (Windows): no spinner")
+
+    def board_of(self, spaces):
+        """A model for spaces [(workspace_id, [pane, ...])], one tab a pane, in that order."""
+        report = {"spaces": [{"workspace_id": w, "label": "space-" + w,
+                              "tabs": [{"tab_id": p + "t"} for p in panes]} for w, panes in spaces],
+                  "other_agents": [{"pane_id": p, "workspace_id": w, "workspace": "space-" + w, "tab_id": p + "t",
+                                    "tab": "s-" + p, "state": "idle"} for w, panes in spaces for p in panes]}
+        return self.b.build_model(report)
+
+    def assert_no_crossing(self, fake, before, after):
+        """Between any two reports: no two rows share a position, and no two rows are in an order that's neither
+        the one before nor the one after."""
+        for orders in fake.orders:
+            vals = list(orders.values())
+            self.assertEqual(len(vals), len(set(vals)), "two rows share a position: {}".format(sorted(orders.items())))
+            for a in orders:
+                for b in orders:
+                    was = before.get(a) and before.get(b) and before[a] < before[b]
+                    will = after.get(a) and after.get(b) and after[a] < after[b]
+                    if was and will:
+                        self.assertLess(orders[a], orders[b], "{} crossed {}".format(a, b))
+
+    def orders_of(self, model):
+        return {p: t["gh_order"] for p, t in self.s.tokens(model)[1].items()}
+
+    def test_rows_never_cross_while_positions_change(self):
+        """#176: one session opening or closing near the top moves every later row by one, and herdr sorts between
+        two reports: the reports go in an order where no row passes another."""
+        full = [("w1", ["a1", "a2"]), ("w2", ["b1", "b2", "b3"]), ("w3", ["c1", "c2", "c3", "c4"])]
+        fewer = [("w1", ["a1"]), ("w2", ["b1", "b2", "b3"]), ("w3", ["c1", "c2", "c3", "c4"])]
+        no_w2 = [("w1", ["a1", "a2"]), ("w3", ["c1", "c2", "c3", "c4"])]
+        for first, then in ((full, fewer), (fewer, full), (full, no_w2), (no_w2, full)):
+            fake = self.Fake()
+            pub = self.s.Publisher(fake)
+            a, b = self.board_of(first), self.board_of(then)
+            pub.publish(a, now=1000.0)
+            fake.orders.clear()
+            pub.publish(b, now=1001.0)
+            self.assert_no_crossing(fake, self.orders_of(a), self.orders_of(b))
+            self.assertEqual({p: t.get("gh_order") for p, t in fake.state.items()}, self.orders_of(b))
+
+    def test_a_failed_report_holds_the_later_moves(self):
+        """#176: a row whose new position didn't go through keeps the rows after it from moving into it; the next
+        publish finishes. A pane that's gone, whose report fails, holds nothing up."""
+        full = self.board_of([("w1", ["a1", "a2"]), ("w2", ["b1", "b2", "b3"])])
+        fewer = self.board_of([("w1", ["a1"]), ("w2", ["b1", "b2", "b3"])])
+        fake = self.Fake()
+        pub = self.s.Publisher(fake)
+        pub.publish(full, now=1000.0)
+        fake.orders.clear()
+        fake.fail = {"b1"}
+        pub.publish(fewer, now=1001.0)
+        self.assert_no_crossing(fake, self.orders_of(full), self.orders_of(fewer))
+        self.assertEqual(fake.state["b2"]["gh_order"], self.orders_of(full)["b2"], "held back")
+        fake.fail = set()
+        pub.publish(fewer, now=1002.0)
+        self.assertEqual({p: t.get("gh_order") for p, t in fake.state.items()}, self.orders_of(fewer))
+        fake = self.Fake()
+        pub = self.s.Publisher(fake)
+        pub.publish(full, now=1000.0)
+        fake.fail = {"a2"}
+        pub.publish(fewer, now=1001.0)
+        moved = {p: t.get("gh_order") for p, t in fake.state.items() if p != "a2"}
+        self.assertEqual(moved, self.orders_of(fewer), "the gone pane's failure didn't stop the others")
 
     def test_rows_pass_herdrs_own_check_when_herdr_is_here(self):
         rows = self.s.rows()
@@ -3271,28 +3339,39 @@ class Setup(unittest.TestCase):
         return p.stdout
 
     def test_sidebar_on_and_off(self):
-        """grooveherdr's look in herdr's Agents panel: its rows go in grooveherdr's block, only while it's on."""
+        """grooveherdr's look in herdr's Agents panel: its rows go in grooveherdr's block, on unless turned off. A
+        user on herdr's default sidebar saw each name three times and never knew the grooveboard was there."""
         cfg = self.t / "config.toml"
         cfg.write_text('onboarding = false\n')
         self.setup("install", "--config", str(cfg))
-        self.assertNotIn("[ui.sidebar.agents]", cfg.read_text(), "off unless asked")
-        out = self.setup("sidebar", "on", "--config", str(cfg))
-        self.assertIn("turned grooveherdr's sidebar on in", out)
         text = cfg.read_text()
-        self.assertIn("[ui.sidebar.agents]", text)
+        self.assertIn("[ui.sidebar.agents]", text, "on by default (0.34.0)")
         self.assertLess(text.index("[ui.sidebar.agents]"), text.index("# <<< grooveherdr"), "inside grooveherdr's block")
-        self.assertTrue(json.loads((self.cfg / "watch.json").read_text())["sidebar"])
-        self.setup("install", "--config", str(cfg))
-        self.assertIn("[ui.sidebar.agents]", cfg.read_text(), "kept by a later install while it's on")
         self.setup("sidebar", "off", "--config", str(cfg))
         self.assertNotIn("[ui.sidebar.agents]", cfg.read_text())
         self.assertFalse(json.loads((self.cfg / "watch.json").read_text())["sidebar"])
+        self.setup("install", "--config", str(cfg))
+        self.assertNotIn("[ui.sidebar.agents]", cfg.read_text(), "turned off stays off through a later install")
+        out = self.setup("sidebar", "on", "--config", str(cfg))
+        self.assertIn("turned grooveherdr's sidebar on in", out)
+        self.assertIn("[ui.sidebar.agents]", cfg.read_text())
+        self.assertTrue(json.loads((self.cfg / "watch.json").read_text())["sidebar"])
+
+    def test_the_board_publishes_the_grooveboard_unless_it_was_turned_off(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import sidebar
+        with mock.patch.dict(os.environ, {"HERDR_PLUGIN_CONFIG_DIR": str(self.cfg)}):
+            self.assertTrue(sidebar.enabled(), "no setting: on")
+            self.cfg.mkdir(parents=True, exist_ok=True)
+            (self.cfg / "watch.json").write_text(json.dumps({"sidebar": False}))
+            self.assertFalse(sidebar.enabled())
 
     def test_sidebar_refused_next_to_another_plugins_rows(self):
         cfg = self.t / "config.toml"
-        cfg.write_text('onboarding = false\n')
-        self.setup("install", "--config", str(cfg))
-        cfg.write_text(cfg.read_text() + '\n# >>> HERDR-SCOPE-BEGIN sidebar\n[ui.sidebar.spaces]\nrows = []\n')
+        cfg.write_text('onboarding = false\n\n# >>> HERDR-SCOPE-BEGIN sidebar\n[ui.sidebar.spaces]\nrows = []\n')
+        out = self.setup("install", "--config", str(cfg))
+        self.assertIn("the grooveboard left out", out, "install goes ahead without it, and says so")
+        self.assertEqual(cfg.read_text().count("[ui.sidebar.spaces]"), 1, "only the other plugin's rows")
         before = cfg.read_text()
         p = subprocess.run([sys.executable, str(SCRIPTS / "setup.py"), "sidebar", "on", "--config", str(cfg)],
                            capture_output=True, text=True, env=self.env)
@@ -3411,9 +3490,26 @@ class CoordinatorHome(unittest.TestCase):
         out = json.loads(self.guard(self.home))["hookSpecificOutput"]["additionalContext"]
         self.assertIn("only the grooveherdr session writes here", out)
         self.assertEqual(self.guard(self.home, GROOVEHERDR_COORDINATOR="1"), "", "the grooveherdr itself")
+        self.assertIn("/grooveherdr:new", out, "it names the way out")
         elsewhere = self.t / "other"
         elsewhere.mkdir()
         self.assertEqual(self.guard(elsewhere), "", "silent outside the home")
+        beside = self.t / "hub-notes"
+        beside.mkdir()
+        self.assertEqual(self.guard(beside), "", "a folder whose name only starts like the home's")
+
+    def test_a_session_in_a_folder_inside_the_home_is_told_too(self):
+        """#171: a session ran in a folder of notes inside the home, and nothing told it."""
+        inside = self.home / ".groove" / "memory" / "imports"
+        inside.mkdir(parents=True)
+        out = json.loads(self.guard(inside))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("is inside the grooveherdr's home", out)
+        self.assertIn("/grooveherdr:new", out)
+        own = self.home / "projects" / "app"
+        (own / ".groove").mkdir(parents=True)
+        (own / ".groove" / "index.md").write_text("---\ngroove-version: 4.0.0\n---\n")
+        subprocess.run(["git", "init", "-q", str(own)], check=True)
+        self.assertEqual(self.guard(own), "", "a groovespace of its own inside the home isn't the home")
 
     def test_a_resumed_coordinator_is_known_by_its_pane(self):
         bin_ = self.t / "bin"

@@ -4,10 +4,45 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
-### 🐛 Fixed
+### 🐞 Fixes
 
 - **Windows: Claude panes no longer flicker about once a minute (#96, #178).** herdr 0.9.5 on Windows repaints a pane each time its `recent-unwrapped` lines are read, and the board's full refresh read every Claude session that way, once a minute, for its recap. The board now reads recaps from what the pane shows, and a session whose recap is in isn't read again until it finishes a turn or changes state. `p` (peek) still reads the recent lines, only when pressed. Thanks to the contributor who found and fixed it.
 - **A recap from an earlier turn is no longer shown as the session's (#178).** A `※ recap:` line with a newer reply below it is an earlier turn's. The board shows the newer reply's last line, and reads the pane again on its next full refresh until Claude prints the new recap.
+
+## [0.34.2] - 2026-12-20
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **A session in a folder inside the grooveherdr's home is told it's in the home (#171).** The home guard only matched the home folder itself, so a session started in one of its folders (a folder of notes under `.groove/memory/`, say) got no warning, though the watch already counted it as in the home. A folder inside the home that is a groovespace of its own still isn't the home.
+
+### 🔧 Changes
+
+- **The home guard names the way out.** It used to say "do the work in its own repo". Now, when the work has no repo, it says to ask the grooveherdr to set up a new groovespace for it (`/grooveherdr:new`) and to work in the session that opens there.
+
+## [0.34.1] - 2026-12-19
+
+**Upgrading:** nothing to migrate.
+
+### 🐛 Fixed
+
+- **A sidebar row no longer shows in the wrong space for a moment (#176).** herdr sorts the grooveboard's rows by the position the board gives each one. When a session opens or closes, or a space comes or goes, every later row's position changes by one. The board sent the new positions one row at a time in no fixed order, and herdr sorts between two of them. So two rows could share a position or swap, and a row could sit above its own space's header. The new positions now go in an order where no row passes another: rows moving up from the top, rows moving down from the bottom. After a position that didn't go through, the rows after it wait for the next update.
+
+## [0.34.0] - 2026-12-19
+
+**Upgrading:** nothing to migrate. Updating grooveherdr now refreshes its block in herdr's config (`setup.py install`), which turns the grooveboard on unless you turned it off. "Turn the sidebar off" (`setup.py sidebar off`) takes it out again, and it stays out.
+
+### 🔧 Changed
+
+- **The grooveboard is on by default.** A user on herdr's default sidebar saw each session's name three times, cut off, and didn't know the grooveboard existed: it was only there if you asked for it.
+  - `setup.py install` now writes the grooveboard's rows unless the `sidebar` setting is off. The board publishes to it on the same terms.
+  - Next to another plugin's sidebar rows, install leaves it out and says so; `sidebar on` is still refused there.
+- **Updating grooveherdr refreshes herdr's config.** Step 4 of `/grooveherdr:upgrade grooveherdr`, which auto-upgrades run too, now runs `setup.py install`, then reloads the board, so a new version's settings reach an existing install. Before, they came only with a manual `setup.py install`. Only grooveherdr's block changes.
+
+### 📚 Docs
+
+- `docs/concepts.md` describes the board, the grooveboard, dreams and groovehub: the words, who makes what, the picture (the sidebar and the groovehub tab), what runs where, and how a draft reaches groovehub.
 
 ## [0.33.0] - 2026-12-19
 
