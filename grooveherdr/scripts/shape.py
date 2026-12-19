@@ -13,11 +13,15 @@ each session with its role and state, and what keep-alive and timed prompts do f
                                     (not when every space is named after it: those are focus areas, on purpose);
                                   - name a coordinator for a groovespace that has sessions and none (roles, #119);
                                   - make a one-off timed prompt that reads as weekly a weekly one (timed.py --days);
-                                  - fix a keep-alive or timed prompt whose session isn't there.
+                                  - fix a keep-alive or timed prompt whose session isn't there;
+                                  - compact a role's sessions sooner: a loop at 200k, a coordinator or a desk at
+                                    400k, set per folder (compaction.py set, #161);
+                                  - turn idle compaction on where it's off and a coordinator or a desk sits idle.
 
 A session's role comes from the groovespace's `roles:` (#119) when it has one: coordinator, loop or desk. Without
 it, roles show as unknown. A worker is a session named after a task its groovespace has (as the watch decides).
-"Last active" is when its Claude transcript last changed.
+"Last active" is when its Claude transcript last changed. Its context is its last reply's tokens, from the same
+transcript, and its window and idle compaction come from its folder's settings files (compaction.py).
 
 For tests: --report FILE (a saved `groovespaces.py --json` report), --agents FILE (a saved `herdr agent list`),
 --claude-dir DIR, --now UNIX. Python 3.9, standard library only.
@@ -33,6 +37,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import compaction  # noqa: E402
 import groovespaces  # noqa: E402
 
 GLYPH = {"working": "●", "asking": "?", "unread": "◆", "idle": "○"}
@@ -65,8 +70,8 @@ def home(path):
     return "~" + path[len(h):] if path and (path == h or path.startswith(h + os.sep)) else path
 
 
-def last_active(agents, claude_dir):
-    """{pane_id: unix time its Claude transcript last changed}."""
+def transcripts(agents, claude_dir):
+    """{pane_id: its Claude session's transcript}."""
     out = {}
     for a in agents:
         sid = (a.get("agent_session") or {}).get("value")
@@ -74,10 +79,18 @@ def last_active(agents, claude_dir):
             continue
         hits = glob.glob(os.path.join(claude_dir, "projects", "*", sid + ".jsonl"))
         if hits:
-            try:
-                out[a.get("pane_id")] = os.path.getmtime(hits[0])
-            except OSError:
-                pass
+            out[a.get("pane_id")] = hits[0]
+    return out
+
+
+def last_active(agents, claude_dir, found=None):
+    """{pane_id: unix time its Claude transcript last changed}."""
+    out = {}
+    for pane, path in (transcripts(agents, claude_dir) if found is None else found).items():
+        try:
+            out[pane] = os.path.getmtime(path)
+        except OSError:
+            pass
     return out
 
 
@@ -114,28 +127,32 @@ def picture(report, agents, claude_dir, cfg, now):
     """The setup as data: groovespaces with their sessions, the sessions outside any, keep-alive and timed."""
     import watch
     roles_of, role_of = roles_api()
-    active = last_active(agents, claude_dir)
+    found = transcripts(agents, claude_dir)
+    active = last_active(agents, claude_dir, found)
     keep = cfg.get("keep_alive") or []
     timed = cfg.get("timed") or []
 
-    def session(s, roles, ids):
+    def session(s, roles, ids, root=""):
         names = [n for n in (s.get("name"), s.get("tab"), "{}/{}".format(s.get("workspace"), s.get("tab"))) if n]
         role = (role_of(roles, names) if role_of and roles is not None else "") or ""
         name = name_of(s)
         task = name.upper() if watch.TASK_AGENT.match(name.lower()) and (ids is None or name.lower() in ids) else ""
         seen = active.get(s.get("pane_id"))
+        model, context = compaction.context_of(found[s["pane_id"]]) if s.get("pane_id") in found else ("", None)
+        folder = s.get("cwd") or root
         return {"name": name, "space": s.get("workspace") or "", "state": groovespaces.word(s.get("state")),
                 "role": role or ("worker" if task else ""), "task": task, "pane_id": s.get("pane_id"),
                 "last_active": seen, "idle_for": (now - seen) if seen else None,
                 "kept_going": [k["target"] for k in keep if targets(k.get("target"), s)],
-                "timed": [when_of(e) for e in timed if targets(e.get("to"), s)]}
+                "timed": [when_of(e) for e in timed if targets(e.get("to"), s)],
+                "cwd": folder, "model": model, "context": context, **compaction.resolved(folder, model, claude_dir)}
 
     out = []
     for g in report.get("groovespaces", []):
         root = g.get("path") or ""
         roles = g.get("roles") if "roles" in g else (roles_of(root) if roles_of else None)
         ids = watch.task_ids(root)
-        sessions = [session(s, roles, ids) for s in g.get("agents_detail", [])]
+        sessions = [session(s, roles, ids, root) for s in g.get("agents_detail", [])]
         out.append({"name": g.get("name"), "path": root, "roles": roles,
                     "spaces": sorted({s["space"] for s in sessions if s["space"]}), "sessions": sessions,
                     "open_tasks": sorted(open_tasks(root))})
@@ -200,6 +217,8 @@ def session_line(s):
         extra.append("kept going")
     if s["state"] == "idle" and s["idle_for"] and s["idle_for"] > 86400:
         extra.append("last active " + ago(s["idle_for"]))
+    if s.get("context"):
+        extra.append("{} of {} context".format(compaction.tokens(s["context"]), compaction.window_text(s["window"])))
     role = s["role"] + (" " + s["task"] if s["role"] == "worker" and s["task"] != s["name"].upper() else "")
     return "{:<22} {:<12} {} {}{}".format(s["name"][:22], role, GLYPH.get(s["state"], "○"), s["state"],
                                          " · " + " · ".join(extra) if extra else "")
@@ -248,6 +267,7 @@ def suggestions(p, idle_days=2.0):
             out.append({"kind": "weekly", "change": "make {} weekly: timed.py add --days {} --at {} --to {} with the same "
                         "words, then timed.py remove {}".format(e.get("id"), day, e.get("at"), e.get("to"), e.get("id")),
                         "reason": "it's a one-off for {} {}, and its words read as a weekly job".format(day, e["when"])})
+    out += compaction.suggestions(p)
     for k in p["kept_going"]:
         if not k["found"]:
             out.append({"kind": "keep-alive", "change": "point keep-alive {} at a session that exists, or drop it "
