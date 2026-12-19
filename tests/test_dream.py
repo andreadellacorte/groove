@@ -359,7 +359,9 @@ class FakeRelay(BaseHTTPRequestHandler):
                                     "verification_uri": "https://github.com/login/device"})
         if path == "/login/oauth/access_token":
             tries = sum(1 for c in FakeRelay.calls if c["path"] == path)
-            return self.reply(200, {"error": "authorization_pending"} if tries < 2 else {"access_token": "ghu_fromapp"})
+            if tries == 1:
+                return self.reply(502, {"error": "bad gateway"})  # a hiccup: the sign-in keeps waiting
+            return self.reply(200, {"error": "authorization_pending"} if tries < 3 else {"access_token": "ghu_fromapp"})
         if path == "/api/v1/config":
             return self.reply(200, {"client_id": "Iv1.cid", "repo": "o/r", "closed": False,
                                     "categories": ["General", "Ideas", "Wonderings"]})

@@ -996,6 +996,9 @@ def cmd_login(root: str, a: argparse.Namespace) -> None:
         err = got.get("error", "")
         if err == "slow_down":
             interval += 5
+        elif status == 0 or status >= 500:
+            time.sleep(max(interval, 2))  # GitHub didn't answer this time: the code is still good, ask again
+            continue
         elif err != "authorization_pending":
             os.remove(pending_path)
             sys.exit("groovehub: the sign-in stopped: {}".format(got.get("error_description") or err or status))
