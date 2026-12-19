@@ -4,6 +4,13 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.32.2] - 2026-12-19
+
+**Upgrading:** nothing to migrate. The board clears its own leftovers when it next starts.
+
+### 🐛 Fixed
+
+- **A sidebar row no longer shows two states at once (#170).** A row could read `⣿ · ○ · name · name`: the working spinner, the idle mark, and the name twice. The board cleared only tokens it remembered sending, and it remembered nothing after a restart or at its comparison every five minutes. So an earlier board's tokens for another state stayed, and so did the old state's when a session changed at that moment. It now starts from what herdr holds (`herdr agent list`), when it starts and every five minutes. Where herdr can't be read, a session it hasn't sent to yet gets every other token cleared.
 ## [0.32.1] - 2026-12-19
 
 **Upgrading:** nothing to migrate.

@@ -165,7 +165,7 @@ They're also usable on their own, in Python 3.9 with the standard library:
 
   How it works:
   - setup.py writes both row templates inside grooveherdr's block.
-  - A thread in the board reports per-session tokens over herdr's socket, only what changed, and steps herdr-scope's braille spinner on working sessions every 150 ms. It orders the agents on `gh_order` (`agent.view.set`) and sends everything again every five minutes.
+  - A thread in the board reports per-session tokens over herdr's socket, only what changed, and steps herdr-scope's braille spinner on working sessions every 150 ms. It orders the agents on `gh_order` (`agent.view.set`). When it starts, and every five minutes after, it compares with what herdr holds (`herdr agent list`): tokens herdr lost go again, and tokens it doesn't want, such as an earlier board's, are cleared.
   - On Windows, the reports go through herdr's CLI, with no spinner and no order.
   - It's off by default, and refused while another plugin's sidebar rows are in config.toml.
 
