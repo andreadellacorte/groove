@@ -96,14 +96,16 @@ def unquote(text):
 
 def transcript(session_id, cache=None):
     """(last name saved with /rename, "" when none; the folders its last entries ran in) for a session, or None when
-    its transcript isn't found. `cache` ({path: [mtime, name, folders]}) skips a transcript that hasn't changed."""
+    its transcript isn't found. `cache` ({path: [[mtime, size], name, folders]}) skips a transcript that hasn't
+    changed: by size too, since a file's time can stay the same across two quick writes."""
     hits = glob.glob(os.path.join(claude_dir(), "projects", "*", session_id + ".jsonl"))
     if not hits:
         return None
     path = hits[0]
-    mtime = os.path.getmtime(path)
+    st = os.stat(path)
+    stamp = [st.st_mtime, st.st_size]
     hit = (cache or {}).get(path)
-    if hit and len(hit) == 3 and hit[0] == mtime:
+    if hit and len(hit) == 3 and hit[0] == stamp:
         return hit[1], hit[2]
     name, folders = "", None
     with open(path, "rb") as f:
@@ -118,7 +120,7 @@ def transcript(session_id, cache=None):
                 name = unquote(found[-1])
                 break
     if cache is not None:
-        cache[path] = [mtime, name, folders or []]
+        cache[path] = [stamp, name, folders or []]
     return name, folders or []
 
 

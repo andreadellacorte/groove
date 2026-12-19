@@ -3122,7 +3122,10 @@ class Names(unittest.TestCase):
         self.transcript("s2")
         sent, _ = self.run_apply(report, [dict(agent, agent_session={"value": "s2"})], state)
         self.assertEqual(sent, [("w1:p1", "/rename desk-one")], "another session in the pane gets one")
+        path = self.home / "projects" / "-x" / "s2.jsonl"
+        before = path.stat().st_mtime
         self.transcript("s2", "desk-one")
+        os.utime(path, (before, before))  # a quick rewrite can keep the file's time: its size tells
         self.run_apply(report, [dict(agent, agent_session={"value": "s2"})], state)
         self.assertEqual(json.loads(state.read_text())["renames"], {}, "it took: forgotten")
 
