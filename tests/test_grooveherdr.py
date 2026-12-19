@@ -4975,6 +4975,48 @@ class BoardPid(unittest.TestCase):
         self.assertFalse(self.s.board_running("w1:p2"))
 
 
+class RecapReads(unittest.TestCase):
+    """#96: on Windows herdr repaints a pane whose `recent-unwrapped` lines are read, and the board read every session
+    that way once a minute, so they all flickered. Recaps come from the visible screen, and a session whose recap is in
+    isn't read again until it changes."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import board
+        self.b = board
+        self.screens = {"w1:p1": "⏺ Done.\n\n※ recap: Shipped the fix. (turn off recaps in /config)\n", "w1:p2": "⏺ Still on it.\n"}
+        self.reads = []
+
+    def read(self, pane):
+        self.reads.append(pane)
+        return self.screens[pane]
+
+    def report(self, state="idle", seq=1):
+        return {"other_agents": [{"pane_id": p, "state": state, "completion_seq": seq} for p in ("w1:p1", "w1:p2")]}
+
+    def test_a_found_recap_isnt_read_again_until_the_session_changes(self):
+        r = self.b.Recaps(read=self.read)
+        self.assertEqual(r.update(self.report(), full=True), {"w1:p1": "Shipped the fix.", "w1:p2": "Still on it."})
+        self.reads.clear()
+        r.update(self.report(), full=False)
+        self.assertEqual(self.reads, [], "nothing changed: nothing read")
+        r.update(self.report(), full=True)
+        self.assertEqual(self.reads, ["w1:p2"], "a full refresh reads only the session still without a recap")
+        self.reads.clear()
+        r.update(self.report(seq=2), full=False)
+        self.assertEqual(sorted(self.reads), ["w1:p1", "w1:p2"], "another turn finished: both read again")
+
+    def test_recaps_read_the_visible_screen(self):
+        calls = []
+        saved = self.b.herdr
+        self.b.herdr = lambda *a, **k: (calls.append(a), (0, "※ recap: ok"))[1]
+        try:
+            self.assertEqual(self.b.Recaps().update(self.report(), full=True)["w1:p1"], "ok")
+        finally:
+            self.b.herdr = saved
+        self.assertTrue(calls and all("visible" in c and "recent-unwrapped" not in c for c in calls), calls)
+
+
 NEW_HERDR = """#!{python}
 # A stand-in for herdr for newspace.py: world.json has panes, workspaces and the new session's screen. Every call is
 # logged to calls.log, one JSON list per line.
