@@ -14,6 +14,7 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 - **A recap from an earlier turn is no longer shown as the session's (#178).** A `※ recap:` line with a newer reply below it is an earlier turn's. The board shows the newer reply's last line, and reads the pane again on its next full refresh until Claude prints the new recap.
 - **Nothing is typed into a session with a question open (#96, #182).** On Windows, herdr lists a session with a question open as done once its free-text option is highlighted, and that option's empty field is drawn dim, so the session looked free: the watch's `/rename` and its Enter went in as the question's answer. A question or a confirmation on screen (Claude Code's `enter to select`, `submit` or `confirm` … `esc to cancel` footer) now counts as unsent input, so renames, `/reload-plugins`, worker briefs, keep-alive's resume and relayed messages wait. Thanks to the contributor who found and fixed it.
 - **A narrow board keeps groovehub in its header (#96, #182).** Beside the chat the board is about 64 columns wide, and `groovehub off in N — h` was cut off its header. When the header doesn't fit, the groovehub part gets its own line.
+- **The mouse wheel moves the board's selection on Windows (#96, #183).** PDCurses, the curses behind `windows-curses`, says which way the wheel turned only when its own wheel bit is in the mouse mask, so every turn came with no button and did nothing. The board asks for that bit on Windows. Thanks to the contributor who found and fixed it.
 
 ## [0.34.2] - 2026-12-20
 
