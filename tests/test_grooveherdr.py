@@ -6122,7 +6122,8 @@ class Feed(Isolated):
         import board
         self.assertEqual(board.tabs_line("board"), "[board]   groovehub    · tab switches")
         self.assertEqual(board.tabs_line("groovehub"), " board   [groovehub]   · tab switches")
-        import curses
+        class curses:  # a stand-in: Windows' Python has no curses, and handle() only needs its key names
+            KEY_ENTER = 343
         space = next(i for i, x in enumerate(self.m["order"]) if x["kind"] == "space")
         self.assertEqual(self.f.handle(None, curses, self.m, space, ord("r")), (space, "refreshed", True))
         self.assertEqual(self.f.handle(None, curses, self.m, space, ord("Z")), (space, "", False), "not a key here")
