@@ -333,6 +333,32 @@ class Groovehub(unittest.TestCase):
         self.assertEqual(self.hub("vote", "D9").returncode, 1, "vote: ask needs --yes")
         self.assertEqual(self.hub("vote", "D9", "--yes").returncode, 0)
 
+    def test_set_any_switch(self):
+        """`set` writes what the user chose in the board's dialog, any combination, and commits it alone."""
+        self.set_post("ask")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "groovehub ask")
+        r = self.hub("set", "post=auto", "reply=ask", "vote=ask")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("groovehub: read on · post auto · reply ask · vote ask", r.stdout)
+        self.assertIn("auto: what a dream drafts goes out without asking you", r.stdout)
+        status = json.loads(self.hub("status", "--json").stdout)
+        self.assertEqual((status["read"], status["post"], status["reply"], status["vote"]), (True, "auto", "ask", "ask"))
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "", "committed alone")
+        self.assertIn("account: me", (self.repo / ".groove" / "index.md").read_text(), "the rest of the block stays")
+        self.hub("set", "vote=off", "read=off")
+        status = json.loads(self.hub("status", "--json").stdout)
+        self.assertEqual((status["read"], status["post"], status["reply"], status["vote"]), (False, "auto", "ask", "off"))
+        self.assertIn("would set groovehub: read off · post off", self.hub("set", "post=off", "--dry-run").stdout)
+        r = self.hub("set", "post=sometimes")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("isn't a switch", r.stderr)
+
+    def test_set_on_a_groovespace_without_groovehub_starts_from_the_defaults(self):
+        r = self.hub("set", "reply=off")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("read on · post ask · reply off · vote auto", r.stdout, "no origin: groove's default is ask")
+
     def test_each_action_has_its_own_switch(self):
         self.set_post("ask", route="  reply: off\n  vote: off\n  relay: off\n  account: me")
         status = json.loads(self.hub("status", "--json").stdout)

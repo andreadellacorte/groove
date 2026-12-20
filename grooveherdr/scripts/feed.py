@@ -32,6 +32,7 @@ Its pid is in <state dir>/feed.pid while it runs; <state dir>/feed-modal while a
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -57,7 +58,7 @@ def build_model(spaces):
     """What the feed shows, from groovespace report rows (name, path): drafts, replies, threads, groovespaces with
     groovehub off. `order` is what the selection moves through."""
     drafts, replies, threads, by_id = [], [], [], {}
-    fetched = []
+    fetched, on = [], []
     gs = [g for g in spaces if g.get("path") and groovetools.groove_root(g["path"])]
     for g in gs:
         root, name = g["path"], g.get("name") or os.path.basename(g["path"])
@@ -73,6 +74,9 @@ def build_model(spaces):
                            "scrub": str(d.get("scrub") or ""), "file": d["path"], "post": cfg[action]})
         if not cfg["configured"]:
             continue
+        if cfg["read"] or any(cfg[k] != "off" for k in ACTIONS):
+            on.append({"kind": "space", "name": name, "path": root,
+                       "values": {"read": "on" if cfg["read"] else "off", **{k: cfg[k] for k in ACTIONS}}})
         cache, _ = groovetools.hub_cache(root)
         if cache.get("fetched"):
             fetched.append(str(cache["fetched"]))
@@ -94,8 +98,8 @@ def build_model(spaces):
     drafts.sort(key=lambda d: (not d["ok"], d["space"], d["id"]))
     threads.sort(key=hot, reverse=True)
     off = [dict(g, kind="off") for g in groovetools.off_spaces(spaces)]
-    order = drafts + replies + threads + off
-    return {"drafts": drafts, "replies": replies, "threads": threads, "off": off, "order": order,
+    order = drafts + replies + threads + on + off
+    return {"drafts": drafts, "replies": replies, "threads": threads, "on": on, "off": off, "order": order,
             "spaces": len(gs), "fetched": max(fetched) if fetched else "",
             "counts": {"drafts": sum(d["ok"] for d in drafts), "blocked": sum(not d["ok"] for d in drafts),
                        "replies": len(replies), "threads": len(threads), "new": sum(t["new"] for t in threads),
@@ -127,6 +131,8 @@ def row_text(item):
                                                                       item.get("title") or ""),
                 " · {}{}{}".format(item.get("category") or "", " · ours" if item.get("ours") else "",
                                    " · answered" if item.get("answered") else ""))
+    if k == "space":
+        return ("⚙", item["name"], " · {} · enter to change".format(switch_line(item["values"])))
     return ("○", "{}: groovehub is off".format(item["name"]), " · enter to choose")
 
 
@@ -134,7 +140,7 @@ def render_text(model, width=110):
     lines = [header(model), ""]
     sections = (("DRAFTS", model["drafts"], "nothing waiting"), ("REPLIES TO OURS", model["replies"], "none new"),
                 ("THREADS", model["threads"], "none yet (the brief fetches them each morning)"),
-                ("GROOVEHUB OFF", model["off"], ""))
+                ("SWITCHES", model["on"], ""), ("GROOVEHUB OFF", model["off"], ""))
     for title, items, empty in sections:
         if not items and not empty:
             continue
@@ -281,12 +287,76 @@ def enable_lines(space):
             "from dreams, as GitHub Discussions. Turning it on lets dreams and the brief read it and draft posts;",
             "nothing is posted without your OK, unless you later set groovehub.post: auto there yourself.", "",
             "y  " + what.replace("would turn groovehub on: ", "groove's default here: "),
+            "c  choose each switch: read, post, reply, vote, each off, ask or auto",
             "r  read only: read on, post off, whatever the remote (a work repo on your own account)",
             "n  no, and don't ask again for this groovespace", "",
             "groove's own command writes and commits .groove/index.md."]
 
 
 ENABLE_ARGS = {"y": ("enable",), "r": ("enable", "--read-only")}
+
+# ---------------------------------------------------------------- groovehub's switches, one groovespace at a time
+
+ACTIONS = ("post", "reply", "vote")
+MODES = ("off", "ask", "auto")
+SWITCHES = (("read", "r", ("on", "off"), "dreams and the brief read the forum"), ("post", "p", MODES, "new threads"),
+            ("reply", "c", MODES, "replies to threads"), ("vote", "v", MODES, "upvotes"))
+SWITCH_LINE = re.compile(r"read (on|off) · post (\w+) · reply (\w+) · vote (\w+)")
+
+
+def switch_line(values):
+    return "read {} · post {} · reply {} · vote {}".format(values["read"], values["post"], values["reply"], values["vote"])
+
+
+def default_switches(space):
+    """groove's defaults for turning groovehub on here, from its own dry run; all off when groove can't say."""
+    code, out = groovetools.run_groove(space["path"], "groovehub", "set", "read=on", "--dry-run")
+    m = SWITCH_LINE.search(out) if code == 0 else None
+    return dict(zip(("read", "post", "reply", "vote"), m.groups())) if m else \
+        {"read": "on", "post": "off", "reply": "off", "vote": "off"}
+
+
+def switch_lines(name, values, defaults):
+    lines = ["groovehub's switches in {}. Press a letter to change one:".format(name), ""]
+    for key, letter, opts, what in SWITCHES:
+        lines.append("  {}  {:<6}{:<6}{}  ({})".format(letter, key, values[key], what, " · ".join(opts)))
+    lines += ["", "  d  groove's defaults here: " + switch_line(defaults)]
+    if "auto" in (values["post"], values["reply"]):
+        lines += ["", "auto: what a dream drafts goes out without asking you (the scrub still runs)."]
+    if values["vote"] == "auto":
+        lines += ["vote auto: an agent upvotes what was worth reading, and says which afterwards."]
+    return lines
+
+
+def turn(values, key):
+    """The switches after pressing `key`: a switch's letter moves it to its next value, d resets to the defaults."""
+    for name, letter, opts, _ in SWITCHES:
+        if key == letter:
+            return dict(values, **{name: opts[(opts.index(values[name]) + 1) % len(opts)]})
+    return values
+
+
+def choose_switches(scr, curses, space, values, guard=None):
+    """The switches dialog: letters change them, enter or s saves, anything else cancels. The values, or None."""
+    defaults = default_switches(space)
+    letters = "".join(s[1] for s in SWITCHES)
+    while True:
+        k = choose(scr, curses, "groovehub switches · " + space["name"], switch_lines(space["name"], values, defaults),
+                   "letter: change · d defaults · enter or s: save · any other key cancels",
+                   letters + "ds\n\r", guard)
+        if k in ("s", "\n", "\r"):
+            return values
+        if not k:
+            return None
+        values = dict(defaults) if k == "d" else turn(values, k)
+
+
+def save_switches(space, values):
+    """groove's own `set` writes and commits them."""
+    code, out = groovetools.run_groove(space["path"], "groovehub", "set",
+                                       *("{}={}".format(k, values[k]) for k in ("read", "post", "reply", "vote")))
+    lines = [x for x in out.splitlines() if x.strip()]
+    return (lines[0] if lines else "set") if code == 0 else "not changed: " + last(out)
 
 
 def enable(space, how="y"):
@@ -425,7 +495,10 @@ def offer(scr, curses, space, guard=None):
     """Ask once whether to turn groovehub on in a groovespace: y with groove's default, r read only, n remembers a
     no; any other key asks again later."""
     k = choose(scr, curses, "groovehub · " + space["name"], enable_lines(space),
-               "y turn it on · r read only · n no · any other key: later", "yYrRnN", guard).lower()
+               "y turn it on · c choose · r read only · n no · any other key: later", "yYcCrRnN", guard).lower()
+    if k == "c":
+        values = choose_switches(scr, curses, space, default_switches(space), guard)
+        return save_switches(space, values) if values else "later: nothing changed in {}".format(space["name"])
     return answer(space, k)
 
 
@@ -444,7 +517,7 @@ def draw(scr, curses, model, sel, message):
     rows = [((header(model) + " · " + time.strftime("%H:%M:%S"), curses.A_BOLD), None), (("", 0), None)]
     sections = (("DRAFTS", model["drafts"], "nothing waiting"), ("REPLIES TO OURS", model["replies"], "none new"),
                 ("THREADS", model["threads"], "none yet (the brief fetches them each morning)"),
-                ("GROOVEHUB OFF", model["off"], ""))
+                ("SWITCHES", model["on"], ""), ("GROOVEHUB OFF", model["off"], ""))
     for title, items, empty in sections:
         if not items and not empty:
             continue
@@ -526,6 +599,11 @@ def run_ui(load, interval):
                 continue
             if kind == "off" and key in (curses.KEY_ENTER, 10, 13, ord("y")):
                 message = offer(scr, curses, item)
+            elif kind == "space" and key in (curses.KEY_ENTER, 10, 13):
+                values = choose_switches(scr, curses, item, dict(item["values"]))
+                message = save_switches(item, values) if values else "nothing changed in " + item["name"]
+                if values:
+                    model, loaded = load(), time.time()
             elif key in (curses.KEY_ENTER, 10, 13):
                 show(scr, curses, item.get("title") or item.get("id") or "", show_text(item))
             elif kind == "draft" and key == ord("y"):

@@ -5597,6 +5597,11 @@ if cmd == "enable":
     post = "off" if "--read-only" in rest else "ask"
     print(("would turn groovehub on: " if "--dry-run" in rest else "groovehub on: ") +
           "read on, post {{}} (no origin remote)".format(post))
+elif cmd == "set":
+    if "--dry-run" in rest:
+        print("would set groovehub: read on · post ask · reply ask · vote auto")
+    else:
+        print("groovehub: " + " · ".join(a.replace("=", " ") for a in rest[1:]) + " — committed")
 elif cmd == "post":
     print("sent {{}} → https://github.com/x/groovehub/discussions/1".format(rest[1]))
 elif cmd == "vote":
@@ -6056,6 +6061,7 @@ class Feed(Isolated):
         lines = "\n".join(self.f.enable_lines(space))
         self.assertIn("groove's default here: read on, post ask (no origin remote)", lines)
         self.assertIn("r  read only", lines)
+        self.assertIn("c  choose each switch", lines)
         self.assertIn("later", self.f.answer(space, "x"))
         self.f.answer(space, "y")
         self.f.answer(space, "r")
@@ -6063,6 +6069,39 @@ class Feed(Isolated):
                          [["enable", "--dry-run"], ["enable"], ["enable", "--read-only"]])
         self.f.answer(space, "n")
         self.assertEqual(self.f.build_model(self.rows)["off"], [], "a no is remembered")
+
+    def test_switches_one_groovespace_at_a_time(self):
+        """SWITCHES lists each groovespace with groovehub on; its dialog sets the four, any combination, through
+        groove's own `set`."""
+        on = {g["name"]: g["values"] for g in self.m["on"]}
+        self.assertEqual(on["api"], {"read": "on", "post": "ask", "reply": "ask", "vote": "auto"})
+        self.assertEqual(on["ops"], {"read": "on", "post": "off", "reply": "off", "vote": "off"})
+        self.assertIn("SWITCHES", self.f.render_text(self.m))
+        self.assertIn("⚙ api · read on · post ask · reply ask · vote auto · enter to change", self.f.render_text(self.m))
+        v = on["api"]
+        self.assertEqual(self.f.turn(v, "p")["post"], "auto")
+        self.assertEqual(self.f.turn(self.f.turn(v, "p"), "p")["post"], "off", "round and round")
+        self.assertEqual(self.f.turn(v, "r")["read"], "off")
+        self.assertIn("auto: what a dream drafts goes out without asking you",
+                      "\n".join(self.f.switch_lines("api", self.f.turn(v, "p"), v)))
+        space = next(g for g in self.m["on"] if g["name"] == "api")
+        pressed = iter(["p", "c", "c", "v", "\n"])
+        real = self.f.choose
+        self.f.choose = lambda *a, **k: next(pressed)
+        try:
+            chosen = self.f.choose_switches(None, None, space, dict(space["values"]))
+            self.f.choose = lambda *a, **k: ""
+            self.assertIsNone(self.f.choose_switches(None, None, space, dict(space["values"])), "any other key cancels")
+            pressed = iter(["v", "d", "s"])
+            self.f.choose = lambda *a, **k: next(pressed)
+            self.assertEqual(self.f.choose_switches(None, None, space, dict(space["values"])),
+                             {"read": "on", "post": "ask", "reply": "ask", "vote": "auto"}, "d: groove's defaults")
+        finally:
+            self.f.choose = real
+        self.assertEqual(chosen, {"read": "on", "post": "auto", "reply": "off", "vote": "off"})
+        self.assertTrue(self.f.save_switches(space, chosen).startswith("groovehub: read on · post auto · reply off"))
+        self.assertEqual([c["argv"][2:] for c in groove_calls(self.groove)][-1],
+                         ["set", "read=on", "post=auto", "reply=off", "vote=off"])
 
     def test_says_who_a_post_goes_out_as(self):
         """From groove's own status: the relay under the user's pseudonym, or groovehub.account; never their login."""

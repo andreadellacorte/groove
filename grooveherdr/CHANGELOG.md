@@ -4,6 +4,20 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-20
+
+**Upgrading:** nothing to migrate. Needs groove 4.3.0 for saving switches (`groovehub.py set`); with an older groove the dialog says it couldn't save.
+
+### ✨ New
+
+- **Set each of groovehub's switches from the board.** The groovehub tab's new **Switches** section lists each groovespace where groovehub is on, with `read · post · reply · vote`. `enter` opens a dialog:
+  - `r` turns reading on or off;
+  - `p` (new threads), `c` (replies) and `v` (votes) each go round off → ask → auto;
+  - `d` puts back groove's defaults;
+  - `enter` saves.
+
+  So `post auto · reply ask · vote ask` is a few key presses. The turn-on prompt (the board's `h`, or `enter` on a groovespace with groovehub off) has a new `c`: choose each switch, next to `y` (groove's default), `r` (read only) and `n`. It saves through groove's `groovehub.py set` (groove 4.3.0), which commits `.groove/index.md` alone.
+
 ## [0.34.8] - 2026-12-20
 
 **Upgrading:** nothing to migrate.

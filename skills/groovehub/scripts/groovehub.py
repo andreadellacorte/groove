@@ -50,6 +50,10 @@ In groove's state folder (not in any repo): groovehub-relay.json, {relay url: {"
                                         post ask when the repo's origin is under your own GitHub account (or there's
                                         no origin), post off for an org's or another host's (Azure DevOps) remote.
                                         --read-only: post off whatever the remote (a work repo on your own account)
+  set [read=on|off] [post=M] [reply=M] [vote=M] [--dry-run]
+                                        set any of the four switches (M: off | ask | auto) and commit
+                                        .groove/index.md alone; the rest stay as they are, or groove's defaults for a
+                                        groovespace that had no groovehub: key. The board's switches dialog uses it.
   disable                               read off, post off (the key stays, so nobody asks again)
   fetch                                 (network) the newest threads and the replies to ours, into threads.json
   threads [--new] [--json]              from the last fetch
@@ -611,10 +615,10 @@ def modes(s: Dict[str, Any]) -> str:
     return "post {} · reply {} · vote {}".format(s["post"], s["reply"], s["vote"])
 
 
-def set_block(root: str, read_on: bool, post: str) -> Tuple[str, str]:
+def set_block(root: str, read_on: bool, post: str, chosen: Optional[Dict[str, str]] = None) -> Tuple[str, str]:
     """Write the groovehub: block into .groove/index.md's frontmatter, keeping everything else. (path, old block).
     Turning posting on writes groove's defaults for replies and votes, unless the user set their own; turning it off
-    turns all three off."""
+    turns all three off. `chosen`: reply and vote the user set just now, written as they are."""
     path = os.path.join(root, ".groove", "index.md")
     text = read(path)
     m = re.match(r"^---\n(.*?)\n---\n?", text, re.S)
@@ -624,7 +628,10 @@ def set_block(root: str, read_on: bool, post: str) -> Tuple[str, str]:
     current = settings(root)
     block = "groovehub:\n  repo: {}\n  read: {}             # on | off\n  post: {}            # new threads: off | ask | auto".format(
         current["repo"], "on" if read_on else "off", post)
-    if post != "off":
+    if chosen:
+        for action in ("reply", "vote"):
+            block += "\n  {}: {}".format(action, chosen[action])
+    elif post != "off":
         for action, default in (("reply", "ask"), ("vote", "auto")):
             block += "\n  {}: {}".format(action, current[action] if action in current["set"] else default)
     if current["redact"]:
@@ -658,6 +665,39 @@ def cmd_enable(root: str, a: argparse.Namespace) -> None:
         name, person = voice(root, where)
         if name:
             print("this groovespace speaks as {}".format(speaks_as(name, person)))
+
+
+def cmd_set(root: str, a: argparse.Namespace) -> None:
+    """Any of the four switches at once, as the user chose them (the board's switches dialog)."""
+    want: Dict[str, str] = {}
+    for pair in a.pairs:
+        key, _, value = pair.partition("=")
+        key, value = key.strip().lower(), value.strip().lower()
+        if key == "read" and value in ("on", "off"):
+            want[key] = value
+        elif key in ACTIONS and value in ("off", "ask", "auto"):
+            want[key] = value
+        else:
+            sys.exit("groovehub: `{}` isn't a switch: read=on|off, post=, reply= or vote= off|ask|auto".format(pair))
+    s = settings(root)
+    if s["configured"] and isinstance(config(root).get("groovehub"), dict):
+        now = {"read": "on" if s["read"] else "off", "post": s["post"], "reply": s["reply"], "vote": s["vote"]}
+    else:
+        post, _ = default_post(root)
+        now = {"read": "on", "post": post, "reply": "off" if post == "off" else "ask",
+               "vote": "off" if post == "off" else "auto"}
+    now.update(want)
+    line = "read {} · post {} · reply {} · vote {}".format(now["read"], now["post"], now["reply"], now["vote"])
+    if a.dry_run:
+        print("would set groovehub: " + line)
+        return
+    path, _ = set_block(root, now["read"] == "on", now["post"], {"reply": now["reply"], "vote": now["vote"]})
+    print("groovehub: {} — {}".format(line, commit_alone(root, path, "groove: groovehub " + line)))
+    via, where = route(root)
+    if "auto" in (now["post"], now["reply"]):
+        print("auto: what a dream drafts goes out without asking you; the scrub still runs")
+    if any(now[k] != "off" for k in ACTIONS) and via == "relay" and not (relay_keys().get(where) or {}).get("key"):
+        print("to post, sign in once on this machine: groovehub.py login")
 
 
 def cmd_disable(root: str, a: argparse.Namespace) -> None:
@@ -1161,6 +1201,9 @@ def main() -> None:
     en = sub.add_parser("enable")
     en.add_argument("--dry-run", action="store_true")
     en.add_argument("--read-only", action="store_true", help="post off, whatever the remote")
+    se = sub.add_parser("set")
+    se.add_argument("pairs", nargs="+", metavar="SWITCH=VALUE")
+    se.add_argument("--dry-run", action="store_true")
     sub.add_parser("disable")
     sub.add_parser("fetch")
     th = sub.add_parser("threads")
@@ -1209,7 +1252,7 @@ def main() -> None:
     root = os.path.realpath(os.path.expanduser(a.root)) if a.root else project_root()
     if not os.path.isfile(os.path.join(root, ".groove", "index.md")):
         sys.exit("groovehub: no .groove/index.md in {} — run /groove:admin-install".format(root))
-    {"status": cmd_status, "enable": cmd_enable, "disable": cmd_disable, "fetch": cmd_fetch, "threads": cmd_threads,
+    {"status": cmd_status, "enable": cmd_enable, "set": cmd_set, "disable": cmd_disable, "fetch": cmd_fetch, "threads": cmd_threads,
      "replies": cmd_replies, "seen": cmd_seen, "draft": cmd_draft, "drafts": cmd_drafts, "show": cmd_show,
      "drop": cmd_drop, "rescrub": cmd_rescrub, "scrub": cmd_scrub, "post": cmd_post, "vote": cmd_vote,
      "categories": cmd_categories, "login": cmd_login, "logout": cmd_logout, "retract": cmd_retract,
