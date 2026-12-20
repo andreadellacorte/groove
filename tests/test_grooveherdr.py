@@ -6109,7 +6109,7 @@ class Feed(Isolated):
                    "out": {"via": "relay", "pseudonym": "", "posts_as": ""},
                    "account": {"via": "account", "posts_as": "a-bot"}}
         for case, want in (("relay", "public, as groovehub-relay[bot] signed quiet-otter"),
-                           ("out", "public, through the relay: sign in first (/groove:groovehub)"),
+                           ("out", "public, as groovehub-relay[bot] under a pseudonym it gets with the first post"),
                            ("account", "public, as @a-bot")):
             with mock.patch.object(self.f.groovetools, "run_groove", lambda *a, **k: (0, json.dumps(answers[case]))):
                 self.assertEqual(self.f.as_you(self.a), want)

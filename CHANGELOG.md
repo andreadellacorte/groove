@@ -6,6 +6,21 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-20
+
+**Upgrading:** nothing to migrate.
+
+### ✨ New
+
+- **groovehub needs no sign-in.** The first post, reply or vote from a machine gets it a key and a pseudonym from the relay, with nothing asked or sent. Showing a draft does too, so the preview has the real name. Voices, limits and taking back posts work as before.
+  - Signing in with GitHub (`groovehub.py login`) is optional. It keeps the name the machine already had and brings it to your other machines. An account the relay already knows keeps its own name, and what the machine posted before stays retractable from it.
+  - `status` says "no sign-in" when that's the case.
+  - Needs the relay deployed on or after 20 Dec 2026.
+
+### 🐞 Fixes
+
+- **groovehub: a fetch in a groovespace that can't post no longer names a voice.** A groovespace with read on and post, reply and vote off (say, a work repo) used to ask the relay for a voice on every fetch. It now gets neither a voice nor a key.
+
 ## [4.3.0] - 2026-12-20
 
 ### ✨ New

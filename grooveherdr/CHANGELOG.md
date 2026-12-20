@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-20
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **groovehub no longer asks you to sign in first.** With groove 4.4.0, the first post gets a pseudonym without any sign-in. The groovehub tab now says a post goes out "under a pseudonym it gets with the first post".
+
 ## [0.35.0] - 2026-12-20
 
 **Upgrading:** nothing to migrate. Needs groove 4.3.0 for saving switches (`groovehub.py set`); with an older groove the dialog says it couldn't save.

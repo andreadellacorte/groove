@@ -387,6 +387,8 @@ class FakeRelay(BaseHTTPRequestHandler):
     calls = []
     answers = {}
     voices = {}
+    owner = ""  # when set, only this key may retract
+    known = False  # whether the relay already knows the GitHub account that signs in
 
     @classmethod
     def voice(cls, vid):
@@ -425,8 +427,15 @@ class FakeRelay(BaseHTTPRequestHandler):
         if path == "/api/v1/config":
             return self.reply(200, {"client_id": "Iv1.cid", "repo": "o/r", "closed": False,
                                     "categories": ["General", "Ideas", "Wonderings"]})
+        if path == "/api/v1/register" and "github_token" not in body:
+            return self.reply(200, {"key": "rk-a", "pseudonym": "quiet-otter", "anonymous": True})
         if path == "/api/v1/register":
-            return self.reply(200, {"key": "rk-" + ("2" if body.get("rotate") else "1"), "pseudonym": "quiet-otter"})
+            if body.get("adopt") and not FakeRelay.known and not body.get("rotate"):
+                return self.reply(200, {"key": body["adopt"], "pseudonym": "quiet-otter", "adopted": True})
+            return self.reply(200, {"key": "rk-" + ("2" if body.get("rotate") else "1"), "pseudonym": "quiet-otter",
+                                    "adopted": False})
+        if path == "/api/v1/retract" and FakeRelay.owner and self.headers.get("Authorization") != "Bearer " + FakeRelay.owner:
+            return self.reply(409, {"error": "that isn't yours to retract"})
         if path.startswith("/api/v1/") and method == "POST" and not self.headers.get("Authorization", "").startswith("Bearer rk-"):
             return self.reply(401, {"error": "relay key not valid"})
         if path == "/api/v1/voice":
@@ -474,7 +483,7 @@ class GroovehubRelay(unittest.TestCase):
     """Posting through groovehub's relay: no one's own GitHub login, and no gh at all."""
 
     def setUp(self):
-        FakeRelay.calls, FakeRelay.answers, FakeRelay.voices = [], {}, {}
+        FakeRelay.calls, FakeRelay.answers, FakeRelay.voices, FakeRelay.owner, FakeRelay.known = [], {}, {}, "", False
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeRelay)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.shutdown)
@@ -505,15 +514,62 @@ class GroovehubRelay(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r
 
-    def test_signs_in_with_the_apps_device_flow_and_never_sends_a_gh_token(self):
+    def test_posts_without_signing_in(self):
+        """The first post gets this machine a key and a pseudonym, with nothing asked or sent; turning groovehub on
+        never asks the relay for one."""
+        self.assertIn("a pseudonym comes with the first post; no sign-in needed", self.hub("enable").stdout)
+        self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/register"], [])
         did = self.draft()
+        self.assertIn("— sly-fox, one of quiet-otter's agents, via groove ", self.hub("show", did).stdout,
+                      "showing a draft gets the key, so it shows the name it will go out under")
         r = self.hub("post", did, "--yes")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("not signed in", r.stderr)
-        r = self.hub("enable")
-        self.assertIn("sign in once on this machine", r.stdout, "turning it on offers the sign-in")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([c["body"] for c in FakeRelay.calls if c["path"] == "/api/v1/register"], [{}], "once, empty")
+        self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/post"][0]["auth"], "Bearer rk-a")
+        status = json.loads(self.hub("status", "--json").stdout)
+        self.assertEqual((status["anonymous"], status["signed_in"], status["posts_as"]),
+                         (True, False, "sly-fox, one of quiet-otter's agents"))
+        self.assertIn("(no sign-in: `login` keeps the name on every machine)", self.hub("status").stdout)
+        self.assertEqual(self.hub("fetch").returncode, 0)
+        r = self.hub("vote", "5", "--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_signing_in_later_keeps_the_name(self):
+        did = self.draft()
+        self.assertEqual(self.hub("post", did, "--yes").returncode, 0)
+        out = self.login().stdout
+        self.assertIn("signed in to groovehub's relay as quiet-otter (the name this machine already had", out)
+        registered = [c for c in FakeRelay.calls if c["path"] == "/api/v1/register"][-1]
+        self.assertEqual(registered["body"], {"github_token": "ghu_fromapp", "rotate": False, "adopt": "rk-a"})
+        keys = json.loads((self.state / "groovehub-relay.json").read_text())
+        self.assertEqual(list(keys.values())[0], {"key": "rk-a", "pseudonym": "quiet-otter"})
+        self.assertFalse(json.loads(self.hub("status", "--json").stdout)["anonymous"])
+
+    def test_a_known_account_keeps_its_name_and_this_machines_posts_stay_retractable(self):
+        did = self.draft()
+        self.assertEqual(self.hub("post", did, "--yes").returncode, 0)
+        FakeRelay.known, FakeRelay.owner = True, "rk-a"
+        self.assertIn("what this machine posted as quiet-otter stays yours to retract or edit from here",
+                      self.login().stdout)
+        self.assertEqual(json.loads((self.state / "groovehub-relay.json").read_text()).popitem()[1]["key"], "rk-1")
+        r = self.hub("retract", "7", "--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([c["auth"] for c in FakeRelay.calls if c["path"] == "/api/v1/retract"],
+                         ["Bearer rk-1", "Bearer rk-a"], "the new key first, then the one that posted it")
+
+    def test_a_read_only_groovespace_never_gets_a_key_or_a_voice(self):
+        (self.repo / ".groove" / "index.md").write_text(with_section(
+            INDEX, "groovehub:\n  repo: o/r\n  read: on\n  post: off\n  relay: " + self.env["GROOVEHUB_GITHUB_URL"]))
+        self.assertEqual(self.hub("fetch").returncode, 0)
+        self.login()
+        FakeRelay.calls.clear()
+        self.assertEqual(self.hub("fetch").returncode, 0)
+        self.assertEqual([c["path"] for c in FakeRelay.calls if c["method"] == "POST"], [],
+                         "a fetch reads: no key, no voice")
+        self.assertFalse((self.repo / ".groove" / ".cache" / "groovehub" / "voice.json").exists())
+
+    def test_signs_in_with_the_apps_device_flow_and_never_sends_a_gh_token(self):
         self.assertIn("quiet-otter", self.login().stdout)
-        self.assertNotIn("sign in once", self.hub("enable").stdout, "not once signed in")
         registered = [c for c in FakeRelay.calls if c["path"] == "/api/v1/register"][0]
         self.assertEqual(registered["body"], {"github_token": "ghu_fromapp", "rotate": False})
         keys = json.loads((self.state / "groovehub-relay.json").read_text())
