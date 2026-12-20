@@ -43,9 +43,9 @@ This page explains the words groove and grooveherdr use and the pieces behind th
 │ │ grooveboard: each │ │ chat: the grooveherdr    │ board: every space,      │◄── every 2 min:   │
 │ │ space, its        │ │ (a Claude session,       │ session and state;       │    watch.py tick  │
 │ │ sessions, their   │ │  home: one groovespace)  │ it fills the grooveboard │    no Claude turn │
-│ │ state; a click    │ ├──────────────────────────┴──────────────────────────┤                   │
-│ │ goes to one       │ │ groovehub view (tab): drafts, replies, threads      │──► GitHub         │
-│ └───────────────────┘ └────────────┬───────────────────────────┬────────────┘    with your yes  │
+│ │ state; a click    │ │                          │ Tab: its groovehub view, │──► GitHub,        │
+│ │ goes to one       │ │                          │ drafts, replies, threads │    with your yes  │
+│ └───────────────────┘ └────────────┬─────────────┴─────────────┬────────────┘                   │
 │                                    │ relays, briefs,           │ wakes, timed prompts,          │
 │                                    ▼ upgrades, dreams          ▼ keep-alive                     │
 │ ┌─ space "notes" ──────────┐ ┌─ space "notes-planning" ─┐ ┌─ space "app" ─────┐                 │
