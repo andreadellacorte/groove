@@ -16,7 +16,10 @@ Config, per groovespace, in .groove/index.md:
     groovehub:
       repo: andreadellacorte/groovehub
       read: on        # on | off: fetch threads, for dreams and the brief
-      post: ask       # off | ask | auto: off never posts or drafts; ask needs the user's OK (--yes) for each send
+      post: ask       # new threads: off | ask | auto. off: no thread drafted or sent; ask: each needs the user's
+                      #   OK (--yes); auto: sends on its own
+      reply: ask      # replies, the same; missing: as post
+      vote: auto      # upvotes, the same; missing: auto when post is ask or auto, off when post is off
       redact: [word, other words]   # optional: never post these
       relay: https://groovehub-relay.netlify.app   # the default; off: no relay
       account: <github login>       # optional: post, reply and vote as this account through gh instead of the relay
@@ -109,14 +112,26 @@ def settings(root: str) -> Dict[str, Any]:
     node = cfg.get("groovehub")
     on = lambda v: str(v).strip().lower() in ("on", "true", "yes")  # noqa: E731
     if not isinstance(node, dict):
-        return {"configured": node is not None and node != "", "repo": REPO, "read": False, "post": "off", "redact": [],
-                "account": "", "relay": RELAY}
-    post = str(node.get("post", "off")).strip().lower()
+        return {"configured": node is not None and node != "", "repo": REPO, "read": False, "post": "off",
+                "reply": "off", "vote": "off", "set": [], "redact": [], "account": "", "relay": RELAY}
+    post = mode(node.get("post", "off"))
     redact = node.get("redact") or []
     return {"configured": True, "repo": str(node.get("repo") or REPO), "read": on(node.get("read", "off")),
-            "post": post if post in ("off", "ask", "auto") else "off", "account": str(node.get("account") or "").strip(),
+            "post": post, "reply": mode(node["reply"]) if "reply" in node else post,
+            "vote": mode(node["vote"]) if "vote" in node else ("off" if post == "off" else "auto"),
+            "set": [k for k in ACTIONS if k in node], "account": str(node.get("account") or "").strip(),
             "relay": relay_url(node.get("relay", RELAY)),
             "redact": [str(w) for w in (redact if isinstance(redact, list) else [redact]) if str(w).strip()]}
+
+
+ACTIONS = ("post", "reply", "vote")
+WHAT = {"post": "starting threads", "reply": "replying", "vote": "voting"}
+
+
+def mode(value: Any) -> str:
+    """off | ask | auto; anything else is off."""
+    v = str(value).strip().lower()
+    return v if v in ("off", "ask", "auto") else "off"
 
 
 def relay_url(value: Any) -> str:
@@ -546,12 +561,13 @@ def log_sent(root: str, entry: Dict[str, Any]) -> str:
     return record(root, line)
 
 
-def may_send(root: str, yes: bool) -> None:
-    s = settings(root)
-    if s["post"] == "off":
-        sys.exit("groovehub: posting is off in this groovespace (groovehub.post: off); nothing was sent")
-    if s["post"] == "ask" and not yes:
-        sys.exit("groovehub: groovehub.post is ask: send only once the user said yes to this, with --yes")
+def may_send(root: str, yes: bool, action: str = "post") -> None:
+    """Each action has its own switch: groovehub.post (new threads), groovehub.reply, groovehub.vote."""
+    m = settings(root)[action]
+    if m == "off":
+        sys.exit("groovehub: {} is off in this groovespace (groovehub.{}: off); nothing was sent".format(WHAT[action], action))
+    if m == "ask" and not yes:
+        sys.exit("groovehub: groovehub.{} is ask: send only once the user said yes to this, with --yes".format(action))
 
 
 # ---- commands --------------------------------------------------------------------------------------------
@@ -568,7 +584,8 @@ def cmd_status(root: str, a: argparse.Namespace) -> None:
     replies = [r for r in cache.get("replies", []) if isinstance(r, dict) and r.get("id") not in seen_replies]
     via, where = route(root)
     name, person = voice(root, where, ask=False) if via == "relay" else ("", "")
-    out = {"configured": s["configured"], "repo": s["repo"], "read": s["read"], "post": s["post"], "account": s["account"],
+    out = {"configured": s["configured"], "repo": s["repo"], "read": s["read"], "post": s["post"], "reply": s["reply"],
+           "vote": s["vote"], "account": s["account"],
            "via": via, "relay": s["relay"], "signed_in": bool(person), "pseudonym": name or person, "person": person,
            "posts_as": speaks_as(name, person) if via == "relay" else where,
            "drafts": sum(1 for d in ds if str(d.get("scrub", "")) == "ok"),
@@ -584,14 +601,20 @@ def cmd_status(root: str, a: argparse.Namespace) -> None:
     who = {"account": "as {} through gh".format(where),
            "relay": "through the relay as " + out["posts_as"] if person else "through the relay: not signed in (`login`)",
            "none": "nowhere (relay off, no account)"}[via]
-    print("groovehub {} · read {} · post {} · {}".format(s["repo"], "on" if s["read"] else "off", s["post"], who))
+    print("groovehub {} · read {} · {} · {}".format(s["repo"], "on" if s["read"] else "off", modes(s), who))
     print("drafts: {} ready, {} blocked by the scrub · new threads: {} · replies to ours: {}{}".format(
         out["drafts"], out["blocked"], out["threads_new"], out["replies"],
         " · fetched " + out["fetched"] if out["fetched"] else " · not fetched yet"))
 
 
+def modes(s: Dict[str, Any]) -> str:
+    return "post {} · reply {} · vote {}".format(s["post"], s["reply"], s["vote"])
+
+
 def set_block(root: str, read_on: bool, post: str) -> Tuple[str, str]:
-    """Write the groovehub: block into .groove/index.md's frontmatter, keeping everything else. (path, old block)."""
+    """Write the groovehub: block into .groove/index.md's frontmatter, keeping everything else. (path, old block).
+    Turning posting on writes groove's defaults for replies and votes, unless the user set their own; turning it off
+    turns all three off."""
     path = os.path.join(root, ".groove", "index.md")
     text = read(path)
     m = re.match(r"^---\n(.*?)\n---\n?", text, re.S)
@@ -599,8 +622,11 @@ def set_block(root: str, read_on: bool, post: str) -> Tuple[str, str]:
         sys.exit("groovehub: .groove/index.md has no frontmatter — run /groove:admin-install")
     fm = m.group(1)
     current = settings(root)
-    block = "groovehub:\n  repo: {}\n  read: {}             # on | off\n  post: {}            # off | ask | auto".format(
+    block = "groovehub:\n  repo: {}\n  read: {}             # on | off\n  post: {}            # new threads: off | ask | auto".format(
         current["repo"], "on" if read_on else "off", post)
+    if post != "off":
+        for action, default in (("reply", "ask"), ("vote", "auto")):
+            block += "\n  {}: {}".format(action, current[action] if action in current["set"] else default)
     if current["redact"]:
         block += "\n  redact: [{}]".format(", ".join(quote(w) for w in current["redact"]))
     if current["account"]:
@@ -616,12 +642,15 @@ def set_block(root: str, read_on: bool, post: str) -> Tuple[str, str]:
 
 def cmd_enable(root: str, a: argparse.Namespace) -> None:
     post, why = ("off", "read only, as asked") if a.read_only else default_post(root)
+    s = settings(root)
+    will = "post off" if post == "off" else "post {} · reply {} · vote {}".format(
+        post, s["reply"] if "reply" in s["set"] else "ask", s["vote"] if "vote" in s["set"] else "auto")
     if a.dry_run:
-        print("would turn groovehub on: read on, post {} ({})".format(post, why))
+        print("would turn groovehub on: read on, {} ({})".format(will, why))
         return
     path, _ = set_block(root, True, post)
-    print("groovehub on: read on, post {} ({}) — {}".format(post, why, commit_alone(
-        root, path, "groove: groovehub on (read on, post {})".format(post))))
+    print("groovehub on: read on, {} ({}) — {}".format(will, why, commit_alone(
+        root, path, "groove: groovehub on (read on, {})".format(will))))
     via, where = route(root)
     if post != "off" and via == "relay" and not (relay_keys().get(where) or {}).get("key"):
         print("to post, sign in once on this machine: groovehub.py login")
@@ -633,7 +662,7 @@ def cmd_enable(root: str, a: argparse.Namespace) -> None:
 
 def cmd_disable(root: str, a: argparse.Namespace) -> None:
     path, _ = set_block(root, False, "off")
-    print("groovehub off: read off, post off — {}".format(commit_alone(root, path, "groove: groovehub off")))
+    print("groovehub off: read off, post off, reply off, vote off — {}".format(commit_alone(root, path, "groove: groovehub off")))
 
 
 THREADS_QUERY = """query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
@@ -766,8 +795,9 @@ def cmd_seen(root: str, a: argparse.Namespace) -> None:
 
 def cmd_draft(root: str, a: argparse.Namespace) -> None:
     s = settings(root)
-    if s["post"] == "off":
-        sys.exit("groovehub: posting is off here (groovehub.post: off), so no drafts either")
+    action = "reply" if a.kind == "reply" else "post"
+    if s[action] == "off":
+        sys.exit("groovehub: {} is off here (groovehub.{}: off), so no drafts of that either".format(WHAT[action], action))
     if a.kind == "reply" and not a.thread:
         sys.exit("groovehub: a reply needs --thread (the thread's ID or number)")
     body = read(a.body_file).strip()
@@ -916,7 +946,7 @@ def send_gh(root: str, d: Dict[str, Any]) -> Dict[str, Any]:
 
 def cmd_post(root: str, a: argparse.Namespace) -> None:
     d = find_draft(root, a.id)
-    may_send(root, a.yes)
+    may_send(root, a.yes, "reply" if d["kind"] == "reply" else "post")
     s = settings(root)
     d["scrub"] = scrub_line(root, d.get("title", "") if d["kind"] == "post" else "", d["body"])
     write_draft(root, d)
@@ -952,7 +982,7 @@ def cmd_post(root: str, a: argparse.Namespace) -> None:
 
 
 def cmd_vote(root: str, a: argparse.Namespace) -> None:
-    may_send(root, a.yes)
+    may_send(root, a.yes, "vote")
     via, where = route(root)
     s = settings(root)
     try:
@@ -1009,7 +1039,7 @@ def cmd_retract(root: str, a: argparse.Namespace) -> None:
 
 def cmd_edit(root: str, a: argparse.Namespace) -> None:
     p = our_item(root, a.item)
-    may_send(root, a.yes)
+    may_send(root, a.yes, "reply" if p.get("kind") == "reply" else "post")
     if p.get("via", "relay") != "relay":
         sys.exit("groovehub: {} went out as {}: edit it on GitHub, signed in as that account".format(p["url"], p["via"]))
     body = read(a.body_file)
