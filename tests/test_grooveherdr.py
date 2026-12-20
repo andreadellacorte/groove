@@ -1271,6 +1271,26 @@ class Board(unittest.TestCase):
         self.assertEqual(self.board.mouse((0, 9, 4, 0, 0x200000), {}, 1, Curses), (2, False), "wheel down")
         self.assertEqual(self.board.mouse((0, 9, 4, 0, 0x10000), {}, 1, Curses), (0, False), "wheel up")
 
+    def test_the_wheel_goes_down_with_either_mouse_interface(self):
+        """#186: macOS's own Python has ncurses' older mouse interface, with no button 5: its wheel-down comes as
+        REPORT_MOUSE_POSITION. The board didn't ask for it, and the wheel only went up. The values are each
+        interface's own."""
+        class Old:  # ncurses mouse version 1 (macOS's Python 3.9)
+            BUTTON1_PRESSED, BUTTON4_PRESSED, REPORT_MOUSE_POSITION = 0x2, 0x80000, 0x8000000
+
+        class New:  # mouse version 2
+            BUTTON1_PRESSED, BUTTON4_PRESSED, BUTTON5_PRESSED, REPORT_MOUSE_POSITION = 0x4, 0x10000, 0x200000, 0x10000000
+        for c, down in ((Old, 0x8000000), (New, 0x200000)):
+            self.assertEqual(self.board.wheel(c), (c.BUTTON4_PRESSED, down))
+            self.assertEqual(self.board.mouse_mask(c, windows=False), c.BUTTON1_PRESSED | c.BUTTON4_PRESSED | down,
+                             "asked for")
+            self.assertEqual(self.board.mouse((0, 5, 9, 0, down), {}, 3, c), (4, False), "down")
+            self.assertEqual(self.board.mouse((0, 5, 9, 0, c.BUTTON4_PRESSED), {}, 3, c), (2, False), "up")
+        self.assertEqual(self.board.mouse((0, 5, 9, 0, 0x200000), {}, 3, Old), (3, False),
+                         "0x200000 is button 4's double click in the older interface, not the wheel")
+        self.assertEqual(self.board.mouse((0, 5, 9, 0, New.REPORT_MOUSE_POSITION), {}, 3, New), (3, False),
+                         "with button 5 named, a position report is only that")
+
     def test_a_narrow_board_keeps_the_groovehub_part_of_its_header(self):
         """#96: beside the chat the board is about 64 columns wide, and `groovehub off in N — h` was cut off."""
         class Curses:
