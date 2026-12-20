@@ -44,6 +44,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from common import herdr_call, roles_of  # noqa: E402
+import reloadturns  # noqa: E402
 
 COORDINATOR = "grooveherdr"
 TAIL = 512 * 1024  # bytes of a transcript read for its last saved name: Claude Code writes it again as it goes
@@ -347,6 +348,8 @@ def apply(report, agents, dry_run=False, chat_pane=None):
                 time.strftime("%H:%M", time.localtime(float(due)))))
             if not dry_run:
                 st.pop("reload_chat", None)
+                if by_pane[chat_pane].get("agent_status") == "idle":  # read: the reload's turn isn't news (#189)
+                    reloadturns.settle({chat_pane: reloadturns.seq_of(by_pane[chat_pane])})
     if not dry_run:
         save_state(st)
     return lines

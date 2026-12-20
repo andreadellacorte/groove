@@ -10,10 +10,11 @@ A session is in one of four states, the words grooveherdr and groove use everywh
         ● working   taking a turn now
         ? asking    blocked on a question or a permission, or its unread last reply ends with a question
         ◆ unread    finished a turn you haven't looked at: herdr's own `done`, which clears once you focus the pane
+                    (not the turn a grooveherdr /reload-plugins made in a session you'd read: reloadturns.py)
         ○ idle      waiting for your next message, nothing new
 
 Keys:  ↑↓ (or k j) select    enter (or a click)  go to the session    p  peek at its last lines    m  send it a message
-       x  close the session  X      close its space      g  go to the grooveherdr      r  refresh    q  quit
+       x  close the session  X      close its space      g  go to the grooveherdr      r  refresh    q q  quit
        R  reload the board's code (after an update: it starts again in the same pane, from the plugin's current folder)
        h  turn groovehub on in a groovespace where it's off (asks once each; a no is remembered)
 The header counts groovehub's drafts waiting and replies to our posts across groovespaces (`hub: 3 drafts · 2
@@ -591,6 +592,31 @@ def mouse(event, hits, sel, curses):
     return sel, False
 
 
+QUIT_AGAIN = 3.0  # seconds: q quits the board only when pressed again within them (#190)
+QUIT_ASK = "q again to quit: the sidebar and the watch stop with the board"
+
+
+def quit_step(key, armed_at, now):
+    """What a key does to quitting: (quit, armed_at). The board runs all the time, and the sidebar and the watch run in
+    it, so one stray key mustn't end it (#190): the first q arms, a second within QUIT_AGAIN quits, any other key
+    disarms."""
+    if key != ord("q"):
+        return False, 0.0
+    if armed_at and now - armed_at < QUIT_AGAIN:
+        return True, 0.0
+    return False, now
+
+
+def drop_alt(scr, timeout=250):
+    """After an Esc. Esc isn't a board key: it quit the board, and is easy to press by accident (#190). An Alt or
+    Option key sends Esc and then its key at once: read that key too and drop it, so Alt+R doesn't reload the board."""
+    scr.timeout(0)
+    try:
+        scr.getch()
+    finally:
+        scr.timeout(timeout)
+
+
 def run_ui(load, interval, tick=None):
     import curses
 
@@ -640,7 +666,7 @@ def run_ui(load, interval, tick=None):
                 if pick:
                     sel = pick[0]
 
-        ticked = 0.0
+        ticked, quit_at = 0.0, 0.0
         while True:
             if tick and time.time() - ticked > groovespaces.WATCH_EVERY:
                 tick()
@@ -650,11 +676,16 @@ def run_ui(load, interval, tick=None):
                 reload(full)
                 if full:
                     full_at = time.time()
+            if quit_at and time.time() - quit_at >= QUIT_AGAIN:
+                quit_at, message = 0.0, ""  # the second q didn't come: the board stays, and stops asking
             order = model["order"]
             sel = max(0, min(sel, len(order) - 1)) if order else 0
             hits = draw(scr, curses, model, sel, colors, message) or {}
             key = scr.getch()
             if key == -1:
+                continue
+            if key == 27:
+                drop_alt(scr)
                 continue
             message = ""
             clicked = False
@@ -670,8 +701,12 @@ def run_ui(load, interval, tick=None):
             is_session = bool(item) and item.get("kind") == "session"
             if clicked and not is_session:
                 continue  # an empty space's row: selected, nothing to go to
-            if key in (ord("q"), 27):
+            leave, quit_at = quit_step(key, quit_at, time.time())
+            if leave:
                 return None
+            if quit_at:
+                message = QUIT_ASK
+                continue
             if key == ord("R"):
                 return "reload"
             if key in (curses.KEY_DOWN, ord("j")):
@@ -827,7 +862,7 @@ def draw(scr, curses, model, sel, colors, message):
                 pass
     footer = message or ("↑↓ select · enter or click go · p peek · m message · x close session · X close space · "
                          "g grooveherdr · " + ("h groovehub · " if (model.get("hub") or {}).get("off") else "") +
-                         "r refresh · q quit")
+                         "r refresh · q q quit")
     try:
         scr.addnstr(h - 1, 0, footer, w - 1, curses.A_DIM)
     except curses.error:

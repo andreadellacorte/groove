@@ -1083,11 +1083,14 @@ class CheckResume(unittest.TestCase):
             relay.screen_of = lambda pane: "\u276f\xa0half typed" if pane == "p-typing" else "\u276f\xa0"
             found = check_resume.collect(None, str(t / "claude"), data)[hub]
             self.assertEqual(sorted(found["stale"]), ["busy (groove 2.6.0)", "idle (groove 2.6.0)", "typing (groove 2.6.0)"])
-            lines = check_resume.reload_stale({hub: found})
+            settled = []
+            with mock.patch("reloadturns.settle", lambda before: settled.append(before)):
+                lines = check_resume.reload_stale({hub: found})
             self.assertEqual(sent, [("agent", "prompt", "p-idle", "/reload-plugins")], "only the idle one, with no draft")
             self.assertIn("reloaded idle (groove 2.6.0 → 2.7.1)", lines)
             self.assertIn("left busy: it's working", lines)
             self.assertIn("left typing: it has text typed and not sent yet", lines)
+            self.assertEqual(settled, [{"p-idle": 0}], "#189: waits for the read session's reload, by its last turn")
             after = check_resume.collect(None, str(t / "claude"), data)[hub]
             self.assertEqual(after["reloaded"], ["idle"], "listed as reloaded, not stale, until the next upgrade")
             self.assertEqual(sorted(after["stale"]), ["busy (groove 2.6.0)", "typing (groove 2.6.0)"])
@@ -1270,6 +1273,32 @@ class Board(unittest.TestCase):
         self.assertEqual(self.board.mouse_mask(Curses, windows=False), 0x210002, "ncurses: as it was")
         self.assertEqual(self.board.mouse((0, 9, 4, 0, 0x200000), {}, 1, Curses), (2, False), "wheel down")
         self.assertEqual(self.board.mouse((0, 9, 4, 0, 0x10000), {}, 1, Curses), (0, False), "wheel up")
+
+    def test_one_stray_key_doesnt_end_the_board(self):
+        """#190: the board quit on Esc or q, with the sidebar and the watch in it. Esc does nothing now, and drops the
+        key an Alt or Option combination sends after it; q quits only when pressed again within QUIT_AGAIN."""
+        q, step = ord("q"), self.board.quit_step
+        self.assertEqual(step(q, 0.0, 100.0), (False, 100.0), "the first q only arms")
+        self.assertEqual(step(q, 100.0, 101.0), (True, 0.0), "a second q soon after quits")
+        self.assertEqual(step(q, 100.0, 100.0 + self.board.QUIT_AGAIN + 1), (False, 100.0 + self.board.QUIT_AGAIN + 1),
+                         "too late: it arms again")
+        self.assertEqual(step(ord("j"), 100.0, 101.0), (False, 0.0), "any other key disarms")
+        self.assertEqual(step(27, 0.0, 100.0), (False, 0.0), "Esc doesn't quit")
+
+        class Screen:
+            def __init__(self):
+                self.calls, self.keys = [], [ord("R")]
+
+            def timeout(self, t):
+                self.calls.append(("timeout", t))
+
+            def getch(self):
+                self.calls.append("getch")
+                return self.keys.pop(0) if self.keys else -1
+        scr = Screen()
+        self.board.drop_alt(scr)
+        self.assertEqual(scr.calls, [("timeout", 0), "getch", ("timeout", 250)], "Alt+R: the R is read and dropped")
+        self.assertEqual(scr.keys, [])
 
     def test_the_wheel_goes_down_with_either_mouse_interface(self):
         """#186: macOS's own Python has ncurses' older mouse interface, with no button 5: its wheel-down comes as
@@ -2469,6 +2498,51 @@ class GroovespacesTurns(unittest.TestCase):
         self.assertEqual((out["w1:p1"]["completion_seq"], out["w1:p1"]["agent_name"]), (6, "worker"))
         self.assertEqual(out["w1:p2"]["completion_seq"], 0, "absent before the first finished turn")
         self.assertNotIn("completion_seq", out["w1:p3"], "not an agent")
+
+    def test_a_reloads_own_turn_is_read(self):
+        """#189: herdr can count grooveherdr's /reload-plugins as a turn, and a session you'd read came back done:
+        unread on the board and the sidebar. The turn the reload made, and only that one, is read."""
+        import reloadturns
+        mine = {"pane_id": "w1:p1", "agent": "claude", "agent_status": "done"}
+        agent = {"pane_id": "w1:p1", "completion_seq": 9, "agent_session": {"value": "s1"}}
+        note = {"w1:p1": {"seq": 9, "session": "s1", "at": time.time()}}
+
+        def status(a, reloads):
+            return self.g.with_agents([dict(mine)], [a], reloads)[0]["agent_status"]
+        self.assertEqual(status(agent, note), "idle", "done only with the reload's turn: read")
+        self.assertEqual(status(dict(agent, completion_seq=12), note), "done", "a turn since: news")
+        self.assertEqual(status(dict(agent, agent_session={"value": "s2"}), note), "done", "another session")
+        self.assertEqual(status(agent, {}), "done", "no reload noted")
+        with mock.patch.dict(os.environ, {"HERDR_PLUGIN_STATE_DIR": tempfile.mkdtemp()}):
+            reloadturns.save({"w1:p1": dict(note["w1:p1"], at=time.time() - reloadturns.KEEP - 1)})
+            self.assertEqual(reloadturns.load(), {}, "herdr numbers turns afresh after a restart: kept half a day")
+            reloadturns.save(note)
+            self.assertEqual(status(agent, None), "idle", "read from the state folder when not given")
+
+    def test_the_reload_turn_is_the_one_seen_after_it(self):
+        """settle() waits for each reload to finish and notes the turn herdr counted for it. herdr may not count it
+        at all (it missed the moment): then nothing is noted, and no later turn is taken for the reload's."""
+        import reloadturns
+        lists = [
+            [{"pane_id": "a", "agent_status": "working", "completion_seq": 5},
+             {"pane_id": "b", "agent_status": "idle", "completion_seq": 7}],
+            [{"pane_id": "a", "agent_status": "done", "completion_seq": 11, "agent_session": {"value": "sa"}},
+             {"pane_id": "b", "agent_status": "idle", "completion_seq": 7}],
+        ]
+        now = [100.0]
+
+        def agents():
+            return lists[0] if len(lists) == 1 else lists.pop(0)
+
+        def sleep(s):
+            now[0] += s
+        with mock.patch.dict(os.environ, {"HERDR_PLUGIN_STATE_DIR": tempfile.mkdtemp()}):
+            found = reloadturns.settle({"a": 5, "b": 7, "gone": 3}, agents, wait=10, clock=lambda: now[0], sleep=sleep)
+            self.assertEqual(found, {"a": {"seq": 11, "session": "sa", "at": found["a"]["at"]}})
+            self.assertLessEqual(now[0], 111, "b's reload made no turn: waited for it only as long as `wait`")
+            self.assertEqual(set(reloadturns.load(now=now[0])), {"a"}, "kept in the state folder")
+            self.assertEqual(reloadturns.settle({"x": 1}, lambda: [], clock=lambda: now[0], sleep=sleep), {},
+                             "herdr can't be read: nothing waited for")
 
     def test_real_agent_list_after_a_restart(self):
         """herdr 0.9.5's agent list, captured after a server restart: the grooveherdr had finished turns since

@@ -47,6 +47,7 @@ from datetime import date
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dirs  # noqa: E402
 import procs  # noqa: E402
+import reloadturns  # noqa: E402
 from common import load_json, read, role_of, roles_of, run, version_tuple  # noqa: E402,F401  (other scripts use them from here too)
 
 STATES = ("working", "blocked", "done", "idle", "unknown")  # herdr's own states, as the JSON report keeps them
@@ -179,12 +180,16 @@ def with_tabs(panes, workspaces, tabs):
     return panes
 
 
-def with_agents(panes, agents):
+def with_agents(panes, agents, reloads=None):
     """Add each agent's completion_seq (0 before its first finished turn: herdr leaves it out until then, and
-    resets it when the server restarts) and its herdr name to its pane."""
+    resets it when the server restarts) and its herdr name to its pane. A session that's done only with the turn a
+    grooveherdr `/reload-plugins` made is read (#189, reloadturns.py): `reloads` is that record, read when not given."""
     by_pane = {a.get("pane_id"): a for a in agents}
+    reloads = reloadturns.load() if reloads is None else reloads
     for p in panes:
         a = by_pane.get(p.get("pane_id"))
+        if a is not None and p.get("agent_status") == "done" and reloadturns.made(reloads.get(p.get("pane_id")), a):
+            p["agent_status"] = "idle"
         if a is not None:
             try:
                 p["completion_seq"] = int(a.get("completion_seq") or 0)
