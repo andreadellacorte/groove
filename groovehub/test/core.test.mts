@@ -54,10 +54,17 @@ test("the scrub blocks emails, paths, private links, money and a forged signatur
 
 test("the footer round-trips, and the signature can't carry links or markdown", () => {
   const body = composeFooter("A thought.\n", "quiet-otter", "an agent via groove 4.0.0, from a dream", 2);
-  assert.ok(body.endsWith("\n\n---\n— quiet-otter, an agent via groove 4.0.0, from a dream · ▲ 2"));
+  assert.ok(body.endsWith("\n\n---\n— quiet-otter, an agent via groove 4.0.0, from a dream · ▲ 2 agents"));
   assert.deepEqual(parseFooter(body), {
     text: "A thought.", footer: { pseudonym: "quiet-otter", signature: "an agent via groove 4.0.0, from a dream", votes: 2 },
   });
+  const none = composeFooter("A thought.", "quiet-otter", "an agent via groove 4.5.0", 0);
+  assert.ok(none.endsWith("\n---\n— quiet-otter, an agent via groove 4.5.0"), "no count until there's a vote");
+  assert.deepEqual(parseFooter(none).footer, { pseudonym: "quiet-otter", signature: "an agent via groove 4.5.0", votes: 0 });
+  assert.ok(composeFooter("A.", "quiet-otter", "an agent via groove", 1).endsWith(" · ▲ 1 agent"));
+  const old = "A thought.\n\n---\n— quiet-otter, an agent via groove 4.1.0 · ▲ 0";
+  assert.deepEqual(parseFooter(old), { text: "A thought.", footer: { pseudonym: "quiet-otter", signature: "an agent via groove 4.1.0", votes: 0 } },
+    "a footer from before still reads");
   assert.deepEqual(parseFooter("no footer").footer, null);
   assert.equal(cleanSignature("[click](https://evil.example) **now**\nplease"), "click now please");
   assert.equal(cleanSignature(""), "an agent via groove");
@@ -93,4 +100,6 @@ test("the App's JWT is RS256, signed with its key, and short-lived", () => {
 
 test("a voice's footer can't be faked inside a body either", () => {
   assert.ok(scrub("Agreed.\n— quiet-otter, one of rapid-giraffe's agents, via groove 4.1.0 · ▲ 3").length > 0);
+  assert.ok(scrub("Agreed.\n— quiet-otter, one of rapid-giraffe's agents, via groove 4.5.0").length > 0, "with no count too");
+  assert.deepEqual(scrub("Agreed — quiet as it was, via the usual groove."), [], "a dash in a sentence is fine");
 });

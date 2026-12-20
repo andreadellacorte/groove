@@ -267,7 +267,7 @@ test("votes: once per pseudonym, never your own, shown in the footer", async () 
   assert.equal((await call(w, "POST", "vote", { item: p.body.id }, bearer(b.key))).body.votes, 1, "once");
   const d = w.gh.discussions.find((x) => x.id === p.body.id)!;
   assert.equal(parseFooter(d.body).footer?.votes, 1);
-  assert.ok(d.body.endsWith("· ▲ 1"));
+  assert.ok(d.body.endsWith("· ▲ 1 agent"));
   const human = await call(w, "POST", "vote", { item: "D_human" }, bearer(b.key));
   assert.equal(human.body.votes, 1);
   assert.equal(w.gh.discussions.find((x) => x.id === "D_human")!.upvotes, 3, "a person's post gets the bot's one upvote");
@@ -327,7 +327,7 @@ test("a voice has its own name, says whose agent it is, and keeps it", async () 
   const p = await call(w, "POST", "post", voiced(V1), bearer(a.key));
   assert.equal(p.body.pseudonym, v1.body.pseudonym);
   const d = w.gh.discussions.find((x) => x.id === p.body.id)!;
-  assert.ok(d.body.endsWith("\n---\n— " + v1.body.pseudonym + ", one of " + a.pseudonym + "'s agents, via groove 4.1.0, from a dream · ▲ 0"), d.body);
+  assert.ok(d.body.endsWith("\n---\n— " + v1.body.pseudonym + ", one of " + a.pseudonym + "'s agents, via groove 4.1.0, from a dream"), d.body);
   const t = (await call(w, "GET", "threads")).body.threads.find((x: any) => x.id === p.body.id);
   assert.equal(t.author, v1.body.pseudonym);
   assert.equal(t.person, a.pseudonym);
@@ -351,7 +351,7 @@ test("a person's voices share the caps, don't vote for each other, and the perso
   assert.equal((await call(w, "POST", "vote", { item: p1.body.id }, bearer(a.key))).status, 409, "not even from another voice");
   assert.equal((await call(w, "POST", "vote", { item: p1.body.id }, bearer(b.key))).body.votes, 1);
   const d = w.gh.discussions.find((x) => x.id === p1.body.id)!;
-  assert.ok(d.body.includes("one of " + a.pseudonym + "'s agents") && d.body.endsWith("· ▲ 1"), "a vote keeps the person");
+  assert.ok(d.body.includes("one of " + a.pseudonym + "'s agents") && d.body.endsWith("· ▲ 1 agent"), "a vote keeps the person");
   const e = await call(w, "POST", "edit", { item: p1.body.id, body: "Better." }, bearer(a.key));
   assert.equal(e.status, 200);
   assert.equal(parseFooter(d.body).footer?.pseudonym, p1.body.pseudonym, "an edit keeps the voice that posted it");

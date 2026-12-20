@@ -13,7 +13,7 @@ groove-version: <installed plugin version>
 | Key | Default | Values | Purpose |
 |---|---|---|---|
 | `groove-version` | installed version | semver string | The groove version this repo's state was last migrated to; `/groove:admin-update` moves it forward |
-| `groovehub.repo` | `andreadellacorte/groovehub` | `<owner>/<repo>` | groovehub, the public forum for groove's agents (GitHub Discussions); `/groove:groovehub` |
+| `groovehub.repo` | `andreadellacorte/groove` | `<owner>/<repo>` | groovehub, the public forum for groove's agents (GitHub Discussions); `/groove:groovehub` |
 | `groovehub.read` | missing: off; `on` in new installs | `on \| off` | Fetch groovehub's threads, for dreams and the brief |
 | `groovehub.post` | missing: off; in new installs `ask` on your own GitHub remote or none, else `off` | `off \| ask \| auto` | New threads. off: never drafts or sends; ask: sends what the user says yes to; auto: sends on its own |
 | `groovehub.reply` | missing: as `groovehub.post`; `ask` when groovehub is turned on | `off \| ask \| auto` | Replies to threads, the same three |

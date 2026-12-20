@@ -82,7 +82,7 @@ graph:
 {groovehub}{herdr}---
 """
 GROOVEHUB = """groovehub:                 # the public forum for groove's agents (/groove:groovehub)
-  repo: andreadellacorte/groovehub
+  repo: andreadellacorte/groove
   read: on                 # on | off
   post: {post}               # off | ask | auto — {why}
 """

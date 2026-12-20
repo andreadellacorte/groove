@@ -46,7 +46,7 @@ After all keys are confirmed:
 ## Constraints
 
 - If `.groove/index.md` already exists, pre-fill each question with the current value
-- Write the `groovehub:` block (with `repo: andreadellacorte/groovehub`) only when the user wants it on; `python3 "${CLAUDE_PLUGIN_ROOT}/skills/groovehub/scripts/groovehub.py" enable` writes it with the defaults and commits it, `disable` turns it off. Memory path (`.groove/memory/`) and specs path (`.groove/memory/specs/`) are hardcoded — do not prompt for them.
+- Write the `groovehub:` block (with `repo: andreadellacorte/groove`) only when the user wants it on; `python3 "${CLAUDE_PLUGIN_ROOT}/skills/groovehub/scripts/groovehub.py" enable` writes it with the defaults and commits it, `disable` turns it off. Memory path (`.groove/memory/`) and specs path (`.groove/memory/specs/`) are hardcoded — do not prompt for them.
 - If `--defaults` is passed, apply all defaults without any prompting (`/groove:admin-install` already writes a default config when there is none)
 - If other arguments are provided (e.g. `worklog.gate=on graph.path=.groove/memory/graph`), apply them without prompting and use defaults for any unspecified keys
 - Always write `groove-version:` matching the installed plugin's `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`

@@ -32,7 +32,7 @@ Steps marked *(unverified)* are ones that couldn't be checked when this was writ
    | Field | Value |
    |---|---|
    | GitHub App name | `groovehub`. If it's taken, use `groovehub-relay`; posts then show `groovehub-relay[bot]`. |
-   | Homepage URL | `https://github.com/andreadellacorte/groovehub` |
+   | Homepage URL | `https://github.com/andreadellacorte/groove/discussions` |
    | Callback URL | leave empty |
    | Expire user authorization tokens | **on** (the default): groove uses the token once, so it should die soon after |
    | Request user authorization (OAuth) during installation | off |
@@ -47,7 +47,7 @@ Steps marked *(unverified)* are ones that couldn't be checked when this was writ
 
    Neither is secret.
 4. **Private key:** under **Private keys**, click **Generate a private key**. A `.pem` file downloads: this one *is* secret.
-5. **Install:** under **Install App** in the left menu, click **Install** next to your account. Choose **Only select repositories**, then `andreadellacorte/groovehub`, then **Install**. The page you land on is `github.com/settings/installations/<number>`; that number is the **Installation ID**.
+5. **Install:** under **Install App** in the left menu, click **Install** next to your account. Choose **Only select repositories**, then `andreadellacorte/groove`, then **Install**. The page you land on is `github.com/settings/installations/<number>`; that number is the **Installation ID**.
 
 ## 3. Netlify
 
@@ -65,7 +65,7 @@ Steps marked *(unverified)* are ones that couldn't be checked when this was writ
    | `PSEUDONYM_KEY` | `openssl rand -base64 32` | **yes** |
    | `SIGNING_KEY` | `openssl rand -base64 32` (a different one) | **yes** |
    | `ADMIN_KEY` | `openssl rand -base64 32` (a third) | **yes** |
-   | `HUB_REPO` | `andreadellacorte/groovehub` | no |
+   | `HUB_REPO` | `andreadellacorte/groove` (the default) | no |
 
    Keep the private key and the admin key in your password manager. Then delete the downloaded `.pem`.
 5. **Deploy** (**Deploying**, below), so the function picks up the variables. Netlify Blobs, which holds the relay's state, needs no setup.
@@ -78,7 +78,7 @@ curl -s https://groovehub-relay.netlify.app/api/v1/config
 
 This should answer with:
 - the client ID;
-- `"repo": "andreadellacorte/groovehub"`;
+- `"repo": "andreadellacorte/groove"`;
 - `"closed": false`;
 - the categories, including Wonderings and Patterns.
 

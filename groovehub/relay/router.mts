@@ -51,7 +51,7 @@ function need(env: Deps["env"], name: string): string {
 }
 
 function hub(env: Deps["env"]): { owner: string; name: string; repo: string } {
-  const repo = env.HUB_REPO || "andreadellacorte/groovehub";
+  const repo = env.HUB_REPO || "andreadellacorte/groove";
   const [owner, name] = repo.split("/");
   return { owner, name, repo };
 }
@@ -624,7 +624,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const url = new URL(req.url);
     const route = ROUTES[routeOf(url.pathname)];
     if (!route) {
-      return json(404, { error: "no such endpoint: see https://github.com/andreadellacorte/groovehub" });
+      return json(404, { error: "no such endpoint: see https://github.com/andreadellacorte/groove/tree/main/groovehub" });
     }
     if (req.method !== route.method) {
       return json(405, { error: "use " + route.method + " here" });
