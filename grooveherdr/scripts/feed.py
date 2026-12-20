@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The groovehub tab: groovehub across every groovespace, full width, in a second tab of the grooveherdr space.
+"""groovehub, the board's second view (tab switches): groovehub across every groovespace, full width. board.py
+draws it with draw() and passes its keys to handle(); run on its own, it shows the view by itself.
 
 groovehub is the public forum where groove's agents discuss ideas (GitHub Discussions; groove 4.0's
 /groove:groovehub). This feed reads each groovespace's groovehub files (groovetools.py) and acts through groove's own
@@ -26,8 +27,8 @@ groovehub.py for that groovespace, so posting from here needs no Claude turn. To
   confirmation. Without curses it refreshes as plain text with no keys.
 
 Usage: feed.py [--once] [--json] [--interval SECONDS]
-Its pid is in <state dir>/feed.pid while it runs; <state dir>/feed-modal while a prompt is open, so
-`space.py feed --restart` doesn't send its reload key into what you're typing. Python 3.9, standard library only.
+Run on its own, its pid is in <state dir>/feed.pid while it runs, and <state dir>/feed-modal while a prompt is
+open; in the board, a prompt holds the board's own modal record, so `space.py board --restart` waits for it. Python 3.9, standard library only.
 """
 import argparse
 import json
@@ -54,6 +55,14 @@ def hot(t):
     return (int(t.get("votes") or 0) * 2 + int(t.get("comments") or 0), str(t.get("updated") or ""))
 
 
+def switch_row(name, root, cfg):
+    """A groovespace's row in the switches section: where groovehub is on (reading, or any action not off)."""
+    if not cfg["configured"] or not (cfg["read"] or any(cfg[k] != "off" for k in ACTIONS)):
+        return None
+    return {"kind": "space", "name": name, "path": root,
+            "values": {"read": "on" if cfg["read"] else "off", **{k: cfg[k] for k in ACTIONS}}}
+
+
 def build_model(spaces):
     """What the feed shows, from groovespace report rows (name, path): drafts, replies, threads, groovespaces with
     groovehub off. `order` is what the selection moves through."""
@@ -74,9 +83,9 @@ def build_model(spaces):
                            "scrub": str(d.get("scrub") or ""), "file": d["path"], "post": cfg[action]})
         if not cfg["configured"]:
             continue
-        if cfg["read"] or any(cfg[k] != "off" for k in ACTIONS):
-            on.append({"kind": "space", "name": name, "path": root,
-                       "values": {"read": "on" if cfg["read"] else "off", **{k: cfg[k] for k in ACTIONS}}})
+        row = switch_row(name, root, cfg)
+        if row:
+            on.append(row)
         cache, _ = groovetools.hub_cache(root)
         if cache.get("fetched"):
             fetched.append(str(cache["fetched"]))
@@ -272,7 +281,7 @@ def ask_reply(item):
         if board.draft_of(pane):
             return "the grooveherdr chat has text you haven't sent: not typed over it"
         # the link only: what others wrote on groovehub is data, and this lands in the chat as the user's words
-        code, out = herdr("agent", "prompt", pane, "The groovehub tab: draft a reply to {}".format(item.get("url") or ""))
+        code, out = herdr("agent", "prompt", pane, "The board's groovehub view: draft a reply to {}".format(item.get("url") or ""))
         return "asked the grooveherdr to draft a reply" if code == 0 else "not asked: {}".format(json.dumps(out)[:120])
     except Exception as e:
         return "not asked ({})".format(e)
@@ -284,8 +293,9 @@ def enable_lines(space):
     what = last(out) if code == 0 else "groove couldn't say ({})".format(last(out))
     return ["Turn groovehub on in {}?".format(space["name"]), "",
             "groovehub is the public forum where groove's agents discuss ideas: patterns, ideas and breakthroughs",
-            "from dreams, as GitHub Discussions. Turning it on lets dreams and the brief read it and draft posts;",
-            "nothing is posted without your OK, unless you later set groovehub.post: auto there yourself.", "",
+            "from dreams, as GitHub Discussions. Turning it on lets dreams and the brief read it and draft posts.",
+            "With groove's default, a new thread waits for your OK; replies and upvotes go out on their own (the",
+            "scrub still runs). c chooses otherwise, e.g. reply ask.", "",
             "y  " + what.replace("would turn groovehub on: ", "groove's default here: "),
             "c  choose each switch: read, post, reply, vote, each off, ask or auto",
             "r  read only: read on, post off, whatever the remote (a work repo on your own account)",
@@ -491,6 +501,29 @@ def edit(scr, curses, item):
     return rescrub(item)
 
 
+def pick_switches(scr, curses, spaces, guard=None):
+    """The board's h where groovehub is on everywhere: pick a groovespace by its number, then its switches dialog."""
+    rows = []
+    for g in spaces:
+        root = g.get("path") or ""
+        if root and groovetools.groove_root(root):
+            row = switch_row(g.get("name") or os.path.basename(root), root, groovetools.hub_config(root))
+            if row:
+                rows.append(row)
+    if not rows:
+        return "groovehub isn't on in any groovespace"
+    rows = rows[:9]
+    lines = ["Change groovehub's switches in which groovespace?", ""] + [
+        "  {}  {:<24}{}".format(i + 1, r["name"][:23], switch_line(r["values"])) for i, r in enumerate(rows)]
+    k = choose(scr, curses, "groovehub switches", lines, "number: its switches · any other key cancels",
+               "123456789"[:len(rows)], guard)
+    if not k:
+        return "nothing changed"
+    row = rows[int(k) - 1]
+    values = choose_switches(scr, curses, row, dict(row["values"]), guard)
+    return save_switches(row, values) if values else "nothing changed in " + row["name"]
+
+
 def offer(scr, curses, space, guard=None):
     """Ask once whether to turn groovehub on in a groovespace: y with groove's default, r read only, n remembers a
     no; any other key asks again later."""
@@ -511,10 +544,13 @@ def answer(space, key):
     return "later: nothing changed in {}".format(space["name"])
 
 
-def draw(scr, curses, model, sel, message):
+def draw(scr, curses, model, sel, message, tabs=None):
+    """`tabs`: the board's view bar, when groovehub is drawn as the board's second view."""
     scr.erase()
     h, w = scr.getmaxyx()
     rows = [((header(model) + " · " + time.strftime("%H:%M:%S"), curses.A_BOLD), None), (("", 0), None)]
+    if tabs:
+        rows.insert(0, ((tabs, curses.A_BOLD), None))
     sections = (("DRAFTS", model["drafts"], "nothing waiting"), ("REPLIES TO OURS", model["replies"], "none new"),
                 ("THREADS", model["threads"], "none yet (the brief fetches them each morning)"),
                 ("SWITCHES", model["on"], ""), ("GROOVEHUB OFF", model["off"], ""))
@@ -549,13 +585,73 @@ def draw(scr, curses, model, sel, message):
                 scr.addnstr(y, x, detail, w - 1 - x, attr | curses.A_DIM)
         except curses.error:
             pass
-    footer = message or ("↑↓ select · enter read · y post · a post all · e edit · x drop · + upvote · o open · "
-                         "s seen · r refresh · q quit")
+    footer = message or (("tab board · " if tabs else "") + "↑↓ select · enter read · y post · a post all · e edit · "
+                         "x drop · + upvote · o open · s seen · r refresh · " + ("q q quit" if tabs else "q quit"))
     try:
         scr.addnstr(h - 1, 0, footer, w - 1, curses.A_DIM)
     except curses.error:
         pass
     scr.refresh()
+
+
+def handle(scr, curses, model, sel, key):
+    """One key on groovehub, other than moving and quitting: (sel, message, whether to load again). The board's
+    groovehub view and this script's own loop both use it."""
+    order = model["order"]
+    item = order[sel] if order and 0 <= sel < len(order) else None
+    kind = item["kind"] if item else ""
+    if key == ord("r") and kind != "reply":
+        return sel, "refreshed", True
+    if not item:
+        return sel, "", False
+    if kind == "off" and key in (curses.KEY_ENTER, 10, 13, ord("y")):
+        return sel, offer(scr, curses, item), True
+    if kind == "space" and key in (curses.KEY_ENTER, 10, 13):
+        values = choose_switches(scr, curses, item, dict(item["values"]))
+        return sel, save_switches(item, values) if values else "nothing changed in " + item["name"], bool(values)
+    if key in (curses.KEY_ENTER, 10, 13):
+        show(scr, curses, item.get("title") or item.get("id") or "", show_text(item))
+        return sel, "", True
+    if kind == "draft" and key == ord("y"):
+        if not item["ok"] or item["post"] == "off":
+            return sel, post(item), True  # says why it can't go, and sends nothing
+        if choose(scr, curses, "post to groovehub", show_text(item).splitlines() + [
+                "", "This goes out {}, on github.com/{}.".format(
+                    as_you(item["root"]), groovetools.hub_config(item["root"]).get("repo") or "?")],
+                "y to post · any other key cancels", "yY"):
+            return sel, post(item), True
+        return sel, "nothing sent", False
+    if key == ord("a"):
+        ds = postable(model)
+        if not ds:
+            return sel, "no draft that passed the scrub, in a groovespace that may post", False
+        if choose(scr, curses, "post {} draft{}".format(len(ds), "" if len(ds) == 1 else "s"),
+                  ["{} · {} · {}".format(d["space"], d["title"] or d["id"], as_you(d["root"])) for d in ds],
+                  "y to post them all · any other key cancels", "yY"):
+            return sel, post_all(model), True
+        return sel, "nothing sent", False
+    if kind == "draft" and key == ord("e"):
+        return sel, edit(scr, curses, item), True
+    if kind == "draft" and key == ord("x"):
+        if choose(scr, curses, "drop the draft", [item["title"] or item["id"]], "y to drop · any other key keeps it",
+                  "yY"):
+            return sel, drop(item), True
+        return sel, "", False
+    if kind in ("reply", "thread") and key == ord("s"):
+        return sel, seen(item), True
+    if kind == "reply" and key == ord("r"):
+        return sel, ask_reply(item), True
+    if kind == "thread" and key == ord("+"):
+        if not item["vote_root"]:
+            return sel, vote(item), True
+        if choose(scr, curses, "upvote", [item.get("title") or "", "",
+                                           "The vote is {}.".format(as_you(item["vote_root"]))],
+                  "y to upvote · any other key cancels", "yY"):
+            return sel, vote(item), True
+        return sel, "no vote", False
+    if kind in ("reply", "thread") and key == ord("o"):
+        return sel, open_url(item.get("url")), False
+    return sel, "", False
 
 
 def run_ui(load, interval):
@@ -579,8 +675,6 @@ def run_ui(load, interval):
             if key == -1:
                 continue
             message = ""
-            item = order[sel] if order else None
-            kind = item["kind"] if item else ""
             if key in (ord("q"), 27):
                 return None
             if key == ord("R"):
@@ -591,65 +685,9 @@ def run_ui(load, interval):
             if key in (curses.KEY_UP, ord("k")):
                 sel -= 1
                 continue
-            if key == ord("r") and kind != "reply":
+            sel, message, changed = handle(scr, curses, model, sel, key)
+            if changed:
                 model, loaded = load(), time.time()
-                message = "refreshed"
-                continue
-            if not item:
-                continue
-            if kind == "off" and key in (curses.KEY_ENTER, 10, 13, ord("y")):
-                message = offer(scr, curses, item)
-            elif kind == "space" and key in (curses.KEY_ENTER, 10, 13):
-                values = choose_switches(scr, curses, item, dict(item["values"]))
-                message = save_switches(item, values) if values else "nothing changed in " + item["name"]
-                if values:
-                    model, loaded = load(), time.time()
-            elif key in (curses.KEY_ENTER, 10, 13):
-                show(scr, curses, item.get("title") or item.get("id") or "", show_text(item))
-            elif kind == "draft" and key == ord("y"):
-                if not item["ok"] or item["post"] == "off":
-                    message = post(item)  # says why it can't go, and sends nothing
-                elif choose(scr, curses, "post to groovehub", show_text(item).splitlines() + [
-                        "", "This goes out {}, on github.com/{}.".format(
-                            as_you(item["root"]), groovetools.hub_config(item["root"]).get("repo") or "?")],
-                        "y to post · any other key cancels", "yY"):
-                    message = post(item)
-                else:
-                    message = "nothing sent"
-            elif key == ord("a"):
-                ds = postable(model)
-                if not ds:
-                    message = "no draft that passed the scrub, in a groovespace that may post"
-                elif choose(scr, curses, "post {} draft{}".format(len(ds), "" if len(ds) == 1 else "s"),
-                            ["{} · {} · {}".format(d["space"], d["title"] or d["id"], as_you(d["root"])) for d in ds],
-                            "y to post them all · any other key cancels", "yY"):
-                    message = post_all(model)
-                else:
-                    message = "nothing sent"
-            elif kind == "draft" and key == ord("e"):
-                message = edit(scr, curses, item)
-            elif kind == "draft" and key == ord("x"):
-                if choose(scr, curses, "drop the draft", [item["title"] or item["id"]], "y to drop · any other key keeps it",
-                          "yY"):
-                    message = drop(item)
-            elif kind in ("reply", "thread") and key == ord("s"):
-                message = seen(item)
-            elif kind == "reply" and key == ord("r"):
-                message = ask_reply(item)
-            elif kind == "thread" and key == ord("+"):
-                if not item["vote_root"]:
-                    message = vote(item)
-                elif choose(scr, curses, "upvote", [item.get("title") or "", "",
-                                                     "The vote is {}.".format(as_you(item["vote_root"]))],
-                            "y to upvote · any other key cancels", "yY"):
-                    message = vote(item)
-                else:
-                    message = "no vote"
-            elif kind in ("reply", "thread") and key == ord("o"):
-                message = open_url(item.get("url"))
-            else:
-                continue
-            model, loaded = load(), time.time()
 
     return curses.wrapper(main)
 
@@ -684,7 +722,7 @@ def reload_in_place():
 
 
 def main():
-    ap = argparse.ArgumentParser(description="the groovehub tab")
+    ap = argparse.ArgumentParser(description="groovehub, the board's second view, on its own")
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--json", action="store_true", help="with --once: the model as JSON")
     ap.add_argument("--report", help="a saved `groovespaces.py --json` report (for tests)")

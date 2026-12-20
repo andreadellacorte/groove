@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""grooveherdr's reach into groove 4.0's dreams and groovehub, for the watch, the brief, the board and the
-groovehub tab.
+"""grooveherdr's reach into groove 4.0's dreams and groovehub, for the watch, the brief and the board
+(both its views).
 
 grooveherdr can't import groove's code (each plugin installs on its own). Where a file is enough it reads groove's
 files itself: dream entries (.groove/memory/dreams/YYYY-MM-DD.md), groovehub's drafts and caches
@@ -17,7 +17,7 @@ groovespace whose groove has no dream.py (before 4.0) shows none of this.
   hub PATH [--json]              groovehub's counts for a groovespace, from its files
   dreams PATH [--since DATE] [--json]   its open dream entries
   off [--json]                   groovespaces with groove 4.0 where groovehub is off and nobody said no to it
-  decline PATH                   remember a no: the board and the groovehub tab stop asking for that groovespace
+  decline PATH                   remember a no: the board stops asking for that groovespace
   ask-again [PATH]               forget a no (every one, without PATH)
 
 The declines live in <state dir>/groovehub-declined.json. Python 3.9, standard library only.
@@ -118,15 +118,16 @@ def run_groove(root: str, script: str, *args: str, timeout: float = 120) -> Tupl
 
 def hub_config(root: str) -> Dict[str, Any]:
     """The `groovehub:` block of .groove/index.md: {"configured", "read", "post", "reply", "vote", "repo", "account"}.
-    A missing key is off, except groove 4.2's: a missing reply follows post, a missing vote is auto unless post is
-    off. With no account, posts go through groovehub's relay (groove 4.0), never as the user's own login."""
+    A missing key is off, except groove 4.2's: a missing vote is auto unless post is off, and a missing reply follows
+    post (groove 4.6 and later: auto unless post is off, as vote). With no account, posts go through groovehub's relay (groove 4.0), never as the user's own login."""
     out: Dict[str, Any] = {"configured": False, "read": False, "post": "off", "reply": "off", "vote": "off", "repo": "",
                            "account": ""}
     text = read(os.path.join(root or "", ".groove", "index.md"))
     front = re.match(r"\ufeff?---[ \t]*\n(.*?)\n---", text, re.S)
     if not front:
         return out
-    m = re.search(r"^groovehub:[ \t]*([^\n#]*)(?:#.*)?\n((?:[ \t]+.*\n?)*)", front.group(1) + "\n", re.M)
+    head = front.group(1)
+    m = re.search(r"^groovehub:[ \t]*([^\n#]*)(?:#.*)?\n((?:[ \t]+.*\n?)*)", head + "\n", re.M)
     if not m or not (m.group(1).strip() or m.group(2).strip()):
         return out
     out["configured"] = True
@@ -143,7 +144,9 @@ def hub_config(root: str) -> Dict[str, Any]:
         elif kv.group(1) in ("repo", "account"):
             out[kv.group(1)] = kv.group(2).split(" #")[0].strip().strip("'\"")
     out["post"] = given.get("post", "off")
-    out["reply"] = given.get("reply", out["post"])
+    since = re.search(r"^groove-version:[ \t]*['\"]?(\d+)\.(\d+)", head, re.M)
+    newer = since is not None and (int(since.group(1)), int(since.group(2))) >= (4, 6)
+    out["reply"] = given.get("reply", ("off" if out["post"] == "off" else "auto") if newer else out["post"])
     out["vote"] = given.get("vote", "off" if out["post"] == "off" else "auto")
     return out
 

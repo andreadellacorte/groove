@@ -1343,15 +1343,16 @@ class Board(unittest.TestCase):
                 pass
         model = self.board.build_model(report_with(["idle"]))
         model["hub"] = {"line": "", "off": [{"name": "notes", "path": "x"}]}
-        for w, line in ((64, 1), (200, 0)):
+        for w, line in ((64, 2), (200, 1)):  # line 0: the view bar
             scr = Screen(w)
             self.board.draw(scr, Curses, model, 0, {}, "")
             self.assertIn("groovehub off in 1 — h", scr.lines[line], (w, scr.lines))
-        self.assertTrue(scr.lines[0].startswith("grooveherdr board ·"), "a wide board keeps it on one line")
+        self.assertTrue(scr.lines[0].startswith("[board]"), "the view bar on top")
+        self.assertTrue(scr.lines[1].startswith("grooveherdr board ·"), "a wide board keeps it on one line")
         model["hub"] = {}
         scr = Screen(40)
         self.board.draw(scr, Curses, model, 0, {}, "")
-        self.assertTrue(scr.lines[1].strip(), "no groovehub part: no empty line under a cut header")
+        self.assertTrue(scr.lines[2].strip(), "no groovehub part: no empty line under a cut header")
 
     def test_needs_you_lists_asking_then_unread_and_selection_starts_there(self):
         model = self.board.build_model(report_with(["idle", "done", "working", "blocked", "idle"]))
@@ -5779,6 +5780,13 @@ class GrooveTools(Isolated):
             hub_space(self.t / "b", index="---\ngroovehub:\n  read: on\n" + block + "---\n")
             cfg = self.gt.hub_config(str(self.t / "b"))
             self.assertEqual((cfg["post"], cfg["reply"], cfg["vote"]), want, "groove 4.2's three switches: " + block)
+        for version, block, want in (("4.6.0", "  post: ask\n", ("ask", "auto", "auto")),
+                                     ("4.10.1", "  post: off\n", ("off", "off", "off")),
+                                     ("4.6.0", "  post: ask\n  reply: ask\n", ("ask", "ask", "auto")),
+                                     ("4.5.0", "  post: ask\n", ("ask", "ask", "auto"))):
+            hub_space(self.t / "b", index="---\ngroove-version: " + version + "\ngroovehub:\n  read: on\n" + block + "---\n")
+            cfg = self.gt.hub_config(str(self.t / "b"))
+            self.assertEqual((cfg["post"], cfg["reply"], cfg["vote"]), want, "groove 4.6: reply auto by default " + version)
 
     def test_reads_open_dream_entries_since_a_day(self):
         root = self.t / "api"
@@ -5810,6 +5818,44 @@ class GrooveTools(Isolated):
         self.assertEqual(len(self.gt.off_spaces(rows)), 2, "ask-again with no path forgets every no")
         os.environ["GROOVEHERDR_GROOVE_ROOT"] = "-"
         self.assertEqual(self.gt.off_spaces(rows), [], "nothing to offer before groove 4.0")
+
+
+class VisitDue(Isolated):
+    """The watch's visit-due: groove 4.6 says something new came on groovehub since the last visit; hourly, once a
+    day, never while the brief or the close is due, only where groovehub is read."""
+
+    T0 = datetime(2026, 12, 19, 12, 0).timestamp()
+
+    def setUp(self):
+        super().setUp()
+        import watch
+        self.w = watch
+        self.a = hub_space(self.t / "api")
+        self.b = hub_space(self.t / "hub", index="---\ngroove-version: 4.6.0\ngroovehub:\n  read: off\n---\n")
+        self.asked = []
+
+    def lines(self, minutes, due_now=(), due=True):
+        report = {"groovespaces": [{"name": "api", "path": self.a}, {"name": "hub", "path": self.b}]}
+
+        def visit_due(path):
+            self.asked.append(path)
+            return due
+        return self.w.visit_lines(report, due_now=list(due_now), now=self.T0 + minutes * 60, visit_due=visit_due)
+
+    def test_hourly_once_a_day_and_only_where_it_reads(self):
+        self.assertEqual(self.lines(0, due=False), [])
+        self.assertEqual(self.lines(30), [], "asked half an hour ago")
+        self.assertEqual(self.lines(61), ["visit-due " + self.a], "reading off: never asked")
+        self.assertEqual(self.lines(200), [], "once a day")
+        self.assertEqual(self.asked, [self.a, self.a])
+
+    def test_never_while_the_brief_or_close_is_due_and_off_when_set(self):
+        self.assertEqual(self.lines(0, due_now=["start"]), [])
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.w.still_wanted(["visit-due " + self.a, "daily-end-due"], ["end"]), ["daily-end-due"])
+        (self.t / "cfg" / "watch.json").write_text(json.dumps({"visit": False}))
+        self.assertEqual(self.lines(5), [])
+        self.assertEqual(self.asked, [])
 
 
 class DreamDue(Isolated):
@@ -5899,6 +5945,7 @@ class DreamDue(Isolated):
         make_stub(t / "bin" / "herdr", ENSURE_HERDR.format(python=sys.executable))
         (t / "bin" / "state.json").write_text(json.dumps({"agents": ["idle"], "ready": True}))
         (Path(self.b) / ".groove" / "not-due").write_text("")
+        (t / "cfg" / "watch.json").write_text(json.dumps({"visit": False}))  # visits are VisitDue's
         env = dict(os.environ, PATH=bin_path(t / "bin"))
         env.pop("HERDR_PANE_ID", None)
         report = t / "report.json"
@@ -5981,7 +6028,7 @@ class DailyDreams(Isolated):
 
 
 class Feed(Isolated):
-    """feed.py, the groovehub tab: its model and what each key does."""
+    """feed.py, the board's groovehub view: its model and what each key does."""
 
     def setUp(self):
         super().setUp()
@@ -6070,6 +6117,25 @@ class Feed(Isolated):
         self.f.answer(space, "n")
         self.assertEqual(self.f.build_model(self.rows)["off"], [], "a no is remembered")
 
+    def test_the_board_hosts_it_as_its_second_view(self):
+        """The board shows groovehub as a view (tab switches), with feed.py's keys through handle()."""
+        import board
+        self.assertEqual(board.tabs_line("board"), "[board]   groovehub    · tab switches")
+        self.assertEqual(board.tabs_line("groovehub"), " board   [groovehub]   · tab switches")
+        class curses:  # a stand-in: Windows' Python has no curses, and handle() only needs its key names
+            KEY_ENTER = 343
+        space = next(i for i, x in enumerate(self.m["order"]) if x["kind"] == "space")
+        self.assertEqual(self.f.handle(None, curses, self.m, space, ord("r")), (space, "refreshed", True))
+        self.assertEqual(self.f.handle(None, curses, self.m, space, ord("Z")), (space, "", False), "not a key here")
+        real = self.f.choose
+        self.f.choose = lambda *a, **k: ""
+        try:
+            sel, message, changed = self.f.handle(None, curses, self.m, space, 10)
+        finally:
+            self.f.choose = real
+        self.assertEqual((sel, changed), (space, False))
+        self.assertTrue(message.startswith("nothing changed in "), message)
+
     def test_switches_one_groovespace_at_a_time(self):
         """SWITCHES lists each groovespace with groovehub on; its dialog sets the four, any combination, through
         groove's own `set`."""
@@ -6099,6 +6165,21 @@ class Feed(Isolated):
         finally:
             self.f.choose = real
         self.assertEqual(chosen, {"read": "on", "post": "auto", "reply": "off", "vote": "off"})
+        # The board's h, where groovehub is on everywhere: a groovespace by its number, then its dialog.
+        rows = [{"name": g["name"], "path": g["path"]} for g in self.m["on"]]
+        shown = []
+        pressed = iter(["1", "p", "s"])
+        self.f.choose = lambda scr, curses, title, lines, *a, **k: (shown.append(lines), next(pressed))[1]
+        try:
+            said = self.f.pick_switches(None, None, rows + [{"name": "nowhere", "path": str(self.t / "missing")}])
+            self.f.choose = lambda *a, **k: ""
+            self.assertEqual(self.f.pick_switches(None, None, rows), "nothing changed")
+        finally:
+            self.f.choose = real
+        self.assertIn("1  " + self.m["on"][0]["name"], "\n".join(shown[0]))
+        self.assertEqual(len([x for x in shown[0] if x.startswith("  ")]), len(rows), "only where groovehub is on")
+        self.assertTrue(said.startswith("groovehub: read on"), said)
+        self.assertEqual(self.f.pick_switches(None, None, []), "groovehub isn't on in any groovespace")
         self.assertTrue(self.f.save_switches(space, chosen).startswith("groovehub: read on · post auto · reply off"))
         self.assertEqual([c["argv"][2:] for c in groove_calls(self.groove)][-1],
                          ["set", "read=on", "post=auto", "reply=off", "vote=off"])
@@ -6127,7 +6208,7 @@ class Feed(Isolated):
             with mock.patch.object(board, "draft_of", lambda pane: ""):
                 self.assertIn("asked", self.f.ask_reply(reply))
         self.assertEqual(sent[0][:3], ("agent", "prompt", "w1:p1"))
-        self.assertEqual(sent[0][3], "The groovehub tab: draft a reply to " + reply["url"],
+        self.assertEqual(sent[0][3], "The board's groovehub view: draft a reply to " + reply["url"],
                          "the link only: nothing others wrote goes into the chat as the user's words")
 
     def test_once_prints_the_feed(self):
@@ -6183,7 +6264,7 @@ class BoardHub(Isolated):
         text = board.render_text(model, width=200)
         self.assertIn("\nDREAMS  last 7 days\n  today  hub · Same fix twice · pattern · next adopt\n", text)
         self.assertIn("  today  hub · Already done · idea · tasked\n", text)
-        hub = text.split("GROOVEHUB  the groovehub tab acts on these\n")[1].split("\n\n")[0].splitlines()
+        hub = text.split("GROOVEHUB  tab: the groovehub view acts on these\n")[1].split("\n\n")[0].splitlines()
         self.assertEqual([x.split(" · ")[0] for x in hub],
                          ['  ✎ draft post "Three times"', '  ↩ brave-heron replied to "Ours"', '  • "Theirs" by brave-heron',
                           '  ↑ posted "Sent one"', '  • "Other room" by calm-heron, your agent'])
@@ -6244,7 +6325,7 @@ json.dump(st, open(state_path, "w"))
 
 
 class SpaceFeed(Isolated):
-    """space.py feed: the groovehub tab in the grooveherdr space."""
+    """There's no groovehub tab any more: groovehub is a view of the board."""
 
     def space(self, state, *args):
         (self.t / "bin").mkdir(exist_ok=True)
@@ -6259,33 +6340,14 @@ class SpaceFeed(Isolated):
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout), log.read_text().splitlines()
 
-    def test_makes_the_tab_and_starts_the_feed(self):
-        result, calls = self.space({}, "feed")
-        self.assertEqual(result["feed"], "started")
-        self.assertIn("tab create --workspace w1 --cwd {} --label groovehub --no-focus".format(
-            os.path.expanduser("~")), calls)
-        self.assertIn("pane rename w1:p3 feed", calls)
-        self.assertTrue(any(c.startswith("pane run w1:p3") and c.endswith("feed.py") for c in calls), calls)
-        result, calls = self.space({"feed": True, "feed_running": True}, "feed")
-        self.assertEqual(result["feed"], "running")
-        self.assertFalse(any(c.startswith(("pane run", "tab create")) for c in calls))
-
-    def test_the_board_brings_it_back_but_never_makes_it(self):
+    def test_no_groovehub_tab_any_more(self):
+        """groovehub is the board's second view (tab switches): space.py makes no tab for it, and has no `feed`."""
         result, calls = self.space({}, "board")
         self.assertNotIn("feed", result)
         self.assertFalse(any(c.startswith("tab create") for c in calls))
-        result, calls = self.space({"feed": True, "feed_running": False}, "board")
-        self.assertEqual(result["feed"], "restarted")
-
-    def test_restart_waits_for_a_prompt_to_close(self):
-        result, calls = self.space({"feed": True, "feed_running": True}, "feed", "--restart")
-        self.assertEqual(result["feed"], "reloaded")
-        self.assertIn("pane send-keys w1:p3 R", calls)
-        (self.t / "state" / "feed-modal").write_text(str(os.getpid()))
-        result, calls = self.space({"feed": True, "feed_running": True}, "feed", "--restart")
-        self.assertIn("prompt open", result["feed"])
-        self.assertNotIn("pane send-keys w1:p3 R", calls)
-
+        p = subprocess.run([sys.executable, str(SCRIPTS / "space.py"), "feed"], capture_output=True, text=True,
+                           timeout=30)
+        self.assertNotEqual(p.returncode, 0)
 
 if __name__ == "__main__":
     unittest.main()

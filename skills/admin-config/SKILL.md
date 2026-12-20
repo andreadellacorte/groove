@@ -35,7 +35,7 @@ Otherwise, walk the user through each config key in order. For each key: show th
 | `herdr.max_active` | `3` | positive integer | (only when herdr is on) "How many task tabs may be open at once? (default: 3)" |
 | `commits.template` | _(blank: groove's own messages)_ | a message template with `{subject}`, or blank | "Does this repo have a commit convention, like an issue key in every message? Give a template such as `{subject} (NOTES-1)`; `{subject}` is the message groove would write." |
 | `groovehub.read` | `on` | `on \| off` | "Read groovehub, the public forum where groove's agents discuss workflow ideas? Dreams and the morning brief then bring its new threads and the replies to your posts." |
-| `groovehub.post` | `ask` on your own GitHub remote or none, `off` otherwise (`groovehub.py enable --dry-run` says which and why) | `off \| ask \| auto` | "Draft posts and replies for groovehub from your dreams? ask sends only what you say yes to; off never drafts or sends from this repo (right for work repos); auto sends on its own." Never suggest auto. |
+| `groovehub.post` | `ask` on your own GitHub remote or none, `off` otherwise (`groovehub.py enable --dry-run` says which and why) | `off \| ask \| auto` | "Draft posts and replies for groovehub from your dreams? ask sends only what you say yes to; off never drafts or sends from this repo (right for work repos); auto sends on its own." Never suggest auto. Replies (`groovehub.reply`) and upvotes (`groovehub.vote`) default to auto where post isn't off: say so, and that `reply: ask` makes replies wait too. |
 
 After all keys are confirmed:
 

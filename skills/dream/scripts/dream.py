@@ -30,10 +30,12 @@ An entry's ID is <date>#<n> (2026-12-19#1).
   write --file PATH [--replace]
         check a dream (every entry has a kind and a next step; status defaults to open), save it as today's and
         commit it alone. A second dream the same day needs --replace.
-  list [--open] [--json]       every entry of every dream, newest first
+  list [--open] [--next STEP] [--days N] [--json]
+                               every entry of every dream, newest first; --open: still open; --next post: only those
+                               whose next step is post; --days 7: only the last week's dreams
   show ID                      one entry
   mark ID STATUS...            set an entry's status (adopted, tasked GRV-1, drafted <id>, posted, dropped,
-                               open) and commit the dream alone
+                               kept: too close to the record to post, open) and commit the dream alone
   adopt ID --text TEXT         put TEXT in AGENTS.md's adopted lessons (the groove:learned block), mark the entry
                                adopted, and commit both alone. The user confirms TEXT first.
   due [--json]                 exit 0 when a dream is due here (new records since the last dream, none today)
@@ -430,12 +432,14 @@ def cmd_write(root: str, a: argparse.Namespace) -> None:
 
 
 def cmd_list(root: str, a: argparse.Namespace) -> None:
-    found = [e for e in all_entries(root) if not a.open or e["status"] in ("", "open")]
+    since = (datetime.date.today() - datetime.timedelta(days=a.days - 1)).isoformat() if a.days else ""
+    found = [e for e in all_entries(root) if (not a.open or e["status"] in ("", "open"))
+             and (not a.next or e["next"].split(" ")[0] == a.next) and e["id"].split("#")[0] >= since]
     if a.json:
         print(json.dumps(found, indent=2))
         return
     if not found:
-        print("No dreams yet." if not a.open else "No open dream entries.")
+        print("No dreams yet." if not (a.open or a.next or a.days) else "No dream entries like that.")
     for e in found:
         print("{} [{}] {} · next {} · {}".format(e["id"], e["kind"], e["title"], e["next"], e["status"] or "open"))
 
@@ -450,9 +454,10 @@ def cmd_mark(root: str, a: argparse.Namespace) -> None:
     path, e = find(root, a.id)
     status = " ".join(a.status).strip()
     word = status.split(" ")[0]
-    if word not in ("open", "adopted", "tasked", "drafted", "posted", "dropped", "decided"):
-        sys.exit("dream: a status is open, adopted, tasked <id>, drafted <id>, posted, decided <D-id> or dropped")
-    if word in ("adopted", "dropped", "posted") and len(status.split()) == 1:
+    if word not in ("open", "adopted", "tasked", "drafted", "posted", "dropped", "decided", "kept"):
+        sys.exit("dream: a status is open, adopted, tasked <id>, drafted <id>, posted, decided <D-id>, dropped or kept"
+                 " (kept: too close to the record to post)")
+    if word in ("adopted", "dropped", "posted", "kept") and len(status.split()) == 1:
         status += " " + datetime.date.today().isoformat()
     set_status(path, e["n"], status)
     print("{} → {} ({})".format(e["id"], status, commit(root, [path], "groove: dream {} {}".format(e["id"], word),
@@ -514,6 +519,8 @@ def main() -> None:
     w.add_argument("--no-commit", action="store_true")
     l = sub.add_parser("list")
     l.add_argument("--open", action="store_true")
+    l.add_argument("--next", choices=NEXTS, help="only entries with this next step")
+    l.add_argument("--days", type=int, default=0, help="only the dreams of the last N days, today included")
     l.add_argument("--json", action="store_true")
     s = sub.add_parser("show")
     s.add_argument("id")

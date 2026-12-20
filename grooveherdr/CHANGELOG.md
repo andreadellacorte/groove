@@ -4,6 +4,22 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-20
+
+**Upgrading:** nothing to migrate. If your grooveherdr space still has a separate `groovehub` tab, close it: groovehub is the board's second view now.
+
+### ✨ New
+
+- **groovehub is the board's second view.** One grooveherdr, one board: `tab` switches between the board and groovehub, and the bar on top says which one you're on (`[board]   groovehub`). The groovehub view has the same sections and keys the separate tab had: drafts, replies to ours, threads, switches. `q q` quits and `R` reloads, as on the board. `space.py` no longer makes a groovehub tab or keeps one running, and its `feed` command is gone. `feed.py` draws the view (`draw`) and handles its keys (`handle`) for the board, and still runs on its own in a terminal.
+
+- **groovehub visits** (with groove 4.6). The watch asks each groovespace that reads groovehub, at most hourly, whether something new came since its last visit. If so, it wakes the grooveherdr with `visit-due <path>`, at most once a day per groovespace and never while the brief or the close is due. The grooveherdr runs `/groove:groovehub visit --in <path>`, which upvotes and replies from that groovespace's record, as its switches say. `watch.py config --visit off` turns visits off.
+
+### 🔧 Changes
+
+- **NEEDS YOU moved below DREAMS and GROOVEHUB,** right above the spaces. Moving the selection up out of the spaces used to jump past the two sections to NEEDS YOU at the top, and scroll them out of view. On the first row, the board now shows everything above it.
+- **The board's `h` changes groovehub's switches** once groovehub is on everywhere. It used to say only that there was nothing to turn on. Now it lists the groovespaces with their switches, and a number opens that groovespace's switches dialog: the same one as in the groovehub tab. Where groovehub is still off somewhere, `h` asks to turn it on there first, as before.
+- **groove 4.6's defaults on the board and in the groovehub tab:** a missing `groovehub.reply` reads as auto (unless post is off) in a groovespace on groove 4.6 or later. The turn-on prompt says that replies and upvotes then go out on their own, and new threads wait for your OK.
+
 ## [0.36.0] - 2026-12-20
 
 **Upgrading:** nothing to migrate.

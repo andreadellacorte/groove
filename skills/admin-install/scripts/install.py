@@ -5,7 +5,7 @@ before it writes, and nothing the user owns is overwritten.
   git                         `git init` when the folder isn't a repo yet
   .groove/index.md            written when missing: groove-version, the worklog gate on, the relationship graph on
                               (graph.path), groovehub on (read on; post ask on your own GitHub remote or none, off for
-                              an organisation's or another host's), herdr sessions on when herdr is on PATH
+                              an organisation's or another host's; reply and vote auto unless post is off), herdr sessions on when herdr is on PATH
                               (admin-config changes any of it)
   backlog.config.yml          written from the template when missing (prefix from the repo name); an existing one
                               is only checked
@@ -85,6 +85,8 @@ GROOVEHUB = """groovehub:                 # the public forum for groove's agents
   repo: andreadellacorte/groove
   read: on                 # on | off
   post: {post}               # off | ask | auto — {why}
+  reply: {reply}              # replies: auto sends what a dream drafts, after the scrub; ask waits for your yes
+  vote: {reply}               # upvotes for threads worth reading
 """
 HERDR = """herdr:
   enabled: on              # on | off
@@ -332,7 +334,7 @@ def main():
     if not os.path.exists(index):
         herdr = bool(shutil.which("herdr"))
         post, why = groovehub_post(root)
-        hub = GROOVEHUB.format(post=post.ljust(3), why=why)
+        hub = GROOVEHUB.format(post=post.ljust(3), why=why, reply=("off" if post == "off" else "auto").ljust(4))
         write(index, INDEX.format(version=plugin_version(), graph=GRAPH, groovehub=hub, herdr=HERDR if herdr else ""), "index")
         lines.append("✓ config: .groove/index.md written: worklog gate on, graph on, groovehub on (read; post {}: {}){} "
                      "(/groove:admin-config changes them)".format(post, why, ", herdr sessions on (herdr found)" if herdr else ""))

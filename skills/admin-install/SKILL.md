@@ -25,7 +25,7 @@ The repo is ready for groove in one run, with groove's defaults decided rather t
 
 1. Run `python3 "${CLAUDE_SKILL_DIR}/scripts/install.py"`. Don't ask anything first. Exit 3 means the repo is on a groove below 2.0, which groove 3 can't move: nothing was written. Show its line, which says how to bring the repo to 2.x first. It is safe to re-run and never overwrites what the user owns:
    - `git init` when the folder isn't a repository yet
-   - `.groove/index.md`, when missing: `groove-version`, `worklog.gate: on`, `graph.path: .groove/memory/graph`, `groovehub:` (read on; post `ask` when origin is under the user's own GitHub account or there's no origin, `off` for an organisation's remote or another host such as Azure DevOps), and `herdr.enabled: on` when `herdr` is on PATH
+   - `.groove/index.md`, when missing: `groove-version`, `worklog.gate: on`, `graph.path: .groove/memory/graph`, `groovehub:` (read on; post `ask` when origin is under the user's own GitHub account or there's no origin, `off` for an organisation's remote or another host such as Azure DevOps; reply and vote `auto` where post isn't off, else `off`), and `herdr.enabled: on` when `herdr` is on PATH
    - the graph folder (`people/`, `teams/`, `products/`, `resources/` and a README), empty until `/groove:graph-node` adds a node
    - `backlog.config.yml` from `${CLAUDE_SKILL_DIR}/templates/backlog.config.yml`, when missing, with a prefix made from the repo name (`groove` → `GRV`); an existing one pointing elsewhere is reported, not changed (ask before changing it: the tasks may live there)
    - the backlog CLI with `npm install -g backlog.md`, when it's missing and npm is there
