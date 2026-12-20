@@ -680,6 +680,27 @@ def mouse(event, hits, sel, curses):
     return sel, False
 
 
+WHEEL_TURN = 0.25  # seconds: on ncurses' older mouse interface, a wheel step against the last one counts after them
+
+
+def wheel_turn(sel, moved, last, now, curses):
+    """The selection after the wheel moved it from `sel` to `moved` (mouse()), and the wheel's last (step, time) after
+    that. A trackpad's scroll up drifts sideways too, and herdr passes that on as the wheel's sideways buttons, 6 and
+    7. ncurses' older mouse interface (macOS's own Python) reports every button above 4 as REPORT_MOUSE_POSITION, which
+    is the board's wheel-down there (wheel()): mid-scroll the selection stepped down a row and back, and at the top of
+    the list it flickered between the first two rows. There, a step against the last one within WHEEL_TURN is that
+    drift, and is dropped; a real turn comes after a pause. `last` is the last step taken, not the last one read, or the
+    up after a dropped down would be dropped too. Where button 5 is named, the sideways buttons aren't the wheel's down,
+    and every step counts."""
+    step = moved - sel
+    if not step:
+        return sel, last
+    older = getattr(curses, "BUTTON5_PRESSED", None) is None
+    if older and last and step != last[0] and now - last[1] < WHEEL_TURN:
+        return sel, last
+    return moved, (step, now)
+
+
 QUIT_AGAIN = 3.0  # seconds: q quits the board only when pressed again within them (#190)
 QUIT_ASK = "q again to quit: the sidebar and the watch stop with the board"
 
@@ -761,7 +782,7 @@ def run_ui(load, interval, tick=None):
                 if pick:
                     sel = pick[0]
 
-        ticked, quit_at = 0.0, 0.0
+        ticked, quit_at, wheel_last = 0.0, 0.0, None
         while True:
             if tick and time.time() - ticked > groovespaces.WATCH_EVERY:
                 tick()
@@ -822,9 +843,13 @@ def run_ui(load, interval, tick=None):
             clicked = False
             if key == getattr(curses, "KEY_MOUSE", None):
                 try:
-                    sel, clicked = mouse(curses.getmouse(), hits, sel, curses)
+                    moved, clicked = mouse(curses.getmouse(), hits, sel, curses)
                 except curses.error:
                     continue
+                if clicked:
+                    sel = moved
+                else:
+                    sel, wheel_last = wheel_turn(sel, moved, wheel_last, time.time(), curses)
                 sel = max(0, min(sel, len(order) - 1)) if order else 0
                 if not clicked:
                     continue
