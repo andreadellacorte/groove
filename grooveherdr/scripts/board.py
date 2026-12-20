@@ -549,6 +549,18 @@ def run_text(load, interval, tick=None, rounds=None):
             time.sleep(interval)
 
 
+PDCURSES_WHEEL = 0x02000000  # PDCurses' MOUSE_WHEEL_SCROLL, which windows-curses doesn't name
+
+
+def mouse_mask(curses, windows=os.name == "nt"):
+    """The mouse events the board asks for: a left press, and the wheel (buttons 4 and 5). PDCurses, the curses on
+    Windows, says which way the wheel turned only when its own wheel bit is asked for too: without it every turn came
+    as an event with no button, and did nothing (#96). In ncurses that bit means something else, so only there."""
+    mask = getattr(curses, "BUTTON1_PRESSED", 0) | getattr(curses, "BUTTON4_PRESSED", 0) | \
+        getattr(curses, "BUTTON5_PRESSED", 0x200000)
+    return mask | PDCURSES_WHEEL if windows else mask
+
+
 def mouse(event, hits, sel, curses):
     """What a mouse event does on the board: (selection, whether to go there). A left press on a row selects it and
     goes there, as enter does; the wheel moves the selection; anything else does nothing. `event` is
@@ -590,8 +602,7 @@ def run_ui(load, interval, tick=None):
         # a click goes to a session (herdr passes mouse events to a pane app that asks for them, ui.mouse_capture);
         # presses, not clicks, so a click acts at once rather than after curses' wait for a double click
         try:
-            curses.mousemask(getattr(curses, "BUTTON1_PRESSED", 0) | getattr(curses, "BUTTON4_PRESSED", 0)
-                             | getattr(curses, "BUTTON5_PRESSED", 0x200000))
+            curses.mousemask(mouse_mask(curses))
             curses.mouseinterval(0)
         except Exception:
             pass
