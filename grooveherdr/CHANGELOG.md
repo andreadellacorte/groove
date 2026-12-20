@@ -8,10 +8,6 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 **Upgrading:** nothing to migrate.
 
-### 🐞 Fixes
-
-- **The groovehub tab appears in a grooveherdr space from before it existed.** Only `space.py open` or `feed` made it, and the board only brought it back once it was there. So a space opened before 0.33.0 never got the tab. Now `board` makes it once, if it was never made (`<state dir>/feed-made`). A tab you close afterwards stays closed.
-
 ### 🔧 Changes
 
 - **NEEDS YOU moved below DREAMS and GROOVEHUB,** right above the spaces. Moving the selection up out of the spaces used to jump past the two sections to NEEDS YOU at the top, and scroll them out of view. On the first row, the board now shows everything above it.

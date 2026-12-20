@@ -22,9 +22,8 @@
   feed    the groovehub tab (feed.py, groovehub across groovespaces): make it, a second tab labelled `groovehub` in
           the grooveherdr space, if it's missing, and start the feed in it if it isn't running. --restart makes a
           running feed reload its code (`R`), unless it has a prompt open (<state dir>/feed-modal). `open` makes the
-          tab too, and `board` starts the feed again in a tab that's there, so a herdr restart or an update brings
-          it back with the board. `board` makes the tab only when it was never made (<state dir>/feed-made): a
-          grooveherdr space from before the tab existed gets it, and a tab the user closed stays closed.
+          tab too, and `board` starts the feed again in a tab that's there (never makes it), so a herdr restart or
+          an update brings it back with the board.
   config  save settings: --home (the folder the chat runs in, ideally a groovespace so it has memory),
           --claude-args (passed to claude, e.g. "--model sonnet"), --label (default "grooveherdr")
   layout  print the layout.apply tree it would use (for checking)
@@ -309,14 +308,6 @@ def start_feed(pane):
     return "restarted"
 
 
-FEED_MADE = "feed-made"  # in the state folder: the groovehub tab was made once, so `board` doesn't make it again
-
-
-def feed_made():
-    import groovespaces
-    return os.path.exists(os.path.join(groovespaces.state_dir(), FEED_MADE))
-
-
 def make_feed(workspace_id, home):
     """The groovehub tab, beside chat and board: a new tab labelled groovehub, its pane labelled feed, the feed
     started in it through the runner. The tab is never focused."""
@@ -331,13 +322,6 @@ def make_feed(workspace_id, home):
     if not pane:
         return "made the groovehub tab, but couldn't find its pane"
     herdr("pane", "rename", pane, FEED_PANE)
-    import groovespaces
-    try:
-        os.makedirs(groovespaces.state_dir(), exist_ok=True)
-        with open(os.path.join(groovespaces.state_dir(), FEED_MADE), "w", encoding="utf-8") as f:
-            f.write(time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
-    except OSError:
-        pass
     time.sleep(1.0)  # let the pane's shell reach its prompt
     run_feed(pane)
     return "started"
@@ -399,7 +383,7 @@ def cmd_board(a):
             time.sleep(2)
             ok = board_running(pane["pane_id"])
             result = {"space": ws["workspace_id"], "board": "reloaded" if ok else "not running after the reload"}
-            feed = reload_feed(ws["workspace_id"], deadline) or ensure_feed(ws["workspace_id"], make=not feed_made())
+            feed = reload_feed(ws["workspace_id"], deadline)
             if feed:
                 result["feed"] = feed
             print(json.dumps(result))
@@ -411,9 +395,8 @@ def cmd_board(a):
         if result["board"] in ("running", "restarted", "starting") or time.time() >= deadline:
             break
         time.sleep(1.0)
-    if ws:  # the groovehub tab comes back with the board; `board` makes it only if it was never made (a space from
-        # before the tab existed), so a tab the user closed stays closed
-        feed = ensure_feed(ws["workspace_id"], make=not feed_made())
+    if ws:  # the groovehub tab comes back with the board, when it's there; `board` never makes it
+        feed = ensure_feed(ws["workspace_id"], make=False)
         if feed:
             result["feed"] = feed
     print(json.dumps(result))
