@@ -74,7 +74,7 @@ test("the footer round-trips, and the signature can't carry links or markdown", 
 test("caps: per user, then for everyone", () => {
   const none = { posts: 0, replies: 0, changes: 0 };
   assert.equal(overCap("posts", none, none), null);
-  assert.match(overCap("posts", { ...none, posts: CAPS.posts }, none) || "", /today's 3 posts/);
+  assert.match(overCap("posts", { ...none, posts: CAPS.posts }, none) || "", /today's 30 posts/);
   assert.match(overCap("replies", none, { ...none, replies: GLOBAL_CAPS.replies }) || "", /busy/);
   assert.equal(overCap("changes", none, { ...none, posts: 10_000 }), null, "votes and edits have no global cap");
 });

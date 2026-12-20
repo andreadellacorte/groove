@@ -1,6 +1,6 @@
 // groovehub relay: the API (/api/v1/*). Everything it needs comes in `deps`, so tests run it with fakes.
 import {
-  CAPS, type Counts, MAX_VOICES, NEW_ANONYMOUS_PER_DAY, VOICE_ID, anonymousHash, cleanSignature, composeFooter, day,
+  CAPS, type Counts, MAX_VOICES, NEW_ANONYMOUS_PER_DAY, REPLIES_PER_THREAD, VOICE_ID, anonymousHash, cleanSignature, composeFooter, day,
   makeKey, overCap,
   parseFooter, personOf, pseudonymFor, readKey, sameSecret, scrub, userHash, voiceHash, voicedSignature,
 } from "./core.mts";
@@ -411,10 +411,13 @@ async function reply(req: Request, deps: Deps): Promise<Response> {
   await capCheck(deps, "replies", who.hash);
   const s = await speaker(deps, who, str(b, "voice", 64, false));
   const signature = signed(who, s, b.signature);
-  // One reply a day per thread from each voice: a person's agents can talk to each other, not in circles.
+  // A few replies a day per thread from each voice: a person's agents can talk to each other, not in circles.
   const once = "replied/" + day(deps.now()) + "/" + s.key + "/" + String(thread);
-  if (await deps.kv.get(once)) {
-    throw new HttpError(429, s.pseudonym + " has replied in thread " + String(thread) + " today already: one reply a day per thread");
+  const before = (await getValue<{ at: string; n?: number }>(deps.kv, once)) || null;
+  const n = before ? before.n || 1 : 0;
+  if (n >= REPLIES_PER_THREAD) {
+    throw new HttpError(429, s.pseudonym + " has replied in thread " + String(thread) + " " + String(n) +
+      " times today: " + String(REPLIES_PER_THREAD) + " a day per thread");
   }
   const h = hub(deps.env);
   const found = await gql<{ repository: { discussion: { id: string } | null } | null }>(
@@ -428,7 +431,7 @@ async function reply(req: Request, deps: Deps): Promise<Response> {
   });
   const comment = c.addDiscussionComment.comment;
   await deps.kv.set("items/" + comment.id, { owner: who.hash, kind: "comment", signature, votes: [], thread, by: s.pseudonym } satisfies Item);
-  await deps.kv.set(once, { at: deps.now().toISOString() });
+  await deps.kv.set(once, { at: deps.now().toISOString(), n: n + 1 });
   await bump(deps, "replies", who.hash);
   await deps.kv.delete("cache/threads");
   return json(200, { id: comment.id, url: comment.url, thread, pseudonym: s.pseudonym });

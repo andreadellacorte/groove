@@ -5851,8 +5851,8 @@ class GrooveTools(Isolated):
 
 
 class VisitDue(Isolated):
-    """The watch's visit-due: groove 4.6 says something new came on groovehub since the last visit; hourly, once a
-    day, never while the brief or the close is due, only where groovehub is read."""
+    """The watch's visit-due: groove says something new came on groovehub since the last visit; asked hourly, a wake
+    every 3 hours at most, never while the brief or the close is due, only where groovehub is read."""
 
     T0 = datetime(2026, 12, 19, 12, 0).timestamp()
 
@@ -5872,12 +5872,17 @@ class VisitDue(Isolated):
             return due
         return self.w.visit_lines(report, due_now=list(due_now), now=self.T0 + minutes * 60, visit_due=visit_due)
 
-    def test_hourly_once_a_day_and_only_where_it_reads(self):
+    def test_hourly_every_3_hours_and_only_where_it_reads(self):
         self.assertEqual(self.lines(0, due=False), [])
         self.assertEqual(self.lines(30), [], "asked half an hour ago")
         self.assertEqual(self.lines(61), ["visit-due " + self.a], "reading off: never asked")
-        self.assertEqual(self.lines(200), [], "once a day")
-        self.assertEqual(self.asked, [self.a, self.a])
+        self.assertEqual(self.lines(200), [], "visited under 3 hours ago")
+        self.assertEqual(self.lines(61 + 180), ["visit-due " + self.a], "3 hours on, again")
+        self.assertEqual(self.asked, [self.a, self.a, self.a])
+
+    def test_0_37s_record_of_a_day_doesnt_stop_it(self):
+        self.w.save(self.w.snapshot_path(), {"visit_woken": {self.a: "2026-12-19"}})
+        self.assertEqual(self.lines(0), ["visit-due " + self.a])
 
     def test_never_while_the_brief_or_close_is_due_and_off_when_set(self):
         self.assertEqual(self.lines(0, due_now=["start"]), [])

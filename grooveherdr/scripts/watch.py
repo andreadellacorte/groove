@@ -14,8 +14,8 @@
                groove 4.0's dream.py says there's something new to dream on, it hasn't dreamt today, and all its
                sessions have been idle for 30 minutes or the day's close is written; once a day each, never while the
                brief or the close is due), a groovespace due a groovehub visit (`visit-due <path>`: groove 4.6's
-               groovehub.py due says something new came on the forum since its last visit, none today; checked hourly,
-               once a day each, never while the brief or the close is due). A wake that finds the session busy waits
+               groovehub.py due says something new came on the forum since its last visit, none in the last 3 hours;
+               checked hourly, every 3 hours at most each, never while the brief or the close is due). A wake that finds the session busy waits
                for the next
                tick. A tick within a minute and a half of the last check does nothing, so a second board (the popup)
                doesn't double it. Before anything else, every tick sends the timed prompts that are due
@@ -99,6 +99,7 @@ AWAKE_FOR = 600  # seconds each `caffeinate -i -t` lasts; renewed by the tick, s
 DREAM_IDLE = 30 * 60  # seconds every session in a groovespace must have been idle before it's due a dream
 DREAM_CHECK = 30 * 60  # seconds between asking a groovespace's dream.py whether a dream is due, once it said no
 VISIT_CHECK = 60 * 60  # seconds between asking a groovespace's groovehub.py whether a visit is due, once it said no
+VISIT_EVERY = 3 * 60 * 60  # seconds between two visits to the forum from one groovespace (groove's own rule, 4.7)
 
 
 # ---------------------------------------------------------------- files
@@ -657,11 +658,11 @@ def dream_lines(report, old, stored, now=None, close_written=None, due_now=None,
 
 def visit_lines(report, due_now=None, now=None, visit_due=None):
     """`visit-due <path>`, one per groovespace due a groovehub visit: the watch's `visit` setting on, and groove
-    4.6's `groovehub.py due` there says something new came on the forum since its last visit and none today. Asked
-    at most hourly, a wake at most once a groovespace a day, and none while the brief or the close is due."""
+    4.6's `groovehub.py due` there says something new came on the forum since its last visit (groove 4.7: none in
+    the last 3 hours; 4.6: none today). Asked at most hourly, a wake at most every VISIT_EVERY a groovespace, and
+    none while the brief or the close is due."""
     import datetime
     now = now or time.time()
-    today = datetime.date.fromtimestamp(now).isoformat()
     out = []
     if not settings().get("visit", True):
         return out
@@ -671,7 +672,8 @@ def visit_lines(report, due_now=None, now=None, visit_due=None):
     if due_now:
         return out
     state = load(snapshot_path(), {})
-    woken = {p: d for p, d in (state.get("visit_woken") or {}).items() if d == today}
+    woken = {p: t for p, t in (state.get("visit_woken") or {}).items()
+             if isinstance(t, (int, float)) and now - t < VISIT_EVERY}  # 0.37's were days: dropped
     checked = dict(state.get("visit_checked") or {})
     import groovetools
     for g in report.get("groovespaces", []):
@@ -685,7 +687,7 @@ def visit_lines(report, due_now=None, now=None, visit_due=None):
             continue
         due = visit_due(path) if visit_due else groovetools.run_groove(path, "groovehub", "due", timeout=60)[0] == 0
         if due:
-            woken[path] = today
+            woken[path] = now
             out.append("visit-due {}".format(path))
     state["visit_woken"], state["visit_checked"] = woken, checked
     save(snapshot_path(), state)
