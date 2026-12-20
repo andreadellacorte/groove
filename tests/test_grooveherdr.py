@@ -1348,6 +1348,10 @@ class Board(unittest.TestCase):
             self.board.draw(scr, Curses, model, 0, {}, "")
             self.assertIn("groovehub off in 1 — h", scr.lines[line], (w, scr.lines))
         self.assertTrue(scr.lines[0].startswith("grooveherdr board ·"), "a wide board keeps it on one line")
+        model["hub"] = {}
+        scr = Screen(40)
+        self.board.draw(scr, Curses, model, 0, {}, "")
+        self.assertTrue(scr.lines[1].strip(), "no groovehub part: no empty line under a cut header")
 
     def test_needs_you_lists_asking_then_unread_and_selection_starts_there(self):
         model = self.board.build_model(report_with(["idle", "done", "working", "blocked", "idle"]))
@@ -2815,6 +2819,8 @@ class Relay(unittest.TestCase):
         trust = " Trust this folder?\n ❯ No, exit\n   Yes, I trust this folder\n enter to confirm · esc to cancel\n"
         self.assertTrue(self.r.unsent(trust).startswith("(a question is open"))
         self.assertEqual(self.r.unsent(self.EMPTY), "", "an idle input with no menu stays free")
+        talk = "⏺ Its footer reads \"↑/↓ to navigate · enter to select · esc to cancel\".\n\n" + self.EMPTY
+        self.assertEqual(self.r.unsent(talk), "", "the same words in the conversation, above an idle input line")
 
     def test_unsent_never_raises_and_knows_every_dim(self):
         """#91: a ❯ the dim code removes raised IndexError; a dim run ended by 22, and a grey placeholder, read as

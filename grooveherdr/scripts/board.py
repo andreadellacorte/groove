@@ -803,7 +803,7 @@ def draw(scr, curses, model, sel, colors, message):
         c["spaces"], c["sessions"], c["needs_you"], time.strftime("%H:%M:%S"),
         " · " + model["watch"] if model.get("watch") else "")
     hub = hub_header(model)
-    if len(header + hub) < w:
+    if not hub or len(header + hub) < w:
         rows.append(([(header + hub, curses.A_BOLD)], None))
     else:  # a narrow board pane (beside the chat) cut the groovehub part, `— h` included, off its header (#96)
         rows.append(([(header, curses.A_BOLD)], None))

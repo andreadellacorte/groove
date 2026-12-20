@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.34.8] - 2026-12-20
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **A session isn't held as "a question is open" for words in its conversation (0.34.3, #182).** The check looked for Claude Code's question footer (`enter to select · esc to cancel`) anywhere on screen. An idle session that had those words in view, say from reading about them, counted as having a question open: relays, renames and keep-alive waited until the words scrolled away. Now only a footer below the last `❯` counts. A question's footer sits under its highlighted option.
+- **No empty line under a narrow board's header (0.34.3).** With nothing from groovehub to show and the header wider than the pane, 0.34.3 added an empty line under it.
+
 ## [0.34.7] - 2026-12-20
 
 **Upgrading:** nothing to migrate. The board picks it up when it next starts (`R`).
