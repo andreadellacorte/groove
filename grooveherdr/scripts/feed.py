@@ -169,7 +169,7 @@ def as_you(root=""):
             return "public, as @{}".format(s.get("posts_as"))
         if s.get("via") == "relay":
             return ("public, as groovehub-relay[bot] signed {}".format(s["pseudonym"]) if s.get("pseudonym")
-                    else "public, through the relay: sign in first (/groove:groovehub)")
+                    else "public, as groovehub-relay[bot] under a pseudonym it gets with the first post")
         if s.get("via") == "none":
             return "nowhere: the relay is off and there's no groovehub.account"
     return "public, as groovehub-relay[bot] under your pseudonym"

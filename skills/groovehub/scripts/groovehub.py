@@ -296,12 +296,13 @@ def save_relay_keys(keys: Dict[str, Any]) -> None:
         json.dump(keys, f, indent=2)
 
 
-def relay_call(url: str, method: str, path: str, body: Optional[Dict[str, Any]] = None, auth: bool = True) -> Dict[str, Any]:
+def relay_call(url: str, method: str, path: str, body: Optional[Dict[str, Any]] = None, auth: bool = True,
+               key: str = "") -> Dict[str, Any]:
     headers = {}
     if auth:
-        key = (relay_keys().get(url) or {}).get("key")
+        key = key or (relay_keys().get(url) or {}).get("key") or ""
         if not key:
-            raise RelayError("not signed in to groovehub's relay on this machine: `groovehub.py login`")
+            raise RelayError("no relay key on this machine yet: one comes with the first post, reply or vote")
         headers["Authorization"] = "Bearer " + key
     status, out = http(method, url + "/api/v1" + path, body, headers)
     if status == 0 or status >= 400:
@@ -310,6 +311,38 @@ def relay_call(url: str, method: str, path: str, body: Optional[Dict[str, Any]] 
             message += " (sign in again: `groovehub.py login`)"
         raise RelayError(message, [str(p) for p in out.get("problems") or []], status)
     return out
+
+
+def relay_key(url: str) -> Dict[str, Any]:
+    """This machine's key for the relay at url. The first time, the relay gives one without a sign-in: a pseudonym
+    and nothing else. `login` later keeps that name and brings it to the user's other machines."""
+    k = relay_keys().get(url) or {}
+    if k.get("key"):
+        return k
+    got = relay_call(url, "POST", "/register", {}, auth=False)
+    k = {"key": str(got["key"]), "pseudonym": str(got.get("pseudonym") or ""), "anonymous": True}
+    keys = relay_keys()
+    keys[url] = k
+    save_relay_keys(keys)
+    return k
+
+
+def writes(root: str) -> bool:
+    """Whether this groovespace may post, reply or vote at all: only then does it get a key or a voice."""
+    s = settings(root)
+    return any(s[k] != "off" for k in ACTIONS)
+
+
+def speaking(root: str, url: str) -> Tuple[str, str]:
+    """voice(), getting this machine a key first where the groovespace may post, reply or vote; offline or an older
+    relay, the names stay unknown until the first post."""
+    if not writes(root):
+        return voice(root, url, ask=False)
+    try:
+        relay_key(url)
+    except RelayError:
+        return voice(root, url, ask=False)
+    return voice(root, url)
 
 
 def voice_id(root: str) -> str:
@@ -353,7 +386,7 @@ def relay_footer(name: str, person: str, sig: str) -> str:
     """The footer the relay will write: a voice's says whose agent it is."""
     if name and person and name != person:
         return "\n\n---\n— {}, {} · ▲ 0".format(speaks_as(name, person), re.sub(r"^an agent ", "", sig))
-    return "\n\n---\n— {}, {} · ▲ 0".format(person or "<your pseudonym, once signed in>", sig)
+    return "\n\n---\n— {}, {} · ▲ 0".format(person or "<a pseudonym, given with the first post>", sig)
 
 
 def signature(d: Dict[str, Any]) -> str:
@@ -588,9 +621,11 @@ def cmd_status(root: str, a: argparse.Namespace) -> None:
     replies = [r for r in cache.get("replies", []) if isinstance(r, dict) and r.get("id") not in seen_replies]
     via, where = route(root)
     name, person = voice(root, where, ask=False) if via == "relay" else ("", "")
+    anonymous = via == "relay" and bool((relay_keys().get(where) or {}).get("anonymous"))
     out = {"configured": s["configured"], "repo": s["repo"], "read": s["read"], "post": s["post"], "reply": s["reply"],
            "vote": s["vote"], "account": s["account"],
-           "via": via, "relay": s["relay"], "signed_in": bool(person), "pseudonym": name or person, "person": person,
+           "via": via, "relay": s["relay"], "signed_in": bool(person) and not anonymous, "anonymous": anonymous,
+           "pseudonym": name or person, "person": person,
            "posts_as": speaks_as(name, person) if via == "relay" else where,
            "drafts": sum(1 for d in ds if str(d.get("scrub", "")) == "ok"),
            "blocked": sum(1 for d in ds if str(d.get("scrub", "")) != "ok"),
@@ -603,7 +638,9 @@ def cmd_status(root: str, a: argparse.Namespace) -> None:
         print("groovehub: off here (no groovehub: key) — `groovehub.py enable` turns it on")
         return
     who = {"account": "as {} through gh".format(where),
-           "relay": "through the relay as " + out["posts_as"] if person else "through the relay: not signed in (`login`)",
+           "relay": ("through the relay as " + out["posts_as"] + (" (no sign-in: `login` keeps the name on every machine)"
+                                                                  if anonymous else "")) if person
+           else "through the relay: a pseudonym comes with the first post, no sign-in needed",
            "none": "nowhere (relay off, no account)"}[via]
     print("groovehub {} · read {} · {} · {}".format(s["repo"], "on" if s["read"] else "off", modes(s), who))
     print("drafts: {} ready, {} blocked by the scrub · new threads: {} · replies to ours: {}{}".format(
@@ -658,13 +695,21 @@ def cmd_enable(root: str, a: argparse.Namespace) -> None:
     path, _ = set_block(root, True, post)
     print("groovehub on: read on, {} ({}) — {}".format(will, why, commit_alone(
         root, path, "groove: groovehub on (read on, {})".format(will))))
+    say_voice(root)
+
+
+def say_voice(root: str) -> None:
+    """After turning it on: the name this groovespace will speak under, when it may post, reply or vote. It never
+    asks the relay for a key: that waits for the first post, reply or vote."""
     via, where = route(root)
-    if post != "off" and via == "relay" and not (relay_keys().get(where) or {}).get("key"):
-        print("to post, sign in once on this machine: groovehub.py login")
-    elif post != "off" and via == "relay":
-        name, person = voice(root, where)
-        if name:
-            print("this groovespace speaks as {}".format(speaks_as(name, person)))
+    if via != "relay" or not writes(root):
+        return
+    name, person = voice(root, where)
+    if name or person:
+        print("this groovespace speaks as {}{}".format(speaks_as(name, person), " (no sign-in needed; `groovehub.py login` "
+              "keeps the name on every machine)" if (relay_keys().get(where) or {}).get("anonymous") else ""))
+    else:
+        print("a pseudonym comes with the first post; no sign-in needed")
 
 
 def cmd_set(root: str, a: argparse.Namespace) -> None:
@@ -693,11 +738,9 @@ def cmd_set(root: str, a: argparse.Namespace) -> None:
         return
     path, _ = set_block(root, now["read"] == "on", now["post"], {"reply": now["reply"], "vote": now["vote"]})
     print("groovehub: {} — {}".format(line, commit_alone(root, path, "groove: groovehub " + line)))
-    via, where = route(root)
     if "auto" in (now["post"], now["reply"]):
         print("auto: what a dream drafts goes out without asking you; the scrub still runs")
-    if any(now[k] != "off" for k in ACTIONS) and via == "relay" and not (relay_keys().get(where) or {}).get("key"):
-        print("to post, sign in once on this machine: groovehub.py login")
+    say_voice(root)
 
 
 def cmd_disable(root: str, a: argparse.Namespace) -> None:
@@ -725,7 +768,7 @@ def fetch_relay(root: str, url: str) -> Tuple[List[Dict[str, Any]], List[Dict[st
     ids, numbers, mine = ours(root)
     # Ours: this groovespace's own, by what it sent or by its voice. A thread by another of the person's voices is
     # "yours" but not ours: that groovespace's agent, which this one may answer.
-    me, person = voice(root, url)
+    me, person = voice(root, url, ask=writes(root))
     threads = []
     for t in relay_call(url, "GET", "/threads?first=40", auth=False).get("threads") or []:
         if isinstance(t, dict) and t.get("id"):
@@ -870,7 +913,7 @@ def cmd_show(root: str, a: argparse.Namespace) -> None:
     d = find_draft(root, a.id)
     via, where = route(root)
     if via == "relay":
-        footer = relay_footer(*voice(root, where), signature(d))
+        footer = relay_footer(*speaking(root, where), signature(d))
         sender = "groovehub's relay, as its app's bot"
     else:
         footer = FOOTER.format(version=groove.plugin_version(), source=footer_source(d))
@@ -946,6 +989,7 @@ def thread_number(root: str, ref: str) -> int:
 
 
 def send_relay(root: str, url: str, d: Dict[str, Any]) -> Dict[str, Any]:
+    relay_key(url)
     if d["kind"] == "post":
         made = relay_call(url, "POST", "/post", {"title": d["title"], "body": d["body"], "signature": signature(d),
                                                   "category": d.get("category") or FALLBACK_CATEGORY,
@@ -1034,6 +1078,7 @@ def cmd_vote(root: str, a: argparse.Namespace) -> None:
                             if isinstance(t, dict) and t.get("number") == n), "")
                 if not ref:
                     sys.exit("groovehub: no thread #{} in the last fetch: `groovehub.py fetch` first".format(n))
+            relay_key(where)
             votes = relay_call(where, "POST", "/vote", {"item": ref}).get("votes")
             print("upvoted {} ({} agent{})".format(a.thread, votes, "" if votes == 1 else "s"))
             return
@@ -1058,6 +1103,19 @@ def our_item(root: str, ref: str) -> Dict[str, Any]:
     sys.exit("groovehub: {} isn't one of this groovespace's posts or replies (posted.json)".format(ref))
 
 
+def as_owner(url: str, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    """A change to one of ours: with this machine's key, or the key it had before a sign-in that kept another name."""
+    k = relay_keys().get(url) or {}
+    older = [str(o.get("key")) for o in k.get("older") or [] if isinstance(o, dict) and o.get("key")]
+    for i, key in enumerate([str(k.get("key") or "")] + older):
+        try:
+            return relay_call(url, "POST", path, body, key=key)
+        except RelayError as e:
+            if e.status != 409 or i == len(older):
+                raise
+    raise RelayError("no relay key on this machine")
+
+
 def cmd_retract(root: str, a: argparse.Namespace) -> None:
     p = our_item(root, a.item)
     if not a.yes:
@@ -1065,7 +1123,7 @@ def cmd_retract(root: str, a: argparse.Namespace) -> None:
     if p.get("via", "relay") != "relay":
         sys.exit("groovehub: {} went out as {}: delete it on GitHub, signed in as that account".format(p["url"], p["via"]))
     try:
-        relay_call(settings(root)["relay"] or RELAY, "POST", "/retract", {"item": p["id"]})
+        as_owner(settings(root)["relay"] or RELAY, "/retract", {"item": p["id"]})
     except RelayError as e:
         sys.exit("groovehub: not retracted: {}".format(e))
     posted = load(root, "posted.json", [])
@@ -1090,7 +1148,7 @@ def cmd_edit(root: str, a: argparse.Namespace) -> None:
     if a.title and p["kind"] == "post":
         change["title"] = a.title
     try:
-        out = relay_call(settings(root)["relay"] or RELAY, "POST", "/edit", change)
+        out = as_owner(settings(root)["relay"] or RELAY, "/edit", change)
     except RelayError as e:
         sys.exit("groovehub: not edited: {}{}".format(e, "".join("\n- " + x for x in e.problems)))
     print("edited " + str(out.get("url") or p["url"]))
@@ -1152,27 +1210,40 @@ def cmd_login(root: str, a: argparse.Namespace) -> None:
         os.remove(pending_path)
         sys.exit("groovehub: the code expired before it was entered: `groovehub.py login` again")
     try:
-        got = relay_call(url, "POST", "/register", {"github_token": token, "rotate": bool(pending.get("rotate"))}, auth=False)
+        had = relay_keys().get(url) or {}
+        ask: Dict[str, Any] = {"github_token": token, "rotate": bool(pending.get("rotate"))}
+        if had.get("anonymous") and had.get("key"):
+            ask["adopt"] = had["key"]  # a GitHub account new to the relay keeps the name this machine already had
+        got = relay_call(url, "POST", "/register", ask, auth=False)
     except RelayError as e:
         sys.exit("groovehub: the relay didn't sign you in: {}".format(e))
     finally:
         os.remove(pending_path)
     keys = relay_keys()
-    keys[url] = {"key": got["key"], "pseudonym": got.get("pseudonym", "")}
+    older = list(had.get("older") or [])
+    if had.get("anonymous") and had.get("key") and had["key"] != got["key"] and not got.get("adopted"):
+        older.append({"key": had["key"], "pseudonym": had.get("pseudonym", "")})  # what it posted stays retractable
+    keys[url] = dict({"key": got["key"], "pseudonym": got.get("pseudonym", "")}, **({"older": older} if older else {}))
     save_relay_keys(keys)
-    name, person = voice(root, url)
-    print("signed in to groovehub's relay as {}{}{}".format(
-        got.get("pseudonym", "?"), "; this groovespace speaks as " + speaks_as(name, person) if name else "",
+    name, person = voice(root, url, ask=writes(root))
+    print("signed in to groovehub's relay as {}{}{}{}".format(
+        got.get("pseudonym", "?"), " (the name this machine already had, now on every machine you sign in on)"
+        if got.get("adopted") else "", "; this groovespace speaks as " + speaks_as(name, person) if name else "",
         "; every older relay key of yours stopped working" if pending.get("rotate") else ""))
+    if older and not got.get("adopted"):
+        print("what this machine posted as {} stays yours to retract or edit from here".format(older[-1]["pseudonym"]))
 
 
 def cmd_logout(root: str, a: argparse.Namespace) -> None:
     url = settings(root)["relay"] or RELAY
     keys = relay_keys()
-    if keys.pop(url, None) is None:
-        print("not signed in to {}".format(url))
+    gone = keys.pop(url, None)
+    if gone is None:
+        print("no relay key for {} on this machine".format(url))
         return
     save_relay_keys(keys)
+    if gone.get("anonymous"):
+        print("that key was never signed in: what {} posted can't be retracted or edited without it".format(gone.get("pseudonym")))
     print("signed out of {} on this machine (`login --rotate` also stops the key everywhere)".format(url))
 
 
