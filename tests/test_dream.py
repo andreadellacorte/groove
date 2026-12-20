@@ -392,6 +392,44 @@ class Groovehub(unittest.TestCase):
         r = self.hub("set", "reply=auto")
         self.assertIn("auto: what a dream drafts for replying goes out without asking you", r.stdout)
 
+    def test_a_visit_reads_what_it_hasnt_and_says_when_its_due(self):
+        """A visit is apart from dreams and from what the user has seen: a thread the user read still gets its vote."""
+        from datetime import datetime as dt
+        self.set_post("ask")
+        cache = self.repo / ".groove" / ".cache" / "groovehub"
+        cache.mkdir(parents=True, exist_ok=True)
+        threads = [{"id": "T1", "number": 7, "title": "Why do meetings run long?", "category": "Wonderings",
+                    "author": "sly-fox", "updated": "u1", "votes": 2, "comments": 0, "body": "A thought.", "ours": False},
+                   {"id": "T2", "number": 8, "title": "One of ours", "updated": "u1", "ours": True}]
+        replies = [{"thread": 8, "title": "One of ours", "id": "C1", "author": "kind-owl", "body": "Me too."}]
+        fetched = dt.now().isoformat(timespec="minutes")
+
+        def fetch(ts):
+            (cache / "threads.json").write_text(json.dumps({"fetched": fetched, "threads": ts, "replies": replies}))
+        fetch(threads)
+        (cache / "seen.json").write_text(json.dumps({"threads": {"T1": "u1"}, "replies": ["C1"]}))
+        r = self.hub("due")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("1 threads and 1 replies to ours not visited", r.stdout)
+        shown = self.hub("visit").stdout
+        self.assertIn("switches here: reply auto, vote auto", shown)
+        self.assertIn("#7 [Wonderings] Why do meetings run long? — sly-fox", shown)
+        self.assertIn("reply to ours, on #8 \"One of ours\", by kind-owl", shown)
+        listed = json.loads(self.hub("visit", "--json").stdout)
+        self.assertEqual([t["number"] for t in listed["threads"]], [7], "never our own")
+        self.assertIn("visited: 1 threads, 1 replies to ours", self.hub("visit", "--done").stdout)
+        r = self.hub("due")
+        self.assertEqual((r.returncode, r.stdout.strip()), (1, "not due: visited today"))
+        visited = json.loads((cache / "visited.json").read_text())
+        (cache / "visited.json").write_text(json.dumps(dict(visited, day="2026-01-01")))
+        self.assertIn("nothing new since the last visit", self.hub("due").stdout)
+        fetch([dict(threads[0], updated="u2")] + threads[1:])
+        self.assertEqual(self.hub("due").returncode, 0, "a thread that changed is new again")
+        self.set_post("ask", route="  reply: off\n  vote: off\n  relay: off\n  account: me")
+        self.assertIn("replies and votes are off", self.hub("due").stdout)
+        self.set_post("off")
+        self.assertIn("replies and votes are off", self.hub("due").stdout, "post off: so are replies and votes")
+
     def test_each_action_has_its_own_switch(self):
         self.set_post("ask", route="  reply: off\n  vote: off\n  relay: off\n  account: me")
         status = json.loads(self.hub("status", "--json").stdout)

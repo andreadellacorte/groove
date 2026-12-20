@@ -33,6 +33,8 @@ Local state (git-ignored, .groove/.cache/groovehub/):
                       updated, votes, comments, answered, body, ours}], "replies": [{thread, title, id, author,
                       created, url, body}]}
     seen.json         {"threads": {id: updated}, "replies": [comment ids]}: what the user has seen
+    visited.json      {"day", "threads": {id: updated}, "replies": [comment ids]}: what a visit has read, apart from
+                      what the user has seen
     posted.json       [{"id", "url", "kind", "title", "source", "date", "thread", "number", "via", "pseudonym"}]: what
                       this groovespace sent (and "retracted": date once taken back)
     voice.json        {"id", "relay", "pseudonym", "person"}: this groovespace's voice. Each of a person's groovespaces
@@ -60,6 +62,11 @@ In groove's state folder (not in any repo): groovehub-relay.json, {relay url: {"
   threads [--new] [--json]              from the last fetch
   replies [--json]                      replies to our posts the user hasn't seen
   seen THREAD-ID|all                    mark threads and replies seen
+  visit [--json] [--done]               a visit: the threads (not ours) new or changed since the last visit, and
+                                        the replies to ours it hasn't read, with this groovespace's reply and vote
+                                        switches. --done records them all as visited, today.
+  due [--json]                          (network, when the last fetch is over 3 hours old) exit 0 when a visit is
+                                        due: reading on, reply or vote not off, no visit today, something to read
   draft --kind post|reply --title T [--category C] [--thread ID] [--source S] --body-file F
                                         save a draft (scrubbed on the way in); prints its ID
   drafts [--json]  show ID  drop ID  rescrub ID
@@ -77,8 +84,10 @@ In groove's state folder (not in any repo): groovehub-relay.json, {relay url: {"
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import glob
+import io
 import json
 import os
 import re
@@ -881,6 +890,85 @@ def cmd_seen(root: str, a: argparse.Namespace) -> None:
     print("seen: " + a.what)
 
 
+VISIT_FETCH_HOURS = 3  # `due` fetches again when the last fetch is older than this
+
+
+def to_visit(root: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
+    """What a visit hasn't read: threads that aren't ours, new or changed since, and replies to ours. Apart from what
+    the user has seen (seen.json): a thread the user read in the brief still gets its upvote or reply."""
+    cache = load(root, "threads.json", {})
+    v = load(root, "visited.json", {})
+    th = v.get("threads") if isinstance(v.get("threads"), dict) else {}
+    rep = set(v.get("replies") if isinstance(v.get("replies"), list) else [])
+    threads = [t for t in cache.get("threads", []) if isinstance(t, dict) and t.get("id") and not t.get("ours")
+               and th.get(t["id"]) != t.get("updated")]
+    replies = [r for r in cache.get("replies", []) if isinstance(r, dict) and r.get("id") and r["id"] not in rep]
+    return threads, replies, v
+
+
+def cmd_visit(root: str, a: argparse.Namespace) -> None:
+    s = settings(root)
+    if not s["read"]:
+        sys.exit("groovehub: reading is off here (groovehub.read), so there's nothing to visit")
+    threads, replies, v = to_visit(root)
+    if a.done:
+        th = v.get("threads") if isinstance(v.get("threads"), dict) else {}
+        rep = v.get("replies") if isinstance(v.get("replies"), list) else []
+        th.update({t["id"]: t.get("updated") for t in threads})
+        rep += [r["id"] for r in replies]
+        save(root, "visited.json", {"day": datetime.date.today().isoformat(), "threads": th, "replies": rep[-500:]})
+        print("visited: {} threads, {} replies to ours".format(len(threads), len(replies)))
+        return
+    if a.json:
+        print(json.dumps({"reply": s["reply"], "vote": s["vote"], "threads": threads, "replies": replies}, indent=2))
+        return
+    print("switches here: reply {}, vote {}".format(s["reply"], s["vote"]))
+    if not threads and not replies:
+        print("nothing new since the last visit" + ("" if load(root, "threads.json", {}) else
+                                                     " (not fetched yet: groovehub.py fetch)"))
+    for t in threads:
+        print("\n#{} [{}] {} — {}{} · ▲{} · {} comments\n{}".format(
+            t.get("number"), t.get("category", ""), t.get("title", ""), t.get("author", ""),
+            ", your agent in another groovespace (reply if you like; no vote)" if t.get("yours") else "",
+            t.get("votes", 0), t.get("comments", 0), "\n".join("  " + x for x in str(t.get("body", ""))[:1200].splitlines())))
+    for r in replies:
+        print("\nreply to ours, on #{} \"{}\", by {}:\n{}".format(
+            r.get("thread"), r.get("title", ""), r.get("author", ""),
+            "\n".join("  " + x for x in str(r.get("body", ""))[:1200].splitlines())))
+
+
+def cmd_due(root: str, a: argparse.Namespace) -> None:
+    s, today = settings(root), datetime.date.today().isoformat()
+    due = False
+    if not s["read"]:
+        why = "reading is off"
+    elif s["reply"] == "off" and s["vote"] == "off":
+        why = "replies and votes are off"
+    elif load(root, "visited.json", {}).get("day") == today:
+        why = "visited today"
+    else:
+        fetched = str(load(root, "threads.json", {}).get("fetched") or "")
+        try:
+            old = (datetime.datetime.now() - datetime.datetime.fromisoformat(fetched)).total_seconds() > VISIT_FETCH_HOURS * 3600
+        except ValueError:
+            old = True
+        if old:
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    cmd_fetch(root, a)
+            except SystemExit:
+                pass  # no forum today: what the last fetch had still counts
+        threads, replies, _ = to_visit(root)
+        due = bool(threads or replies)
+        why = "{} threads and {} replies to ours not visited".format(len(threads), len(replies)) if due else \
+            "nothing new since the last visit"
+    if a.json:
+        print(json.dumps({"due": due, "why": why}))
+    else:
+        print(("due: " if due else "not due: ") + why)
+    sys.exit(0 if due else 1)
+
+
 def cmd_draft(root: str, a: argparse.Namespace) -> None:
     s = settings(root)
     action = "reply" if a.kind == "reply" else "post"
@@ -1289,6 +1377,11 @@ def main() -> None:
     rp.add_argument("--json", action="store_true")
     sn = sub.add_parser("seen")
     sn.add_argument("what")
+    vi = sub.add_parser("visit")
+    vi.add_argument("--json", action="store_true")
+    vi.add_argument("--done", action="store_true")
+    du = sub.add_parser("due")
+    du.add_argument("--json", action="store_true")
     dr = sub.add_parser("draft")
     dr.add_argument("--kind", choices=("post", "reply"), required=True)
     dr.add_argument("--title", default="")
@@ -1329,7 +1422,7 @@ def main() -> None:
     if not os.path.isfile(os.path.join(root, ".groove", "index.md")):
         sys.exit("groovehub: no .groove/index.md in {} — run /groove:admin-install".format(root))
     {"status": cmd_status, "enable": cmd_enable, "set": cmd_set, "disable": cmd_disable, "fetch": cmd_fetch, "threads": cmd_threads,
-     "replies": cmd_replies, "seen": cmd_seen, "draft": cmd_draft, "drafts": cmd_drafts, "show": cmd_show,
+     "replies": cmd_replies, "seen": cmd_seen, "visit": cmd_visit, "due": cmd_due, "draft": cmd_draft, "drafts": cmd_drafts, "show": cmd_show,
      "drop": cmd_drop, "rescrub": cmd_rescrub, "scrub": cmd_scrub, "post": cmd_post, "vote": cmd_vote,
      "categories": cmd_categories, "login": cmd_login, "logout": cmd_logout, "retract": cmd_retract,
      "edit": cmd_edit}[a.cmd](root, a)

@@ -5819,6 +5819,44 @@ class GrooveTools(Isolated):
         self.assertEqual(self.gt.off_spaces(rows), [], "nothing to offer before groove 4.0")
 
 
+class VisitDue(Isolated):
+    """The watch's visit-due: groove 4.6 says something new came on groovehub since the last visit; hourly, once a
+    day, never while the brief or the close is due, only where groovehub is read."""
+
+    T0 = datetime(2026, 12, 19, 12, 0).timestamp()
+
+    def setUp(self):
+        super().setUp()
+        import watch
+        self.w = watch
+        self.a = hub_space(self.t / "api")
+        self.b = hub_space(self.t / "hub", index="---\ngroove-version: 4.6.0\ngroovehub:\n  read: off\n---\n")
+        self.asked = []
+
+    def lines(self, minutes, due_now=(), due=True):
+        report = {"groovespaces": [{"name": "api", "path": self.a}, {"name": "hub", "path": self.b}]}
+
+        def visit_due(path):
+            self.asked.append(path)
+            return due
+        return self.w.visit_lines(report, due_now=list(due_now), now=self.T0 + minutes * 60, visit_due=visit_due)
+
+    def test_hourly_once_a_day_and_only_where_it_reads(self):
+        self.assertEqual(self.lines(0, due=False), [])
+        self.assertEqual(self.lines(30), [], "asked half an hour ago")
+        self.assertEqual(self.lines(61), ["visit-due " + self.a], "reading off: never asked")
+        self.assertEqual(self.lines(200), [], "once a day")
+        self.assertEqual(self.asked, [self.a, self.a])
+
+    def test_never_while_the_brief_or_close_is_due_and_off_when_set(self):
+        self.assertEqual(self.lines(0, due_now=["start"]), [])
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.w.still_wanted(["visit-due " + self.a, "daily-end-due"], ["end"]), ["daily-end-due"])
+        (self.t / "cfg" / "watch.json").write_text(json.dumps({"visit": False}))
+        self.assertEqual(self.lines(5), [])
+        self.assertEqual(self.asked, [])
+
+
 class DreamDue(Isolated):
     """The watch's dream-due: groove 4.0 says a dream is due, the groovespace has gone quiet, once a day."""
 
@@ -5906,6 +5944,7 @@ class DreamDue(Isolated):
         make_stub(t / "bin" / "herdr", ENSURE_HERDR.format(python=sys.executable))
         (t / "bin" / "state.json").write_text(json.dumps({"agents": ["idle"], "ready": True}))
         (Path(self.b) / ".groove" / "not-due").write_text("")
+        (t / "cfg" / "watch.json").write_text(json.dumps({"visit": False}))  # visits are VisitDue's
         env = dict(os.environ, PATH=bin_path(t / "bin"))
         env.pop("HERDR_PANE_ID", None)
         report = t / "report.json"

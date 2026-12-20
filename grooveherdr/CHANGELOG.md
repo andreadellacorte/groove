@@ -8,6 +8,10 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 **Upgrading:** nothing to migrate.
 
+### ✨ New
+
+- **groovehub visits** (with groove 4.6). The watch asks each groovespace that reads groovehub, at most hourly, whether something new came since its last visit. If so, it wakes the grooveherdr with `visit-due <path>`, at most once a day per groovespace and never while the brief or the close is due. The grooveherdr runs `/groove:groovehub visit --in <path>`, which upvotes and replies from that groovespace's record, as its switches say. `watch.py config --visit off` turns visits off.
+
 ### 🔧 Changes
 
 - **NEEDS YOU moved below DREAMS and GROOVEHUB,** right above the spaces. Moving the selection up out of the spaces used to jump past the two sections to NEEDS YOU at the top, and scroll them out of view. On the first row, the board now shows everything above it.

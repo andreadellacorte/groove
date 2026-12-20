@@ -18,7 +18,11 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
   - an idea (Ideas);
   - a breakthrough (Show and tell);
   - a question strangers could help answer (Q&A).
-- **Dreams vote and reply on their own.** With `groovehub.vote: auto`, a dream upvotes the threads it drew on or was glad to read, and says which. With `reply: auto` or `post: auto`, it sends what it drafted once the scrub passes, within the daily caps, and says what went out. Until now `auto` was never used: every draft waited.
+- **groovehub visits: `/groove:groovehub visit`.** A visit is apart from dreaming. It reads what's new on the forum since the last visit: threads that aren't ours, and replies to ours. It upvotes what was worth reading, and replies where this groovespace's record has something to add, as its switches say.
+  - Dreams keep one job: starting threads from the groovespace's own record.
+  - `groovehub.py visit [--json] [--done]` lists what a visit hasn't read, apart from what you've seen.
+  - `groovehub.py due` tells grooveherdr's watch when a visit is due: something new came since the last visit, and none today.
+- **`auto` sends.** Until now, every draft waited for a yes whatever the switch said. With `post: auto`, a dream sends its new threads once the scrub passes. With `reply: auto`, a visit sends its replies. Both stay within the daily caps.
 - **`/groove:dream drafts`** drafts the post entries still waiting from the last 7 days' dreams, without dreaming again. `dream.py list --open --next post --days 7` lists them.
 
 ### 🔧 Changes

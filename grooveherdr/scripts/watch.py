@@ -13,7 +13,10 @@
                grooveherdr's home, a pull request newly failing, a groovespace due a dream (`dream-due <path>`:
                groove 4.0's dream.py says there's something new to dream on, it hasn't dreamt today, and all its
                sessions have been idle for 30 minutes or the day's close is written; once a day each, never while the
-               brief or the close is due). A wake that finds the session busy waits for the next
+               brief or the close is due), a groovespace due a groovehub visit (`visit-due <path>`: groove 4.6's
+               groovehub.py due says something new came on the forum since its last visit, none today; checked hourly,
+               once a day each, never while the brief or the close is due). A wake that finds the session busy waits
+               for the next
                tick. A tick within a minute and a half of the last check does nothing, so a second board (the popup)
                doesn't double it. Before anything else, every tick sends the timed prompts that are due
                (timed.py), even with the watch off: each is something the user asked for.
@@ -43,7 +46,9 @@
                [--stale MINUTES] [--resume-message TEXT] / --no-keep-alive TARGET: sessions to keep going
                (keepalive.py). --keep-awake on|off (off by default): on a Mac, hold off idle sleep while a
                session is kept going (caffeinate). --dream on|off (on by default): wake the grooveherdr to dream in
-               groovespaces that have something new and have gone quiet. Timed prompts have their own script: timed.py.
+               groovespaces that have something new and have gone quiet. --visit on|off (on by default): wake it to
+               visit groovehub (upvote, reply) from groovespaces where something new came. Timed prompts have their
+               own script: timed.py.
 
 What it watches: every agent in a groovespace, and agents whose folder is under a followed one; never the
 grooveherdr session itself (its own checks would count as finished turns). After a herdr restart the sequence
@@ -93,6 +98,7 @@ DAILY_TRIES = 3  # asks a day, at most
 AWAKE_FOR = 600  # seconds each `caffeinate -i -t` lasts; renewed by the tick, so it lapses soon after the board stops
 DREAM_IDLE = 30 * 60  # seconds every session in a groovespace must have been idle before it's due a dream
 DREAM_CHECK = 30 * 60  # seconds between asking a groovespace's dream.py whether a dream is due, once it said no
+VISIT_CHECK = 60 * 60  # seconds between asking a groovespace's groovehub.py whether a visit is due, once it said no
 
 
 # ---------------------------------------------------------------- files
@@ -121,7 +127,7 @@ def settings():
             "daily": s.get("daily", True), "day_start": s.get("day_start", "08:00"), "day_end": s.get("day_end", "18:00"),
             "keep_alive": s.get("keep_alive", []), "timed": s.get("timed", []), "timed_off": s.get("timed_off", False),
             "keep_awake": s.get("keep_awake", False), "daily_days": s.get("daily_days", "weekdays"),
-            "dream": s.get("dream", True)}
+            "dream": s.get("dream", True), "visit": s.get("visit", True)}
 
 
 def beat(now):
@@ -513,11 +519,12 @@ def still_wanted(lines, due_now):
     """The wake lines worth sending now, in order, each once: an undelivered line can wait in pending_wake for many
     checks, so repeats are collapsed, and a `daily-<start|end>-due` that's no longer due (the brief or the close was
     written meanwhile, say) is dropped. A `dream-due` waits for no brief or close: one still waiting when either
-    comes due is dropped, and the groovespace dreams another day."""
+    comes due is dropped, and the groovespace dreams another day; a `visit-due` the same."""
     out = []
     for l in lines:
         m = re.match(r"^daily-(start|end)-due$", l or "")
-        if not l or l in out or (m and m.group(1) not in due_now) or (due_now and l.startswith("dream-due ")):
+        if not l or l in out or (m and m.group(1) not in due_now) or \
+                (due_now and l.startswith(("dream-due ", "visit-due "))):
             continue
         out.append(l)
     return out
@@ -644,6 +651,43 @@ def dream_lines(report, old, stored, now=None, close_written=None, due_now=None,
                     dreamt[path] = today
                     out.append("dream-due {}".format(path))
             state["dream_woken"], state["dream_checked"] = dreamt, checked
+    save(snapshot_path(), state)
+    return out
+
+
+def visit_lines(report, due_now=None, now=None, visit_due=None):
+    """`visit-due <path>`, one per groovespace due a groovehub visit: the watch's `visit` setting on, and groove
+    4.6's `groovehub.py due` there says something new came on the forum since its last visit and none today. Asked
+    at most hourly, a wake at most once a groovespace a day, and none while the brief or the close is due."""
+    import datetime
+    now = now or time.time()
+    today = datetime.date.fromtimestamp(now).isoformat()
+    out = []
+    if not settings().get("visit", True):
+        return out
+    if due_now is None:
+        import daily
+        due_now = daily.due(datetime.datetime.fromtimestamp(now), settings())
+    if due_now:
+        return out
+    state = load(snapshot_path(), {})
+    woken = {p: d for p, d in (state.get("visit_woken") or {}).items() if d == today}
+    checked = dict(state.get("visit_checked") or {})
+    import groovetools
+    for g in report.get("groovespaces", []):
+        path = g.get("path")
+        if not path or path in woken or not groovetools.groove_root(path):
+            continue
+        if now - float(checked.get(path) or 0) < VISIT_CHECK:
+            continue
+        checked[path] = now
+        if not groovetools.hub_config(path)["read"]:
+            continue
+        due = visit_due(path) if visit_due else groovetools.run_groove(path, "groovehub", "due", timeout=60)[0] == 0
+        if due:
+            woken[path] = today
+            out.append("visit-due {}".format(path))
+    state["visit_woken"], state["visit_checked"] = woken, checked
     save(snapshot_path(), state)
     return out
 
@@ -812,6 +856,10 @@ def cmd_tick(a):
         lines += dream_lines(r["report"], r["old"], r["stored"] or {})
     except Exception as e:  # a groovespace's dream check must not stop the watch
         print("dream: {}".format(e))
+    try:
+        lines += visit_lines(r["report"])
+    except Exception as e:  # nor its groovehub check
+        print("visit: {}".format(e))
     lines += pending_due()
     import daily
     lines = still_wanted(lines, daily.due(None, settings()))
@@ -1026,6 +1074,8 @@ def cmd_config(a):
         s["keep_awake"] = a.keep_awake == "on"
     if a.dream:
         s["dream"] = a.dream == "on"
+    if a.visit:
+        s["visit"] = a.visit == "on"
     if a.daily_days:
         if not weekdays_of(a.daily_days):
             sys.exit("watch: --daily-days takes weekdays, weekends, every, or day names like mon,tue,wed")
@@ -1084,6 +1134,8 @@ def main():
                    help="on a Mac, hold off idle sleep while a session is kept going (off by default)")
     g.add_argument("--dream", choices=("on", "off"),
                    help="wake the grooveherdr to dream in groovespaces that have something new and went quiet (on)")
+    g.add_argument("--visit", choices=("on", "off"),
+                   help="wake the grooveherdr to visit groovehub in groovespaces where something new came (on)")
     g.add_argument("--daily-days", metavar="DAYS",
                    help="the days the brief and close are due: weekdays (default), every, or names like mon,thu")
     g.add_argument("--day-start", help="HH:MM: the brief is due from then (default 08:00)")
