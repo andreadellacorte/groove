@@ -4,6 +4,8 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.34.6] - 2026-12-20
+
 **Upgrading:** nothing to migrate. The board picks it up when it next starts (`R`).
 
 ### 🐞 Fixes
