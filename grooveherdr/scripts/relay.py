@@ -201,11 +201,13 @@ def unsent(screen):
     text anyone typed. Never raises (#91): a `❯` that is itself dim leaves nothing typed.
     A question (AskUserQuestion) or a confirmation open on screen counts too, as "(a question is open: <option>)":
     herdr can list such a session as idle or done, and with the free-text option highlighted its empty field is drawn
-    dim, so it looked free; the watch's `/rename` and its Enter went in as the question's answer (#96)."""
-    plain = ANSI.sub("", screen or "")
-    if MENU.search(plain):  # a question or a confirmation is open: anything typed, and its Enter, would answer it
-        chosen = [l for l in plain.splitlines() if "❯" in l]
-        return "(a question is open{})".format(": " + chosen[-1].split("❯", 1)[1].strip() if chosen else "")
+    dim, so it looked free; the watch's `/rename` and its Enter went in as the question's answer (#96). Only a footer
+    below the last `❯` counts: a question's footer sits under its highlighted option, while the same words in the
+    conversation sit above an idle session's input line."""
+    rows = ANSI.sub("", screen or "").splitlines()
+    marks = [i for i, l in enumerate(rows) if "❯" in l]
+    if MENU.search("\n".join(rows[marks[-1]:] if marks else rows)):  # anything typed, and its Enter, would answer it
+        return "(a question is open{})".format(": " + rows[marks[-1]].split("❯", 1)[1].strip() if marks else "")
     lines = [l for l in (screen or "").splitlines() if "❯" in ANSI.sub("", l)]
     if not lines:
         return ""
