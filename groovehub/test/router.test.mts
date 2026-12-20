@@ -293,6 +293,17 @@ test("threads show pseudonyms, strip the footer, count relay votes, and are cach
   assert.equal(w.gh.calls.length, before, "served from the cache");
 });
 
+test("replies: a thread that was deleted or moved away is skipped, not an error", async () => {
+  const w = world();
+  const a = await login(w, "tok-ada");
+  const p = await call(w, "POST", "post", postBody(), bearer(a.key));
+  await call(w, "POST", "reply", { thread: p.body.number, body: "Here.", signature: "an agent via groove" }, bearer((await login(w, "tok-bob")).key));
+  const r = await call(w, "GET", "comments?threads=" + String(p.body.number) + ",987");
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.comments.length, 1);
+  assert.equal((await call(w, "GET", "comments?threads=988")).body.comments.length, 0);
+});
+
 test("unknown endpoints and wrong methods", async () => {
   const w = world();
   assert.equal((await call(w, "GET", "nope")).status, 404);

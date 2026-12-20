@@ -226,8 +226,8 @@ async function appToken(deps: Deps): Promise<string> {
   return installationToken(deps.fetch, app, deps.cache, deps.now());
 }
 
-async function gql<T>(deps: Deps, query: string, variables: Record<string, unknown> = {}): Promise<T> {
-  return graphql<T>(deps.fetch, await appToken(deps), query, variables);
+async function gql<T>(deps: Deps, query: string, variables: Record<string, unknown> = {}, partial = false): Promise<T> {
+  return graphql<T>(deps.fetch, await appToken(deps), query, variables, partial);
 }
 
 type RepoInfo = { id: string; categories: Array<{ id: string; name: string }> };
@@ -558,7 +558,7 @@ async function comments(url: URL, deps: Deps): Promise<Response> {
   }
   const h = hub(deps.env);
   const d = await gql<{ repository: Record<string, { number: number; title: string; comments: { nodes: CommentNode[] } } | null> | null }>(
-    deps, commentsQuery(numbers), { owner: h.owner, name: h.name });
+    deps, commentsQuery(numbers), { owner: h.owner, name: h.name }, true);  // a thread deleted or moved away: skipped
   const out: unknown[] = [];
   for (const disc of Object.values(d.repository || {})) {
     if (!disc) {

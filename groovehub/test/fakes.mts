@@ -69,7 +69,10 @@ export class FakeGitHub {
     if (input.endsWith("/graphql")) {
       const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, any> };
       this.calls.push({ url: input, query, variables, auth });
-      return ok({ data: this.graphql(query, variables) });
+      const data = this.graphql(query, variables) as { repository?: Record<string, unknown> } | null;
+      // like GitHub: a discussion number that isn't there is null in the data, with a NOT_FOUND error beside it
+      const missing = [...query.matchAll(/d(\d+): discussion\(number: (\d+)\)/g)].filter((m) => data?.repository?.["d" + m[1]] === null);
+      return ok(missing.length ? { data, errors: missing.map((m) => ({ type: "NOT_FOUND", message: "Could not resolve to a Discussion with the number of " + m[2] + "." })) } : { data });
     }
     return ok({ message: "not found" }, 404);
   };
