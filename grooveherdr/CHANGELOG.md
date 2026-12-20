@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.34.4] - 2026-12-20
+
+**Upgrading:** nothing to migrate. The board picks it up when it next starts (`R`).
+
+### 🐞 Fixes
+
+- **The mouse wheel scrolls the board down on macOS too (#186).** macOS's own Python has curses built on ncurses' older mouse interface, which has no button 5: its wheel-down comes as `REPORT_MOUSE_POSITION`, which the board didn't ask for, so the wheel only moved the selection up. The board asks for it where button 5 isn't named. It still asks only for button events, so moving the mouse doesn't scroll. Windows' wheel (#183) is unchanged.
+
 ## [0.34.3] - 2026-12-20
 
 **Upgrading:** nothing to migrate.

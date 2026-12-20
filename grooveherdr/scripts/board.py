@@ -552,12 +552,23 @@ def run_text(load, interval, tick=None, rounds=None):
 PDCURSES_WHEEL = 0x02000000  # PDCurses' MOUSE_WHEEL_SCROLL, which windows-curses doesn't name
 
 
+def wheel(curses):
+    """The mouse wheel's (up, down) bits in this curses module's events. The newer ncurses mouse interface (version 2)
+    names the down button BUTTON5_PRESSED, and so does windows-curses. The older one (macOS's own Python) has no button
+    5: its wheel-down comes as REPORT_MOUSE_POSITION, which means nothing else here, since the board asks only for
+    button events (xterm's mode 1000, no motion). The board's guess for it, 0x200000, is button 4's double click there:
+    the wheel only went up (#186)."""
+    up = getattr(curses, "BUTTON4_PRESSED", 0)
+    down = getattr(curses, "BUTTON5_PRESSED", None)
+    return up, getattr(curses, "REPORT_MOUSE_POSITION", 0) if down is None else down
+
+
 def mouse_mask(curses, windows=os.name == "nt"):
     """The mouse events the board asks for: a left press, and the wheel (buttons 4 and 5). PDCurses, the curses on
     Windows, says which way the wheel turned only when its own wheel bit is asked for too: without it every turn came
     as an event with no button, and did nothing (#96). In ncurses that bit means something else, so only there."""
-    mask = getattr(curses, "BUTTON1_PRESSED", 0) | getattr(curses, "BUTTON4_PRESSED", 0) | \
-        getattr(curses, "BUTTON5_PRESSED", 0x200000)
+    up, down = wheel(curses)
+    mask = getattr(curses, "BUTTON1_PRESSED", 0) | up | down
     return mask | PDCURSES_WHEEL if windows else mask
 
 
@@ -567,8 +578,7 @@ def mouse(event, hits, sel, curses):
     curses.getmouse()'s (id, x, y, z, bstate); `hits` is draw()'s map of screen lines to selections."""
     _, _, y, _, state = event
     press = getattr(curses, "BUTTON1_PRESSED", 0) | getattr(curses, "BUTTON1_CLICKED", 0)
-    up = getattr(curses, "BUTTON4_PRESSED", 0)
-    down = getattr(curses, "BUTTON5_PRESSED", 0x200000)  # older curses modules don't name the wheel's down button
+    up, down = wheel(curses)
     if state & up:
         return sel - 1, False
     if state & down:
