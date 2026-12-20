@@ -305,6 +305,8 @@ def frontmatter(text: str) -> Frontmatter:
         nested = parent is not None
         target = parent if parent is not None else out
         v = value.strip()
+        if v.startswith("#"):
+            v = ""  # `section:   # a comment` starts a section, as in YAML: the comment isn't its value
         block = BLOCK.match(v.split(" #")[0].strip()) if v[:1] in "|>" else None
         if block:
             target[key], i = _block(lines, i, len(indent), block.group(1), block.group(2) or block.group(3))
