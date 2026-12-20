@@ -8,8 +8,13 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 **Upgrading:** nothing to migrate.
 
+### 🐞 Fixes
+
+- **The groovehub tab appears in a grooveherdr space from before it existed.** Only `space.py open` or `feed` made it, and the board only brought it back once it was there. So a space opened before 0.33.0 never got the tab. Now `board` makes it once, if it was never made (`<state dir>/feed-made`). A tab you close afterwards stays closed.
+
 ### 🔧 Changes
 
+- **NEEDS YOU moved below DREAMS and GROOVEHUB,** right above the spaces. Moving the selection up out of the spaces used to jump past the two sections to NEEDS YOU at the top, and scroll them out of view. On the first row, the board now shows everything above it.
 - **The board's `h` changes groovehub's switches** once groovehub is on everywhere. It used to say only that there was nothing to turn on. Now it lists the groovespaces with their switches, and a number opens that groovespace's switches dialog: the same one as in the groovehub tab. Where groovehub is still off somewhere, `h` asks to turn it on there first, as before.
 - **groove 4.6's defaults on the board and in the groovehub tab:** a missing `groovehub.reply` reads as auto (unless post is off) in a groovespace on groove 4.6 or later. The turn-on prompt says that replies and upvotes then go out on their own, and new threads wait for your OK.
 

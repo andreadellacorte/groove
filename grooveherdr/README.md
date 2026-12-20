@@ -51,7 +51,7 @@ The board lists every herdr space in herdr's order, including spaces where no Cl
   - `?` **asking:** blocked on a question or a permission, or its unread last reply ends with a question;
   - `◆` **unread:** finished a turn you haven't looked at. This is herdr's own `done`, and it clears once you focus the pane in herdr. A `/reload-plugins` that grooveherdr types after an upgrade doesn't count: a session you'd read stays read;
   - `○` **idle:** waiting for your next message, nothing new.
-- **NEEDS YOU** gathers the asking and unread sessions. Each groovespace keeps a line, with its flags (behind, uncommitted). The header says whether the watch is on.
+- **NEEDS YOU** gathers the asking and unread sessions. It sits below the DREAMS and GROOVEHUB sections, right above the spaces, so moving the selection up out of the spaces lands on it without skipping past anything. Each groovespace keeps a line, with its flags (behind, uncommitted). The header says whether the watch is on.
 
 Keys: `↑↓` (or the mouse wheel) select, `enter` or a click go to the session, `p` peek at its last lines, `m` send it a message, `x` close the session, `X` close its space, `g` go to the grooveherdr chat, `h` groovehub (turn it on where it's off, else change a groovespace's switches), `r` refresh, `R` reload the board's code after an update (in the same pane), `q` twice quit. The sidebar and the watch run in the board, so a single `q`, or Esc, doesn't stop it.
 

@@ -249,7 +249,8 @@ def build_model(report, recaps=None):
     needs_you:    sessions asking you something, then unread ones
     groovespaces: one line each (version, tasks, today's log) with its flags (behind, uncommitted)
     spaces:       every herdr space in herdr's order, each with its sessions in tab order (none for an empty space)
-    order:        what the selection moves through, row by row as drawn: NEEDS YOU, then each space's sessions (a
+    order:        what the selection moves through, row by row as drawn (NEEDS YOU sits below GROOVEHUB, right
+                  above the spaces): NEEDS YOU, then each space's sessions (a
                   session under NEEDS YOU comes again in its space, so it can be reached from either), or the space
                   itself when it's empty (so `X` can close it)
     """
@@ -419,12 +420,8 @@ def render_text(model, width=100):
     lines = ["grooveherdr board · {} spaces · {} sessions · {} need you{}{}".format(
         c["spaces"], c["sessions"], c["needs_you"], " · " + model["watch"] if model.get("watch") else "",
         hub_header(model)), LEGEND, ""]
-    lines.append("NEEDS YOU" if model["needs_you"] else "NEEDS YOU  nothing")
-    for s in model["needs_you"]:
-        m, name, detail, recap = session_text(s)
-        lines.append("  {} {}{} · {}{}".format(m, name, detail, s["space"], recap)[:width])
     if model["groovespaces"]:
-        lines += ["", "GROOVESPACES"]
+        lines += ["GROOVESPACES"]
         for g in model["groovespaces"]:
             lines.append("  {}  {}".format(g["name"], g["summary"])[:width])
             lines += ["    ⚠ " + f for f in g["flags"]]
@@ -433,6 +430,11 @@ def render_text(model, width=100):
         lines += ["  {} {}{}".format(lead, text, detail)[:width] for lead, text, detail, _ in items]
         if more > 0:
             lines.append("  +{} more".format(more))
+    # NEEDS YOU comes right before the spaces: the selection moves from it into them with nothing in between to skip
+    lines += ([""] if lines[-1] else []) + ["NEEDS YOU" if model["needs_you"] else "NEEDS YOU  nothing"]
+    for s in model["needs_you"]:
+        m, name, detail, recap = session_text(s)
+        lines.append("  {} {}{} · {}{}".format(m, name, detail, s["space"], recap)[:width])
     for sp in model["spaces"]:
         lines += ["", sp["space"]]
         if not sp["sessions"]:
@@ -888,12 +890,7 @@ def draw(scr, curses, model, sel, colors, message):
         rows.append(([(hub[len(" · "):], curses.A_BOLD)], None))
     rows.append(([(LEGEND, dim)], None))
     rows.append(([("", 0)], None))
-    rows.append(([("NEEDS YOU" + ("" if model["needs_you"] else "  nothing"), curses.A_BOLD)], None))
-    for s in model["needs_you"]:
-        segs, _ = session_row(s, "  ")
-        rows.append((segs[:3] + [(" · " + s["space"], dim), segs[3]], s))
     if model["groovespaces"]:
-        rows.append(([("", 0)], None))
         rows.append(([("GROOVESPACES", curses.A_BOLD)], None))
         for g in model["groovespaces"]:
             rows.append(([("  " + g["name"] + "  ", curses.A_BOLD), (g["summary"], dim)], None))
@@ -906,6 +903,13 @@ def draw(scr, curses, model, sel, colors, message):
             rows.append(([("  " + lead + " ", dim), (text, curses.A_BOLD if strong else 0), (detail, dim)], None))
         if more > 0:
             rows.append(([("  +{} more".format(more), dim)], None))
+    # NEEDS YOU right before the spaces, so moving up out of them lands on it with nothing skipped in between
+    if rows[-1][0][0][0]:
+        rows.append(([("", 0)], None))
+    rows.append(([("NEEDS YOU" + ("" if model["needs_you"] else "  nothing"), curses.A_BOLD)], None))
+    for s in model["needs_you"]:
+        segs, _ = session_row(s, "  ")
+        rows.append((segs[:3] + [(" · " + s["space"], dim), segs[3]], s))
     for sp in model["spaces"]:
         rows.append(([("", 0)], None))
         if not sp["sessions"]:
@@ -920,6 +924,8 @@ def draw(scr, curses, model, sel, colors, message):
     slot_of = {row: n for n, row in enumerate(slots)}
     sel_row = slots[sel] if 0 <= sel < len(slots) else 0
     top = max(0, sel_row - (h - 4) // 2)
+    if sel == 0 and sel_row < h - 4:
+        top = 0  # the first selectable row: show everything above it too (groovespaces, dreams, groovehub)
     selected = colors.get("_selected", {})
     hits = {}  # screen line -> the selection that line shows, for a mouse click
     for y, (segs, item) in enumerate(rows[top:top + h - 3]):

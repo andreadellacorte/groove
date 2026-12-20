@@ -1655,6 +1655,8 @@ class SpaceBoard(unittest.TestCase):
         stub = t / "bin" / "herdr"
         make_stub(stub, FAKE_HERDR.format(python=sys.executable))
         (t / "bin" / "state.json").write_text(json.dumps(state))
+        (t / "state").mkdir()
+        (t / "state" / "feed-made").write_text("2026-12-20\n")  # the groovehub tab is SpaceFeed's: not made here
         env = dict(os.environ, PATH=bin_path(stub.parent),
                    HERDR_PLUGIN_CONFIG_DIR=str(t / "cfg"), HERDR_PLUGIN_STATE_DIR=str(t / "state"))
         p = subprocess.run([sys.executable, str(SCRIPTS / "space.py"), "board"] + list(args), capture_output=True,
@@ -6292,9 +6294,15 @@ class SpaceFeed(Isolated):
         self.assertEqual(result["feed"], "running")
         self.assertFalse(any(c.startswith(("pane run", "tab create")) for c in calls))
 
-    def test_the_board_brings_it_back_but_never_makes_it(self):
+    def test_the_board_makes_it_once_then_only_brings_it_back(self):
+        """A grooveherdr space from before the tab existed gets it from `board`; once made, a tab the user closed
+        stays closed."""
         result, calls = self.space({}, "board")
-        self.assertNotIn("feed", result)
+        self.assertEqual(result["feed"], "started", "never made: the board makes it")
+        self.assertTrue(any(c.startswith("tab create") for c in calls))
+        self.assertTrue((self.t / "state" / "feed-made").exists())
+        result, calls = self.space({}, "board")
+        self.assertNotIn("feed", result, "made once and closed since: it stays closed")
         self.assertFalse(any(c.startswith("tab create") for c in calls))
         result, calls = self.space({"feed": True, "feed_running": False}, "board")
         self.assertEqual(result["feed"], "restarted")
