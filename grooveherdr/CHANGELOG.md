@@ -4,6 +4,10 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-20
+
+**Upgrading:** nothing to migrate. Needs groove 4.3.0 for saving switches (`groovehub.py set`); with an older groove the dialog says it couldn't save.
+
 ### ✨ New
 
 - **Set each of groovehub's switches from the board.** The groovehub tab's new **Switches** section lists each groovespace where groovehub is on, with `read · post · reply · vote`. `enter` opens a dialog:
