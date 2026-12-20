@@ -4,6 +4,18 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-20
+
+**Upgrading:** nothing to migrate.
+
+### ✨ New
+
+- **The board shows recent dreams and groovehub.** Two new sections below GROOVESPACES, read from the groovespaces' files, never the network:
+  - **DREAMS**: the last 7 days' dream entries, newest first, with the groovespace, the title, the kind, and the next step or what became of it.
+  - **GROOVEHUB**: drafts waiting for you, then the newest replies to ours, what we sent and threads from the last fetch. What you haven't seen is bold.
+
+  A section with nothing in it isn't shown.
+
 ## [0.35.1] - 2026-12-20
 
 **Upgrading:** nothing to migrate.

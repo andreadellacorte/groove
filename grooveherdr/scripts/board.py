@@ -19,7 +19,12 @@ Keys:  ↑↓ (or k j) select    enter (or a click)  go to the session    p  pee
        h  turn groovehub on in a groovespace where it's off (asks once each; a no is remembered)
 The header counts groovehub's drafts waiting and replies to our posts across groovespaces (`hub: 3 drafts · 2
 replies`, read from their files; the groovehub tab acts on them), and the groovespaces with groove 4.0 where
-groovehub is off and nobody said no (`groovehub off in 2 — h`).
+groovehub is off and nobody said no (`groovehub off in 2 — h`). Below GROOVESPACES, two sections show what's new,
+read from the groovespaces' files, never the network:
+  DREAMS      the last 7 days' dream entries, newest first: when, its groovespace, the title, its kind, and its next
+              step while it's open (or what became of it)
+  GROOVEHUB   drafts waiting for you, then the newest replies to ours, what we sent and threads from the last fetch
+              (bold: not seen yet). The groovehub tab acts on them.
 Closing asks first and names everything that will close. herdr closes a space with its last tab, so when a session
 is the last thing in its space, the board leaves an empty shell tab there and the space stays. An idle or done
 session gets `/exit` first, so it's saved; the board shows and logs (<state dir>/closed-sessions.log) the `claude --resume <id>` that brings it back.
@@ -37,6 +42,7 @@ with no keys, and says how to get the full one (#66).
 Python 3.9, standard library only.
 """
 import argparse
+import datetime
 import json
 import os
 import re
@@ -305,7 +311,7 @@ def build_model(report, recaps=None):
     watch = {"running": "watch on", "stale": "watch off"}.get(groovespaces.watch_state(), "")
     return {"needs_you": needs, "groovespaces": groove, "spaces": spaces, "order": order,
             "counts": {"spaces": len(spaces), "sessions": len(sessions), "needs_you": len(needs)},
-            "notes": report.get("notes", []), "watch": watch, "hub": hub_of(report)}
+            "notes": report.get("notes", []), "watch": watch, "hub": hub_of(report), "recent": recent_of(report)}
 
 
 def hub_of(report):
@@ -319,6 +325,71 @@ def hub_of(report):
                 "off": groovetools.off_spaces(rows) if roots else []}
     except Exception:
         return {"line": "", "off": []}
+
+
+DREAM_ROWS, HUB_ROWS = 5, 6
+
+
+def recent_of(report):
+    """DREAMS and GROOVEHUB: {"dreams": [entries], "hub": [events]}, from the groovespaces' files (groovetools.py)."""
+    try:
+        import groovetools
+        rows = [g for g in report.get("groovespaces", []) if g.get("path")]
+        return {"dreams": groovetools.recent_dreams(rows), "hub": groovetools.hub_events(rows)}
+    except Exception:
+        return {"dreams": [], "hub": []}
+
+
+def when(stamp, today=None):
+    """"14:05" today, "19 Dec" before: from an ISO time (UTC, shown in local time) or a date."""
+    today = today or datetime.date.today()
+    try:
+        if "T" in stamp:
+            t = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone()
+            day, clock = t.date(), t.strftime("%H:%M")
+        else:
+            day, clock = datetime.date.fromisoformat(stamp[:10]), "today"
+    except ValueError:
+        return ""
+    return clock if day == today else "{} {}".format(day.day, day.strftime("%b"))
+
+
+def dream_text(e):
+    """(when and groovespace, title, detail) of a dream entry's row: the groovespace first, so a narrow pane keeps it."""
+    status = (e.get("status") or "open").split()[0]
+    tail = [e.get("kind") or ""] + (["next " + e["next"]] if status == "open" and e.get("next") else
+                                    [status] if status != "open" else [])
+    return "{:<6} {} ·".format(when(e["day"]), e["space"]), e["title"], "".join(" · " + x for x in tail if x)
+
+
+def hub_text(e):
+    """(glyph, title, detail) of a groovehub event's row."""
+    if e["kind"] == "draft":
+        return "✎", 'draft {} "{}"'.format(e["what"], e["title"]), " · {} · {}".format(
+            e["space"], "blocked by the scrub" if e.get("blocked") else "waiting for you")
+    if e["kind"] == "reply":
+        return "↩", '{} replied to "{}"'.format(e["author"], e["title"]), " · {} · {}".format(e["space"], when(e["when"]))
+    if e["kind"] == "sent":
+        return "↑", '{} "{}"'.format("posted" if e["what"] == "post" else "replied to", e["title"]), \
+            " · {} · {}".format(e["space"], when(e["when"]))
+    return "•", '"{}" by {}{}'.format(e["title"], e["author"], ", your agent" if e.get("yours") else ""), \
+        " · {}{} · {}".format(e.get("category") or "?", " · ▲{}".format(e["votes"]) if e.get("votes") else "",
+                               when(e["when"]))
+
+
+def recent_sections(model):
+    """[(title, note, [(lead, text, detail, strong)], more)] for DREAMS and GROOVEHUB; an empty one is left out."""
+    rec = model.get("recent") or {}
+    out = []
+    dreams, hub = rec.get("dreams") or [], rec.get("hub") or []
+    if dreams:
+        out.append(("DREAMS", "last 7 days",
+                    [dream_text(e) + ((e.get("status") or "open") == "open",) for e in dreams[:DREAM_ROWS]],
+                    len(dreams) - DREAM_ROWS))
+    if hub:
+        out.append(("GROOVEHUB", "the groovehub tab acts on these",
+                    [hub_text(e) + (bool(e.get("new")),) for e in hub[:HUB_ROWS]], len(hub) - HUB_ROWS))
+    return out
 
 
 def hub_header(model):
@@ -354,6 +425,11 @@ def render_text(model, width=100):
         for g in model["groovespaces"]:
             lines.append("  {}  {}".format(g["name"], g["summary"])[:width])
             lines += ["    ⚠ " + f for f in g["flags"]]
+    for title, note, items, more in recent_sections(model):
+        lines += ["", "{}  {}".format(title, note)]
+        lines += ["  {} {}{}".format(lead, text, detail)[:width] for lead, text, detail, _ in items]
+        if more > 0:
+            lines.append("  +{} more".format(more))
     for sp in model["spaces"]:
         lines += ["", sp["space"]]
         if not sp["sessions"]:
@@ -821,6 +897,13 @@ def draw(scr, curses, model, sel, colors, message):
             rows.append(([("  " + g["name"] + "  ", curses.A_BOLD), (g["summary"], dim)], None))
             for f in g["flags"]:
                 rows.append(([("    ⚠ " + f, colors.get("warn", 0))], None))
+    for title, note, items, more in recent_sections(model):
+        rows.append(([("", 0)], None))
+        rows.append(([(title, curses.A_BOLD), ("  " + note, dim)], None))
+        for lead, text, detail, strong in items:
+            rows.append(([("  " + lead + " ", dim), (text, curses.A_BOLD if strong else 0), (detail, dim)], None))
+        if more > 0:
+            rows.append(([("  +{} more".format(more), dim)], None))
     for sp in model["spaces"]:
         rows.append(([("", 0)], None))
         if not sp["sessions"]:
