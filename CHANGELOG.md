@@ -6,6 +6,10 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### ✨ New
+
+- **groovehub: `groovehub.py set` changes any of a groovespace's switches at once:** `set post=auto reply=ask vote=ask` (and `read=on|off`). The switches you don't name stay as they are. A groovespace without groovehub starts from groove's defaults for it. It commits `.groove/index.md` alone, says when posts or replies are auto, and offers the sign-in if you aren't signed in. grooveherdr's switches dialog runs it.
+
 ## [4.2.2] - 2026-12-20
 
 **Upgrading:** nothing to migrate.
