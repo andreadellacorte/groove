@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.34.5] - 2026-12-20
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **The groovehub tab follows groove 4.2's switch per action.** It read `groovehub.post` alone. Now a reply draft may go when `groovehub.reply` allows it, and a thread offers a vote from a groovespace whose `groovehub.vote` allows it, with groove's defaults: a missing `reply` follows `post`, and a missing `vote` is auto unless `post` is off. Where a switch is off, the tab says so and runs nothing, rather than offering a dead button.
+
 ## [0.34.4] - 2026-12-20
 
 **Upgrading:** nothing to migrate. The board picks it up when it next starts (`R`).

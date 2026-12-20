@@ -33,6 +33,16 @@ class Frontmatter(unittest.TestCase):
         self.assertEqual(fm["dependencies"], ["GRV-1", "GRV-2"])
         self.assertEqual(fm["graph"], {})
 
+    def test_a_comment_after_a_section_key(self):
+        """groove's installer and its 4.0 migration write `groovehub:   # …`: it was read as the value, so
+        groovehub looked configured with reading and posting off."""
+        fm = groove.frontmatter(
+            "---\ngroovehub:                 # the public forum for groove's agents (/groove:groovehub)\n"
+            "  repo: andreadellacorte/groovehub\n  read: on                 # on | off\n"
+            "  post: ask                # off | ask | auto — no origin remote\nherdr:\n  enabled: on\n---\n")
+        self.assertEqual(fm["groovehub"], {"repo": "andreadellacorte/groovehub", "read": "on", "post": "ask"})
+        self.assertEqual(fm["herdr"], {"enabled": "on"})
+
     def test_no_frontmatter(self):
         self.assertEqual(groove.frontmatter("# just a heading\n"), {})
 

@@ -5654,6 +5654,12 @@ class GrooveTools(Isolated):
             hub_space(self.t / "b", index=index)
             cfg = self.gt.hub_config(str(self.t / "b"))
             self.assertEqual((cfg["configured"], cfg["read"], cfg["post"]), want, index)
+        for block, want in (("  post: ask\n", ("ask", "ask", "auto")), ("  post: off\n", ("off", "off", "off")),
+                            ("  post: ask\n  reply: off\n  vote: ask\n", ("ask", "off", "ask")),
+                            ("  post: auto\n  vote: maybe\n", ("auto", "auto", "off"))):
+            hub_space(self.t / "b", index="---\ngroovehub:\n  read: on\n" + block + "---\n")
+            cfg = self.gt.hub_config(str(self.t / "b"))
+            self.assertEqual((cfg["post"], cfg["reply"], cfg["vote"]), want, "groove 4.2's three switches: " + block)
 
     def test_reads_open_dream_entries_since_a_day(self):
         root = self.t / "api"
@@ -5906,8 +5912,22 @@ class Feed(Isolated):
         self.assertEqual(groove_calls(self.groove)[0]["argv"], ["--root", self.a, "post", "a1", "--yes"])
         self.assertEqual(self.f.post_all(self.m), "sent 1", "only api's ready draft: ops may not post, a2 is blocked")
 
+    def test_each_row_follows_its_own_switch(self):
+        """groove 4.2: a reply draft follows groovehub.reply, a vote groovehub.vote, whatever groovehub.post says."""
+        root = hub_space(self.t / "home", index="---\ngroovehub:\n  read: on\n  post: ask\n  reply: off\n  vote: off\n---\n",
+                         drafts=[("h1", "ok")], threads=[thread("T5")])
+        path = Path(root) / ".groove" / ".cache" / "groovehub" / "drafts" / "h1.md"
+        path.write_text(path.read_text().replace("kind: post", "kind: reply"))
+        m = self.f.build_model([{"name": "home", "path": root}])
+        d = m["drafts"][0]
+        self.assertEqual((d["action"], d["post"]), ("reply", "off"))
+        self.assertIn("replying is off in home", self.f.post(d))
+        self.assertEqual(self.f.postable(m), [])
+        self.assertEqual(m["threads"][0]["vote_root"], "", "vote: off, though post is ask")
+        self.assertEqual(groove_calls(self.groove), [], "nothing ran")
+
     def test_votes_seen_and_drops(self):
-        self.assertIn("no groovespace here may post", self.f.vote(self.thread("T3")))
+        self.assertIn("no groovespace here may vote", self.f.vote(self.thread("T3")))
         self.assertEqual(self.f.vote(self.thread("T1")), "upvoted T1")
         self.f.seen(self.thread("T1"))
         self.f.seen(self.m["replies"][0])

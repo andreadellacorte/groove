@@ -63,12 +63,14 @@ def build_model(spaces):
         root, name = g["path"], g.get("name") or os.path.basename(g["path"])
         cfg = groovetools.hub_config(root)
         for d in groovetools.drafts(root):
+            # A draft may go when its own action may: groovehub.reply for a reply, groovehub.post for a thread.
+            action = "reply" if d.get("kind") == "reply" else "post"
             drafts.append({"kind": "draft", "space": name, "root": root, "id": str(d["id"]),
-                           "draft_kind": d.get("kind") or "post",
+                           "draft_kind": d.get("kind") or "post", "action": action,
                            "title": d.get("title") or d.get("thread_title") or str(d.get("thread") or ""),
                            "source": d.get("source") or "", "category": d.get("category") or "",
                            "ok": str(d.get("scrub") or "") == "ok",
-                           "scrub": str(d.get("scrub") or ""), "file": d["path"], "post": cfg["post"]})
+                           "scrub": str(d.get("scrub") or ""), "file": d["path"], "post": cfg[action]})
         if not cfg["configured"]:
             continue
         cache, _ = groovetools.hub_cache(root)
@@ -87,7 +89,7 @@ def build_model(spaces):
                 threads.append(row)
             row["roots"].append(root)
             row["new"] = row["new"] or t["id"] in new_ids
-            if not row["vote_root"] and cfg["post"] != "off":
+            if not row["vote_root"] and cfg["vote"] != "off":
                 row["vote_root"] = root
     drafts.sort(key=lambda d: (not d["ok"], d["space"], d["id"]))
     threads.sort(key=hot, reverse=True)
@@ -194,7 +196,8 @@ def post(item):
     if not item["ok"]:
         return "the scrub blocks it: edit it (e) or drop it (x)"
     if item["post"] == "off":
-        return "posting is off in {}: nothing was sent".format(item["space"])
+        return "{} is off in {}: nothing was sent".format(
+            "replying" if item.get("action") == "reply" else "posting", item["space"])
     code, out = groovetools.run_groove(item["root"], "groovehub", "post", item["id"], "--yes")
     return last(out) if code == 0 else "not sent: " + last(out)
 
@@ -239,7 +242,7 @@ def vote(item):
     if item["kind"] != "thread":
         return ""
     if not item["vote_root"]:
-        return "no groovespace here may post or vote (groovehub.post is off in all of them)"
+        return "no groovespace here may vote (groovehub.vote is off in all of them)"
     code, out = groovetools.run_groove(item["vote_root"], "groovehub", "vote", item["id"], "--yes")
     return last(out) if code == 0 else "no vote: " + last(out)
 

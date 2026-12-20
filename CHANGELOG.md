@@ -6,6 +6,12 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [4.2.1] - 2026-12-20
+
+### 🐞 Fixes
+
+- **groovehub is on where groove's installer or its 4.0 migration turned it on.** Both write `groovehub:   # the public forum …`, and groove's config reader took that comment for the key's value, so groovehub looked configured with reading and posting off: a new install never read or drafted, and a groovespace migrated from groovebook never read. grooveherdr's board read it right, so the two disagreed. A key whose only value is a comment now starts a section, as in YAML. Nothing to migrate: the next read gets it right. For a migrated groovespace that means read on, post off, as the migration meant.
+
 ## [4.2.0] - 2026-12-20
 
 ### ✨ New

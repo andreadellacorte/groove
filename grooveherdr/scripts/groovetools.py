@@ -117,9 +117,11 @@ def run_groove(root: str, script: str, *args: str, timeout: float = 120) -> Tupl
 # ---------------------------------------------------------------- groovehub, from the files
 
 def hub_config(root: str) -> Dict[str, Any]:
-    """The `groovehub:` block of .groove/index.md: {"configured", "read", "post", "repo", "account"}. A missing key
-    is off; with no account, posts go through groovehub's relay (groove 4.0), never as the user's own login."""
-    out: Dict[str, Any] = {"configured": False, "read": False, "post": "off", "repo": "", "account": ""}
+    """The `groovehub:` block of .groove/index.md: {"configured", "read", "post", "reply", "vote", "repo", "account"}.
+    A missing key is off, except groove 4.2's: a missing reply follows post, a missing vote is auto unless post is
+    off. With no account, posts go through groovehub's relay (groove 4.0), never as the user's own login."""
+    out: Dict[str, Any] = {"configured": False, "read": False, "post": "off", "reply": "off", "vote": "off", "repo": "",
+                           "account": ""}
     text = read(os.path.join(root or "", ".groove", "index.md"))
     front = re.match(r"\ufeff?---[ \t]*\n(.*?)\n---", text, re.S)
     if not front:
@@ -128,6 +130,7 @@ def hub_config(root: str) -> Dict[str, Any]:
     if not m or not (m.group(1).strip() or m.group(2).strip()):
         return out
     out["configured"] = True
+    given: Dict[str, str] = {}
     for line in m.group(2).splitlines():
         kv = re.match(r"^[ \t]+([\w-]+):[ \t]*(.*?)[ \t]*$", line)
         if not kv:
@@ -135,10 +138,13 @@ def hub_config(root: str) -> Dict[str, Any]:
         v = kv.group(2).split(" #")[0].strip().strip("'\"").lower()
         if kv.group(1) == "read":
             out["read"] = v in ("on", "true", "yes")
-        elif kv.group(1) == "post":
-            out["post"] = v if v in ("off", "ask", "auto") else "off"
+        elif kv.group(1) in ("post", "reply", "vote"):
+            given[kv.group(1)] = v if v in ("off", "ask", "auto") else "off"
         elif kv.group(1) in ("repo", "account"):
             out[kv.group(1)] = kv.group(2).split(" #")[0].strip().strip("'\"")
+    out["post"] = given.get("post", "off")
+    out["reply"] = given.get("reply", out["post"])
+    out["vote"] = given.get("vote", "off" if out["post"] == "off" else "auto")
     return out
 
 
