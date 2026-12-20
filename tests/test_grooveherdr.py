@@ -1320,6 +1320,36 @@ class Board(unittest.TestCase):
         self.assertEqual(self.board.mouse((0, 5, 9, 0, New.REPORT_MOUSE_POSITION), {}, 3, New), (3, False),
                          "with button 5 named, a position report is only that")
 
+    def test_a_trackpads_sideways_drift_doesnt_turn_the_wheel(self):
+        """A trackpad's scroll up drifts sideways too, and herdr passes that on as wheel buttons 6 and 7. The older
+        mouse interface reports them as REPORT_MOUSE_POSITION, its wheel-down (#186): at the top of the list the
+        selection flickered between the first two rows. There, a step against the last one within WHEEL_TURN is
+        dropped."""
+        class Old:  # ncurses mouse version 1 (macOS's Python 3.9): no button 5
+            BUTTON1_PRESSED, BUTTON4_PRESSED, REPORT_MOUSE_POSITION = 0x2, 0x80000, 0x8000000
+
+        class New:  # mouse version 2: the sideways buttons aren't its wheel-down
+            BUTTON1_PRESSED, BUTTON4_PRESSED, BUTTON5_PRESSED, REPORT_MOUSE_POSITION = 0x4, 0x10000, 0x200000, 0x10000000
+
+        def scroll(c, events, sel, rows=10):
+            """The selection after each (time, bstate), as the board's loop does it."""
+            seen, last = [], None
+            for now, state in events:
+                moved, _ = self.board.mouse((0, 5, 9, 0, state), {}, sel, c)
+                sel, last = self.board.wheel_turn(sel, moved, last, now, c)
+                sel = max(0, min(sel, rows - 1))
+                seen.append(sel)
+            return seen
+        up, drift = Old.BUTTON4_PRESSED, Old.REPORT_MOUSE_POSITION
+        swipe = [(0.00, up), (0.02, up), (0.03, drift), (0.04, up), (0.05, drift), (0.06, up), (0.08, up)]
+        self.assertEqual(scroll(Old, swipe, 0), [0] * 7, "at the top: no flicker to the second row")
+        self.assertEqual(scroll(Old, swipe, 6), [5, 4, 4, 3, 3, 2, 1], "mid-list: up all the way, no step back")
+        turn = swipe + [(0.08 + self.board.WHEEL_TURN + 0.05, drift), (0.40, drift), (0.41, up), (0.42, drift)]
+        self.assertEqual(scroll(Old, turn, 6)[-4:], [2, 3, 3, 4], "after a pause the wheel turns, and stays turned")
+        self.assertEqual(scroll(Old, [(0.0, drift), (0.01, drift), (0.02, drift)], 0), [1, 2, 3], "down is down")
+        new = [(0.00, New.BUTTON4_PRESSED), (0.01, New.BUTTON5_PRESSED), (0.02, New.BUTTON4_PRESSED)]
+        self.assertEqual(scroll(New, new, 3), [2, 3, 2], "with button 5 named, every step counts")
+
     def test_a_narrow_board_keeps_the_groovehub_part_of_its_header(self):
         """#96: beside the chat the board is about 64 columns wide, and `groovehub off in N — h` was cut off."""
         class Curses:

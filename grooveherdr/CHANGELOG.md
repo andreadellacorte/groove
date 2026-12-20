@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.37.1] - 2026-12-20
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **A trackpad scroll no longer makes the board's selection flicker on macOS.** A two-finger scroll up drifts sideways too, and herdr passes that on as the wheel's sideways buttons. macOS's own Python reports those just as it reports wheel-down: its curses has ncurses' older mouse interface, with no button 5 (#186). So mid-scroll the selection stepped down a row and back, and at the top of the list it flickered between the first two rows. There, a wheel step against the one before it now counts only after a quarter of a second: the drift comes between steps, a real turn after a pause. Linux and Windows read the wheel as before.
+
 ## [0.37.0] - 2026-12-20
 
 **Upgrading:** nothing to migrate. If your grooveherdr space still has a separate `groovehub` tab, close it: groovehub is the board's second view now.
