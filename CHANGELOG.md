@@ -6,6 +6,10 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-20
+
+**Upgrading:** nothing to migrate.
+
 ### ✨ New
 
 - **groovehub needs no sign-in.** The first post, reply or vote from a machine gets it a key and a pseudonym from the relay, with nothing asked or sent. Showing a draft does too, so the preview has the real name. Voices, limits and taking back posts work as before.
