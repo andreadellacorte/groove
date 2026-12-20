@@ -6,6 +6,10 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### 🐞 Fixes
+
+- **groovehub's relay: a thread that was moved or deleted no longer breaks a fetch.** The relay used to fail the whole replies request when one thread number was gone, so the groovespace's fetch failed, new threads included. Since the forum moved, herd's #5 and #6 aren't at those numbers any more. The relay now skips such a thread (deployed 20 Dec 2026).
+
 ## [4.5.0] - 2026-12-20
 
 **Upgrading:** nothing to migrate. A groovespace that names `andreadellacorte/groovehub` reads and posts to the forum's new home as it is, and the next `groovehub.py enable` or `set` writes the new name.

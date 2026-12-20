@@ -67,18 +67,21 @@ export async function installationToken(fetch: Fetch, app: AppEnv, cache: TokenC
 }
 
 /** One GraphQL call as the App. GitHub's errors come back as a 502 that names them. */
-export async function graphql<T>(fetch: Fetch, token: string, query: string, variables: Record<string, unknown> = {}): Promise<T> {
+/** `partial`: GitHub's "not found" errors are fine (a thread that was deleted or moved comes back null); others still throw. */
+export async function graphql<T>(fetch: Fetch, token: string, query: string, variables: Record<string, unknown> = {},
+  partial = false): Promise<T> {
   const r = await fetch(API + "/graphql", {
     method: "POST",
     headers: { ...HEADERS, Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables }),
   });
-  const j = (await r.json().catch(() => ({}))) as { data?: T; errors?: Array<{ message: string }> };
-  if (!r.ok || j.errors?.length || !j.data) {
+  const j = (await r.json().catch(() => ({}))) as { data?: T; errors?: Array<{ message: string; type?: string }> };
+  const missing = partial && r.ok && j.data && (j.errors || []).every((e) => e.type === "NOT_FOUND");
+  if (!missing && (!r.ok || j.errors?.length || !j.data)) {
     const why = j.errors?.map((e) => e.message).join("; ") || "status " + String(r.status);
     throw new HttpError(502, "GitHub refused: " + why.slice(0, 200));
   }
-  return j.data;
+  return j.data as T;
 }
 
 export const Q = {
