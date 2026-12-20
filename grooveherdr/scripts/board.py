@@ -69,14 +69,17 @@ def record_pid(running=True):
     """<state dir>/board.pid: {herdr pane id: pid} for each board running in a pane, so space.py can tell a live board
     even when herdr's process list comes back without command lines (Windows) and its screen read fails or is empty
     (#95). Added when the board starts, removed when it ends (a reload keeps the same pid). A pid that's no longer
-    running doesn't count."""
+    running doesn't count, and a board starting drops those: a board whose pane was closed never removed its own
+    (#96)."""
     pane = os.environ.get("HERDR_PANE_ID")
     if not pane:
         return
     try:
+        import procs
         path = pid_path()
         data = groovespaces.load_json(groovespaces.read(path)) or {}
         if running:
+            data = {k: v for k, v in data.items() if k != pane and procs.pid_alive(v)}
             data[pane] = os.getpid()
         elif data.get(pane) == os.getpid():
             data.pop(pane)

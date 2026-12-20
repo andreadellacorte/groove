@@ -3,20 +3,22 @@
 `grooveherdr`) on the left and the board on the right. Safe to run any number of times.
 
   open    focus the space if it exists (restarting the chat's Claude session if it exited, the board, which
-          herdr's restore doesn't re-run; the board runs the watch), or create it:
+          herdr's restore doesn't re-run, and its pane beside the chat if it was closed; the board runs the
+          watch), or create it:
           `herdr workspace create`, then herdr's `layout.apply` replaces its first tab with chat + board,
           then `herdr agent start grooveherdr` in the chat pane. Never creates a second space and never
           touches any other space. Where Python has no AF_UNIX (Windows, whose herdr API is a named pipe), it builds
           the same space with herdr's CLI instead: `pane split`, `pane rename`, `tab rename`, then `pane run` starts
           the board in the pane's shell (#66).
-  board   start the board in the space's board pane if it isn't running, and nothing else: no space is created
+  board   start the board in the space's board pane if it isn't running, and nothing else: no space or pane is created
           and the chat is left alone, so it's safe while herdr is still restoring after a restart (restart_herdr.py
-          runs it). --wait SECONDS retries until the board runs, for panes that aren't back yet. --restart makes a
-          running board reload itself (its `R` key: it starts again in the same pane, from the plugin's current
-          folder): after a `herdr plugin update`, the new board without a herdr restart. Not while the board has a
-          prompt or a confirmation open (its <state dir>/board-modal holds a running pid): the key would land in
-          what the user is typing, so it waits up to --wait SECONDS for it to close, then says so. Boards before
-          0.5.1 don't know `R`; they need one herdr restart.
+          runs it). With no board pane it says `no board pane`: `open` makes one. --wait SECONDS retries until the
+          board runs, for panes that aren't back yet. --restart makes a running board reload itself (its `R` key: it
+          starts again in the same pane, from the plugin's current folder): after a `herdr plugin update`, the new
+          board without a herdr restart. Not while the board has a prompt or a confirmation open (its
+          <state dir>/board-modal holds a running pid): the key would land in what the user is typing, so it waits up
+          to --wait SECONDS for it to close, then says so. Boards before 0.5.1 don't know `R`; they need one herdr
+          restart.
   feed    the groovehub tab (feed.py, groovehub across groovespaces): make it, a second tab labelled `groovehub` in
           the grooveherdr space, if it's missing, and start the feed in it if it isn't running. --restart makes a
           running feed reload its code (`R`), unless it has a prompt open (<state dir>/feed-modal). `open` makes the
@@ -166,12 +168,12 @@ def board_running(pane_id):
     return code == 0 and BOARD_HEADER in screen
 
 
-def ensure_board(workspace_id):
+def ensure_board(workspace_id, home=None, make=False):
     """herdr's restore brings panes back but re-runs only agents, so after a restart the board pane is a bare
-    shell: start the board in it again."""
+    shell: start the board in it again. With `make` (only `open`), a board pane that was closed is made again."""
     pane = next((p for p in panes_of(workspace_id) if (p.get("label") or "") == "board"), None)
     if not pane:
-        return "no board pane"
+        return make_board(workspace_id, home) if make else "no board pane"
     if board_running(pane["pane_id"]):
         return "running"
     if pane_busy(pane["pane_id"]):
@@ -180,6 +182,27 @@ def ensure_board(workspace_id):
         return "starting"
     run_board(pane["pane_id"])
     return "restarted"
+
+
+def make_board(workspace_id, home=None):
+    """A board pane beside the chat, labelled `board`, and the board started in it, for a space whose board pane was
+    closed (#96). Only `open` makes one: it runs when someone asks for the space. `board` doesn't, since right after
+    a restart the pane may only be missing until herdr has restored it, and making one then could leave two boards."""
+    chat = next((p for p in panes_of(workspace_id) if (p.get("label") or "") == "chat"), None)
+    if not chat:
+        return "no board pane, and no chat pane to put one beside"
+    home = home or load_config().get("home") or os.path.expanduser("~")
+    code, data = herdr("pane", "split", chat["pane_id"], "--direction", "right", "--ratio", "0.5", "--cwd", home,
+                       "--no-focus")
+    board = ((data.get("result") or {}).get("pane") or {}).get("pane_id")
+    if code != 0 or not board:
+        return "no board pane, and couldn't make one: {}".format(data.get("error") or data)
+    herdr("pane", "rename", board, "board")
+    if not claim_start():
+        return "starting"
+    time.sleep(1.0)  # let the new pane's shell reach its prompt
+    run_board(board)
+    return "made"
 
 
 STARTING_FOR = 20  # seconds a board just typed into its pane is given to come up before it may be typed again
@@ -488,7 +511,7 @@ def cmd_open(a):
                 result["agent"] = "no idle chat pane to start the grooveherdr session in"
         else:
             result["agent"] = "running"
-        result["board"] = ensure_board(ws["workspace_id"])
+        result["board"] = ensure_board(ws["workspace_id"], home, make=True)
         result["feed"] = ensure_feed(ws["workspace_id"], home)
         # the board runs the watch (`watch.py tick` every two minutes), so a running board is a running watch
     else:

@@ -4,6 +4,16 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.34.4] - 2026-12-20
+
+**Upgrading:** nothing to migrate. Update groove to 4.1.1 too, for its own startup hook's longer limit.
+
+### 🐞 Fixes
+
+- **`space.py open` puts a closed board pane back (#96).** With the board's pane closed, `space.py board` said `no board pane`, and nothing made one again, not even `open`, which the upgrade skill suggests for it. `open` now splits a board pane off the chat, labels it `board` and starts the board in it. `board`, which herdr's startup command and `restart_herdr.py` run, still never makes a pane: right after a restart the pane may only be missing until herdr has restored it.
+- **A closed board's entry leaves `board.pid` (#96).** A board whose pane was closed never removed its own entry. A board starting now drops every entry whose pid no longer runs.
+- **The startup hooks get 30 seconds (#96).** When herdr resumed nine sessions at once on a contributor's Windows machine, the home guard took 12.4 s against its 10 s limit and was stopped. The home guard and the coordination hook now have 30 s at session start.
+
 ## [0.34.3] - 2026-12-20
 
 **Upgrading:** nothing to migrate.
