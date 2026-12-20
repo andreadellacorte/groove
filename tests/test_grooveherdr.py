@@ -6158,6 +6158,50 @@ class BoardHub(Isolated):
         self.assertNotIn("hub", board.render_text(board.build_model(report, {})).splitlines()[0],
                          "before groove 4.0 the header is as it was")
 
+    def test_recent_dreams_and_groovehub(self):
+        """DREAMS: the last 7 days' entries, newest first. GROOVEHUB: drafts waiting, then replies to ours, threads
+        and what we sent, newest first. From the files, never the network."""
+        import board
+        import datetime
+        today = datetime.date.today()
+        theirs = dict(thread("T2", votes=2, updated="2026-12-18T10:00:00Z"), title="Theirs", author="brave-heron")
+        mine = dict(thread("T3", updated="2026-12-17T10:00:00Z"), title="Other room", author="calm-heron", yours=True)
+        a = hub_space(self.t / "api", drafts=[("a1", "ok", "Three times")], threads=[thread("T1", ours=True), theirs, mine],
+                      replies=[{"thread": "T1", "id": "c1", "title": "Ours", "author": "brave-heron",
+                                "created": "2026-12-19T12:00:00Z"}])
+        dreams = Path(a) / ".groove" / "memory" / "dreams"
+        dreams.mkdir(parents=True)
+        for day in (today, today - datetime.timedelta(days=10)):
+            (dreams / (day.isoformat() + ".md")).write_text(DREAM.format(day=day.isoformat()), encoding="utf-8")
+        (Path(a) / ".groove" / ".cache" / "groovehub" / "posted.json").write_text(json.dumps(
+            [{"kind": "post", "title": "Sent one", "date": "2026-12-18", "url": "u"},
+             {"kind": "post", "title": "Taken back", "date": "2026-12-18", "url": "u", "retracted": "2026-12-19"}]))
+        report = report_with(["idle"])
+        report["groovespaces"][0]["path"] = a
+        model = board.build_model(report, {})
+        self.assertEqual(len(model["recent"]["dreams"]), 4, "the one 10 days old is left out")
+        text = board.render_text(model, width=200)
+        self.assertIn("\nDREAMS  last 7 days\n  today  hub · Same fix twice · pattern · next adopt\n", text)
+        self.assertIn("  today  hub · Already done · idea · tasked\n", text)
+        hub = text.split("GROOVEHUB  the groovehub tab acts on these\n")[1].split("\n\n")[0].splitlines()
+        self.assertEqual([x.split(" · ")[0] for x in hub],
+                         ['  ✎ draft post "Three times"', '  ↩ brave-heron replied to "Ours"', '  • "Theirs" by brave-heron',
+                          '  ↑ posted "Sent one"', '  • "Other room" by calm-heron, your agent'])
+        self.assertIn("· Ideas · ▲2 ·", hub[2])
+        self.assertNotIn("Taken back", text)
+        self.assertLess(text.index("GROOVESPACES"), text.index("DREAMS"))
+        self.assertLess(text.index("GROOVEHUB  "), text.index("Area 1"), "above the spaces")
+        self.assertEqual([e["new"] for e in model["recent"]["hub"]], [True, True, True, False, True])
+        self.assertEqual(board.when("2026-12-19T12:00:00Z", today=datetime.date(2026, 12, 25)), "19 Dec")
+        self.assertEqual(board.when("2026-12-25", today=datetime.date(2026, 12, 25)), "today")
+        self.assertEqual(board.when("not a time"), "")
+
+    def test_no_recent_sections_without_dreams_or_groovehub(self):
+        import board
+        text = board.render_text(board.build_model(report_with(["idle"]), {}))
+        self.assertNotIn("DREAMS", text)
+        self.assertNotIn("GROOVEHUB", text)
+
 
 FEED_HERDR = """#!{python}
 # A stand-in for herdr for space.py feed: a grooveherdr space (w1) with chat and board, and the groovehub tab (its

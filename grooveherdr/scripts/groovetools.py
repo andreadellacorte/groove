@@ -322,6 +322,60 @@ def dreamt_on(root: str) -> str:
     return max(days) if days else ""
 
 
+# ---------------------------------------------------------------- recent: the board's DREAMS and GROOVEHUB
+
+def recent_dreams(spaces: List[Dict[str, Any]], days: int = 7) -> List[Dict[str, Any]]:
+    """Every dream entry of the last `days` days across the groovespaces (report rows with name and path), open or
+    not: newest dream first, each in its dream's order, with `space`."""
+    since = (datetime.date.today() - datetime.timedelta(days=days - 1)).isoformat()
+    out = []
+    for g in spaces:
+        root = g.get("path") or ""
+        if root and os.path.isdir(os.path.join(root, ".groove", "memory", "dreams")):
+            out += [dict(e, space=g.get("name") or os.path.basename(root))
+                    for e in dream_entries(root, since, open_only=False)]
+    return sorted(out, key=lambda e: (e["day"], -int(e["n"])), reverse=True)
+
+
+def hub_events(spaces: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """groovehub's latest across the groovespaces, from their files: drafts waiting (first), then replies to ours,
+    what we sent and threads from the last fetch (each thread once), newest first. Each has kind (draft, reply,
+    sent or thread), title, space, when (an ISO time or a date) and new (not seen yet)."""
+    waiting: List[Dict[str, Any]] = []
+    events: List[Dict[str, Any]] = []
+    threads_seen: Set[Any] = set()
+    for g in spaces:
+        root = g.get("path") or ""
+        if not root or not hub_config(root)["configured"]:
+            continue
+        name = g.get("name") or os.path.basename(root)
+        for d in drafts(root):
+            waiting.append({"kind": "draft", "what": "reply" if d.get("kind") == "reply" else "post", "space": name,
+                            "title": str(d.get("title") or d.get("thread_title") or d.get("thread") or d.get("id")),
+                            "blocked": str(d.get("scrub", "")) != "ok", "when": str(d.get("created") or ""), "new": True})
+        cache, _ = hub_cache(root)
+        new, unseen_replies = unseen(root)
+        fresh = {t.get("id") for t in new} | {r.get("id") for r in unseen_replies}
+        for r in cache.get("replies") or []:
+            if isinstance(r, dict) and r.get("id"):
+                events.append({"kind": "reply", "title": str(r.get("title") or ""), "author": str(r.get("author") or "?"),
+                               "space": name, "when": str(r.get("created") or ""), "new": r.get("id") in fresh})
+        posted = load_json(read(os.path.join(hub_dir(root), "posted.json")))
+        for p in posted if isinstance(posted, list) else []:
+            if isinstance(p, dict) and not p.get("retracted"):
+                events.append({"kind": "sent", "what": "reply" if p.get("kind") == "reply" else "post",
+                               "title": str(p.get("title") or ""), "space": name, "when": str(p.get("date") or ""),
+                               "new": False})
+        for t in cache.get("threads") or []:
+            if isinstance(t, dict) and t.get("id") and not t.get("ours") and t.get("id") not in threads_seen:
+                threads_seen.add(t.get("id"))
+                events.append({"kind": "thread", "title": str(t.get("title") or ""), "author": str(t.get("author") or "?"),
+                               "category": str(t.get("category") or ""), "votes": int(t.get("votes") or 0),
+                               "yours": bool(t.get("yours")), "space": name, "when": str(t.get("created") or ""),
+                               "new": t.get("id") in fresh})
+    return waiting + sorted(events, key=lambda e: e["when"], reverse=True)
+
+
 # ---------------------------------------------------------------- commands
 
 def report_spaces() -> List[Dict[str, Any]]:
