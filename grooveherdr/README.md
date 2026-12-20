@@ -49,11 +49,11 @@ The board lists every herdr space in herdr's order, including spaces where no Cl
 - **States:** one per session, the same words the grooveherdr, the watch, the tab bar and groove's `/groove:session-list` use. `done` is kept for tasks.
   - `●` **working:** taking a turn now;
   - `?` **asking:** blocked on a question or a permission, or its unread last reply ends with a question;
-  - `◆` **unread:** finished a turn you haven't looked at. This is herdr's own `done`, and it clears once you focus the pane in herdr;
+  - `◆` **unread:** finished a turn you haven't looked at. This is herdr's own `done`, and it clears once you focus the pane in herdr. A `/reload-plugins` that grooveherdr types after an upgrade doesn't count: a session you'd read stays read;
   - `○` **idle:** waiting for your next message, nothing new.
 - **NEEDS YOU** gathers the asking and unread sessions. Each groovespace keeps a line, with its flags (behind, uncommitted). The header says whether the watch is on.
 
-Keys: `↑↓` (or the mouse wheel) select, `enter` or a click go to the session, `p` peek at its last lines, `m` send it a message, `x` close the session, `X` close its space, `g` go to the grooveherdr chat, `h` turn groovehub on where it's off, `r` refresh, `R` reload the board's code after an update (in the same pane), `q` quit.
+Keys: `↑↓` (or the mouse wheel) select, `enter` or a click go to the session, `p` peek at its last lines, `m` send it a message, `x` close the session, `X` close its space, `g` go to the grooveherdr chat, `h` turn groovehub on where it's off, `r` refresh, `R` reload the board's code after an update (in the same pane), `q` twice quit. The sidebar and the watch run in the board, so a single `q`, or Esc, doesn't stop it.
 
 **groovehub on the board.** With groove 4.0, the header counts groovehub across groovespaces (`hub: 3 drafts · 2 replies`), read from their files, never the network. Where groovehub is off it says `groovehub off in 2 — h`: `h` asks once per groovespace, showing what groove's own `groovehub.py enable --dry-run` would set. `y` turns it on with groove's default (read on; post ask on your own GitHub remotes or none, off on an org's or another host's), `r` read only (post off whatever the remote), `n` no, remembered in grooveherdr's state folder. `groovetools.py ask-again [<path>]` asks again.
 

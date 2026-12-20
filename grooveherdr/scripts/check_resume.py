@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import re  # noqa: E402
 
 import dirs  # noqa: E402
+import reloadturns  # noqa: E402
 from groovespaces import groovespace_of, herdr_list, load_json, plugin_versions, read, version_tuple  # noqa: E402
 from common import run  # noqa: E402
 
@@ -124,7 +125,7 @@ def collect(since, claude_dir, data):
         elif state == "stale":
             entry["stale"].append("{} (groove {})".format(name, have) if have and installed else name)
             entry["stale_agents"].append({"name": name, "pane_id": ag.get("pane_id"), "session": sid, "have": have,
-                                          "status": ag.get("agent_status"),
+                                          "status": ag.get("agent_status"), "seq": reloadturns.seq_of(ag),
                                           # herdr reports readiness only for agents it has a name for (null otherwise)
                                           "ready": ag.get("interactive_ready") is not False})
         else:
@@ -136,7 +137,7 @@ def reload_stale(by_space):
     """Send /reload-plugins to each stale agent that's idle, ready and has nothing typed. Lines saying what was done."""
     import relay
     reloaded = load_json(read(reloaded_path())) or {}
-    lines = []
+    lines, read_before = [], {}
     for root, e in sorted(by_space.items()):
         for ag in e["stale_agents"]:
             why = ("it's " + str(ag["status"])) if ag["status"] not in ("idle", "done") else \
@@ -148,6 +149,8 @@ def reload_stale(by_space):
             if not relay.herdr_call("agent", "prompt", ag["pane_id"], "/reload-plugins")[0]:
                 lines.append("couldn't reach {}".format(ag["name"]))
                 continue
+            if ag["status"] == "idle":
+                read_before[ag["pane_id"]] = ag.get("seq") or 0
             if ag["session"]:
                 reloaded[ag["session"]] = e["installed"] or "?"  # unknown still counts: once, not every run (#163)
             lines.append("reloaded {} (groove {} → {})".format(ag["name"], ag["have"] or "?", e["installed"] or "?"))
@@ -156,6 +159,7 @@ def reload_stale(by_space):
             json.dump(reloaded, f, indent=2)
     except OSError:
         pass
+    reloadturns.settle(read_before)  # sessions that were read stay read (#189)
     return lines
 
 

@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.34.7] - 2026-12-20
+
+**Upgrading:** nothing to migrate. The board picks it up when it next starts (`R`).
+
+### 🐞 Fixes
+
+- **An upgrade's reload no longer makes sessions unread (#189).** After an upgrade, grooveherdr types `/reload-plugins` into each idle session. herdr can count that as a turn, so sessions you'd read came back ◆ unread on the board and the sidebar, with nothing new in them. The reload round, and the chat's own reload, now wait a few seconds for each reload to finish, and note the turn herdr counted for it. That turn shows as read. Any later turn is unread as before, and a session that was already unread stays unread. When herdr doesn't count the reload as a turn, nothing is noted, so a later turn is never taken for the reload's.
+- **A stray key no longer stops the board (#190).** The board quit on Esc and on `q`, and the sidebar and the watch stop with it: the marks froze, and timed prompts and keep-alives stopped. Esc does nothing now. It also drops the key an Alt or Option combination sends after it, so Alt+R doesn't reload the board. `q` quits only when pressed twice within 3 seconds; the first press says what quitting stops.
+
 ## [0.34.6] - 2026-12-20
 
 **Upgrading:** nothing to migrate. Update groove to 4.2.2 too, for its own startup hook's longer limit.
