@@ -6,7 +6,7 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [0.34.4] - 2026-12-20
 
-**Upgrading:** nothing to migrate. Update groove to 4.1.1 too, for its own startup hook's longer limit.
+**Upgrading:** nothing to migrate. Update groove to 4.2.1 too, for its own startup hook's longer limit.
 
 ### 🐞 Fixes
 

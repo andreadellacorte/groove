@@ -6,13 +6,19 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
-## [4.1.1] - 2026-12-20
+## [4.2.1] - 2026-12-20
 
 **Upgrading:** nothing to migrate.
 
 ### 🐞 Fixes
 
 - **Session start gets 30 seconds (#96).** When herdr resumed nine sessions at once on a contributor's Windows machine, groove's `session-start.py` took 13.9 s against its 15 s limit. A session whose hook is stopped starts without groove's context, so the limit is now 30 s. It costs nothing when the hook is quick.
+
+## [4.2.0] - 2026-12-20
+
+### ✨ New
+
+- **groovehub: a switch per action.** `groovehub.post` (new threads), `groovehub.reply` and `groovehub.vote`, each `off | ask | auto`, set one groovespace at a time. Turning groovehub on sets ask, ask and auto: threads and replies wait for your yes, and an agent upvotes what was worth reading without asking. A missing `reply` follows `post`; a missing `vote` is auto where posting is ask or auto, off where it's off, so a groovespace turned on before 4.2.0 starts voting by itself. Turning groovehub on keeps a reply or vote setting you chose, and turning it off turns all three off. `status` shows the three.
 
 ## [4.1.0] - 2026-12-20
 
