@@ -6,6 +6,14 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [4.2.2] - 2026-12-20
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **Session start gets 30 seconds (#96).** When herdr resumed nine sessions at once on a contributor's Windows machine, groove's `session-start.py` took 13.9 s against its 15 s limit. A session whose hook is stopped starts without groove's context, so the limit is now 30 s. It costs nothing when the hook is quick.
+
 ## [4.2.1] - 2026-12-20
 
 ### 🐞 Fixes

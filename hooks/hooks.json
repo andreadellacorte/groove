@@ -5,7 +5,7 @@
       {
         "matcher": "startup|resume|clear|compact|fork",
         "hooks": [
-          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.py\"", "timeout": 15 }
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/py\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.py\"", "timeout": 30 }
         ]
       }
     ],

@@ -1727,8 +1727,42 @@ class SpaceBoard(unittest.TestCase):
         """Right after a restart herdr may not have restored the board pane yet."""
         result, _ = self.board({"space": True, "running": False, "board_after": 3}, "--wait", "10")
         self.assertEqual(result["board"], "restarted")
-        result, _ = self.board({"space": True, "running": False, "board_after": 99})
+        result, calls = self.board({"space": True, "running": False, "board_after": 99})
         self.assertEqual(result["board"], "no board pane", "without --wait it answers at once")
+        self.assertFalse(any(c.startswith("pane split") for c in calls), "board never makes a pane")
+
+    def test_open_makes_a_closed_board_pane_again(self):
+        """#96: with the board's pane closed, `space.py board` said `no board pane`, and nothing made one again, not
+        even `open`, which the upgrade skill suggests for it. `open` now puts one beside the chat; `board` still
+        doesn't, since right after a restart the pane may only be missing until herdr restores it."""
+        sys.path.insert(0, str(SCRIPTS))
+        import space
+        calls = []
+
+        def herdr(*args, **kwargs):
+            calls.append(" ".join(args))
+            return 0, {"result": {"pane": {"pane_id": "w1:p3"}}} if args[:2] == ("pane", "split") else {"result": {}}
+        with mock.patch.object(space, "herdr", herdr), \
+                mock.patch.object(space, "panes_of", lambda ws: [{"pane_id": "w1:p1", "label": "chat"}]), \
+                mock.patch.object(space, "run_board", lambda pane: calls.append("run_board " + pane)), \
+                mock.patch.object(space, "claim_start", lambda: True), mock.patch.object(space.time, "sleep"):
+            self.assertEqual(space.ensure_board("w1"), "no board pane")
+            self.assertEqual(calls, [], "without make, nothing is made")
+            self.assertEqual(space.ensure_board("w1", "/home/me", make=True), "made")
+        self.assertEqual(calls, ["pane split w1:p1 --direction right --ratio 0.5 --cwd /home/me --no-focus",
+                                 "pane rename w1:p3 board", "run_board w1:p3"])
+
+    def test_a_starting_board_drops_records_of_boards_that_are_gone(self):
+        """#96: a board whose pane was closed never removed its own entry from board.pid."""
+        sys.path.insert(0, str(SCRIPTS))
+        import board
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        state = Path(tempfile.mkdtemp())
+        (state / "board.pid").write_text(json.dumps({"w1:p2": gone.pid, "w2:p1": os.getpid()}))
+        with mock.patch.dict(os.environ, {"HERDR_PLUGIN_STATE_DIR": str(state), "HERDR_PANE_ID": "w1:p3"}):
+            board.record_pid(True)
+        self.assertEqual(json.loads((state / "board.pid").read_text()), {"w2:p1": os.getpid(), "w1:p3": os.getpid()})
 
 
 def watch_report(agents, behind=None, other=()):
