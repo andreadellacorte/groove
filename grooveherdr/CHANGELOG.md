@@ -4,9 +4,8 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
-## [0.34.4] - 2026-12-20
+## [0.34.5] - 2026-12-20
 
-<<<<<<< HEAD
 **Upgrading:** nothing to migrate. Update groove to 4.2.1 too, for its own startup hook's longer limit.
 
 ### 🐞 Fixes
@@ -14,13 +13,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 - **`space.py open` puts a closed board pane back (#96).** With the board's pane closed, `space.py board` said `no board pane`, and nothing made one again, not even `open`, which the upgrade skill suggests for it. `open` now splits a board pane off the chat, labels it `board` and starts the board in it. `board`, which herdr's startup command and `restart_herdr.py` run, still never makes a pane: right after a restart the pane may only be missing until herdr has restored it.
 - **A closed board's entry leaves `board.pid` (#96).** A board whose pane was closed never removed its own entry. A board starting now drops every entry whose pid no longer runs.
 - **The startup hooks get 30 seconds (#96).** When herdr resumed nine sessions at once on a contributor's Windows machine, the home guard took 12.4 s against its 10 s limit and was stopped. The home guard and the coordination hook now have 30 s at session start.
-=======
+
+## [0.34.4] - 2026-12-20
+
 **Upgrading:** nothing to migrate. The board picks it up when it next starts (`R`).
 
 ### 🐞 Fixes
 
 - **The mouse wheel scrolls the board down on macOS too (#186).** macOS's own Python has curses built on ncurses' older mouse interface, which has no button 5: its wheel-down comes as `REPORT_MOUSE_POSITION`, which the board didn't ask for, so the wheel only moved the selection up. The board asks for it where button 5 isn't named. It still asks only for button events, so moving the mouse doesn't scroll. Windows' wheel (#183) is unchanged.
->>>>>>> origin/main
 
 ## [0.34.3] - 2026-12-20
 
