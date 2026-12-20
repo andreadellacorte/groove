@@ -1,0 +1,9 @@
+# groovehub's relay: one function (netlify/functions/relay.mts) at /api/v1/*. Setup: SETUP.md.
+[build]
+  publish = "public"
+  command = ""
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
