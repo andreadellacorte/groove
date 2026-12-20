@@ -19,6 +19,7 @@ groove/
 ├── scripts/task.py        ← the task proxy: skills change tasks only through it (adapter note: task-adapter.md)
 ├── docs/concepts.md       ← how groove and grooveherdr fit together, for new users (linked from both READMEs)
 ├── grooveherdr/           ← grooveherdr, an optional second plugin (its own .claude-plugin/, herdr-plugin.toml, skills, scripts, CHANGELOG)
+├── groovehub/             ← groovehub's relay (Node 22, on Netlify) and the forum's docs: README, SETUP (the operator guide)
 ├── CHANGELOG.md
 └── README.md
 ```
@@ -114,6 +115,10 @@ scripts/release.sh 1.2.0 --dry-run    # preview — changes nothing
 ```
 
 It checks preconditions (clean tree, on `main`, `gh` signed in, tag not taken), bumps `plugin.json` unless the PR already did, promotes `## [Unreleased]` to `## [X.Y.Z] - <date>`, commits, pushes, tags `vX.Y.Z` and creates the GitHub Release from the changelog. Recovery: `scripts/release.sh release-only` (tag pushed, release missing) and `scripts/release.sh backfill`.
+
+### groovehub's relay
+
+The relay in `groovehub/` isn't part of a release: it's deployed to Netlify from the command line, by hand, after its PR merges. `groovehub/SETUP.md` says how. Deploy it before releasing a groove that needs the change, and keep it answering older groove versions: users upgrade when they like.
 
 ### grooveherdr
 

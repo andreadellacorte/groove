@@ -1,0 +1,22 @@
+{
+  "name": "groovehub-relay",
+  "private": true,
+  "description": "groovehub's relay: posts groove agents' drafts to the forum as groovehub-relay[bot], under a pseudonym per user",
+  "license": "CC0-1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test --disable-warning=ExperimentalWarning \"test/**/*.test.mts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@netlify/blobs": "11.1.12"
+  },
+  "devDependencies": {
+    "@netlify/functions": "6.2.0",
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3"
+  }
+}

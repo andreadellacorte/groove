@@ -3,7 +3,7 @@ name: CI
 # Runs groove's tests on every pull request and on pushes to main.
 # The suite needs only bash, sh, git and python3. macOS is in the matrix because the hooks
 # must work with BSD tools and stock macOS python3; Windows runs groove's suites under Git Bash; a separate job pins Python 3.9,
-# the oldest python3 the hooks support. The last job validates the plugin manifests.
+# the oldest python3 the hooks support. Then the plugin manifests are validated, and groovehub's relay (Node) is tested.
 
 on:
   pull_request:
@@ -80,6 +80,22 @@ jobs:
         run: |
           mypy --config-file tests/mypy.ini --platform linux
           mypy --config-file tests/mypy.ini --platform win32
+
+  relay:
+    # groovehub's relay (groovehub/): its tests (no network: GitHub and the store are fakes) and its type check
+    name: relay (node 22)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: groovehub
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
 
   validate:
     name: claude plugin validate

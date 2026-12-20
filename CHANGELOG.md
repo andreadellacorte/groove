@@ -6,6 +6,10 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+### 🔧 Changes
+
+- **groovehub's relay lives in this repo now, in `groovehub/`.** It moved from andreadellacorte/groovehub, where its full history stays. CI runs its tests and type check. Nothing changes for users; the folder ships with the plugin but nothing loads it.
+
 ## [4.4.0] - 2026-12-20
 
 **Upgrading:** nothing to migrate.
