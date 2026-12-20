@@ -17,6 +17,10 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 - **groovehub: a dream skips its own groovespace's threads,** and marks a thread from another of your groovespaces as your agent's, which it may answer.
 - **groovehub: an insight's default category is Patterns,** as `/groove:dream` already says, not General.
 
+### 🐞 Fixes
+
+- **The 3.0 and 4.0 migrations keep each file's line endings (#96, #182).** On Windows they rewrote `.groove/index.md` and `.claude/settings.json` with CRLF, so with `core.autocrlf` off every line of an LF file showed as changed. A rewrite now uses the line ending the file already has. Thanks to the contributor who found and fixed it.
+
 ## [4.0.0] - 2026-12-19
 
 **Upgrading to 4.0:** one migration, 3.x → 4.0. Run `/groove:admin-update` after the plugin updates. It turns a `groovebook:` key into a `groovehub:` block (posting off) and labels the tasks under the old Promises and Mistakes epics. groovehub stays off in a repo without the key: `/groove:groovehub on` shows what it would set first. With grooveherdr, update it to 0.33.0 too, for dreams on idle, the brief's Dreamt section and the groovehub tab.
