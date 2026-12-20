@@ -1262,6 +1262,15 @@ class Board(unittest.TestCase):
         self.assertEqual(self.board.mouse((0, 5, y, 0, Curses.BUTTON5_PRESSED), hits, 3, Curses), (4, False))
         self.assertEqual(self.board.mouse((0, 5, y, 0, Curses.BUTTON4_PRESSED), hits, 3, Curses), (2, False))
 
+    def test_windows_asks_for_the_wheel_bit_too(self):
+        """#96: without PDCurses' own wheel bit, windows-curses reports a turn of the wheel with no button."""
+        class Curses:  # windows-curses 2.4.2's values
+            BUTTON1_PRESSED, BUTTON4_PRESSED, BUTTON5_PRESSED = 0x2, 0x10000, 0x200000
+        self.assertEqual(self.board.mouse_mask(Curses, windows=True), 0x2210002)
+        self.assertEqual(self.board.mouse_mask(Curses, windows=False), 0x210002, "ncurses: as it was")
+        self.assertEqual(self.board.mouse((0, 9, 4, 0, 0x200000), {}, 1, Curses), (2, False), "wheel down")
+        self.assertEqual(self.board.mouse((0, 9, 4, 0, 0x10000), {}, 1, Curses), (0, False), "wheel up")
+
     def test_a_narrow_board_keeps_the_groovehub_part_of_its_header(self):
         """#96: beside the chat the board is about 64 columns wide, and `groovehub off in N — h` was cut off."""
         class Curses:
