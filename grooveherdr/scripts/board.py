@@ -19,13 +19,14 @@ Keys:  ↑↓ (or k j) select    enter (or a click)  go to the session    p  pee
        h  groovehub: turn it on in a groovespace where it's off (asks once each; a no is remembered), or, where
           it's on everywhere, pick a groovespace and change its switches (read, post, reply, vote)
 The header counts groovehub's drafts waiting and replies to our posts across groovespaces (`hub: 3 drafts · 2
-replies`, read from their files; the groovehub tab acts on them), and the groovespaces with groove 4.0 where
+replies`, read from their files; the groovehub view acts on them), and the groovespaces with groove 4.0 where
 groovehub is off and nobody said no (`groovehub off in 2 — h`). Below GROOVESPACES, two sections show what's new,
 read from the groovespaces' files, never the network:
   DREAMS      the last 7 days' dream entries, newest first: when, its groovespace, the title, its kind, and its next
               step while it's open (or what became of it)
   GROOVEHUB   drafts waiting for you, then the newest replies to ours, what we sent and threads from the last fetch
-              (bold: not seen yet). The groovehub tab acts on them.
+              (bold: not seen yet). The groovehub view (tab) acts on them.
+tab switches between the board and groovehub, its second view (feed.py's sections and keys).
 Closing asks first and names everything that will close. herdr closes a space with its last tab, so when a session
 is the last thing in its space, the board leaves an empty shell tab there and the space stays. An idle or done
 session gets `/exit` first, so it's saved; the board shows and logs (<state dir>/closed-sessions.log) the `claude --resume <id>` that brings it back.
@@ -59,6 +60,12 @@ import procs  # noqa: E402
 GLYPH = {"working": "●", "asking": "?", "unread": "◆", "idle": "○"}
 LABEL = {"working": "working", "asking": "asking", "unread": "unread", "idle": "idle"}
 LEGEND = "● working  ? asking  ◆ unread  ○ idle"
+VIEWS = ("board", "groovehub")  # tab goes from one to the other
+
+
+def tabs_line(view):
+    """The bar on top of both views: which one this is, and that tab switches."""
+    return "  ".join("[{}]".format(v) if v == view else " {} ".format(v) for v in VIEWS) + "   · tab switches"
 # herdr redraws panes and pins the 8 basic colours to standard xterm values (red becomes #cd0000), whatever the
 # terminal's theme. 256-colour indices pass through as they are, so the board uses ones close to Catppuccin.
 COLORS_256 = {"asking": 211, "unread": 151, "working": 223, "warn": 216, "idle": 245, "dim": 243}
@@ -391,7 +398,7 @@ def recent_sections(model):
                     [dream_text(e) + ((e.get("status") or "open") == "open",) for e in dreams[:DREAM_ROWS]],
                     len(dreams) - DREAM_ROWS))
     if hub:
-        out.append(("GROOVEHUB", "the groovehub tab acts on these",
+        out.append(("GROOVEHUB", "tab: the groovehub view acts on these",
                     [hub_text(e) + (bool(e.get("new")),) for e in hub[:HUB_ROWS]], len(hub) - HUB_ROWS))
     return out
 
@@ -729,6 +736,13 @@ def run_ui(load, interval, tick=None):
         hits = {}
         model, loaded, sel, message = load(full=True), time.time(), 0, ""
         full_at = time.time()
+        # groovehub, the second view: feed.py's model, keys and drawing, from the groovespaces the board already has
+        import feed
+        feed.modal = modal  # its prompts hold the board's own modal record, so a reload waits for them too
+        view, hub, hub_sel, hub_at = "board", None, 0, 0.0
+
+        def load_hub():
+            return feed.build_model((model.get("hub") or {}).get("spaces") or [])
 
         def reload(full):
             # keep the selection on the same row after a reload: the same session or space, under NEEDS YOU or in
@@ -761,7 +775,14 @@ def run_ui(load, interval, tick=None):
                 quit_at, message = 0.0, ""  # the second q didn't come: the board stays, and stops asking
             order = model["order"]
             sel = max(0, min(sel, len(order) - 1)) if order else 0
-            hits = draw(scr, curses, model, sel, colors, message) or {}
+            if view == "groovehub":
+                if hub is None or loaded > hub_at:  # again whenever the board's own model is
+                    hub, hub_at = load_hub(), time.time()
+                hub_sel = max(0, min(hub_sel, len(hub["order"]) - 1)) if hub["order"] else 0
+                feed.draw(scr, curses, hub, hub_sel, message, tabs=tabs_line("groovehub"))
+                hits = {}
+            else:
+                hits = draw(scr, curses, model, sel, colors, message) or {}
             key = scr.getch()
             if key == -1:
                 continue
@@ -769,6 +790,35 @@ def run_ui(load, interval, tick=None):
                 drop_alt(scr)
                 continue
             message = ""
+            if key in (9, getattr(curses, "KEY_BTAB", -2)):
+                view = VIEWS[(VIEWS.index(view) + 1) % len(VIEWS)]
+                if view == "groovehub":
+                    hub, hub_at = load_hub(), time.time()
+                continue
+            if view == "groovehub":
+                if key == getattr(curses, "KEY_MOUSE", None):
+                    try:
+                        curses.getmouse()
+                    except curses.error:
+                        pass
+                    continue
+                leave, quit_at = quit_step(key, quit_at, time.time())
+                if leave:
+                    return None
+                if quit_at:
+                    message = QUIT_ASK
+                    continue
+                if key == ord("R"):
+                    return "reload"
+                if key in (curses.KEY_DOWN, ord("j")):
+                    hub_sel += 1
+                elif key in (curses.KEY_UP, ord("k")):
+                    hub_sel -= 1
+                else:
+                    hub_sel, message, changed = feed.handle(scr, curses, hub, hub_sel, key)
+                    if changed:
+                        hub, hub_at = load_hub(), time.time()
+                continue
             clicked = False
             if key == getattr(curses, "KEY_MOUSE", None):
                 try:
@@ -888,6 +938,7 @@ def draw(scr, curses, model, sel, colors, message):
     else:  # a narrow board pane (beside the chat) cut the groovehub part, `— h` included, off its header (#96)
         rows.append(([(header, curses.A_BOLD)], None))
         rows.append(([(hub[len(" · "):], curses.A_BOLD)], None))
+    rows.insert(0, ([(tabs_line("board"), curses.A_BOLD)], None))
     rows.append(([(LEGEND, dim)], None))
     rows.append(([("", 0)], None))
     if model["groovespaces"]:
@@ -951,9 +1002,9 @@ def draw(scr, curses, model, sel, colors, message):
                 scr.addnstr(y, x, " " * (w - 1 - x), w - 1 - x, selected.get(item.get("mark", "idle"), curses.A_BOLD))
             except curses.error:
                 pass
-    footer = message or ("↑↓ select · enter or click go · p peek · m message · x close session · X close space · "
-                         "g grooveherdr · " + ("h groovehub · " if (model.get("hub") or {}).get("spaces") else "") +
-                         "r refresh · q q quit")
+    footer = message or ("tab groovehub · ↑↓ select · enter or click go · p peek · m message · x close session · "
+                         "X close space · g grooveherdr · " +
+                         ("h switches · " if (model.get("hub") or {}).get("spaces") else "") + "r refresh · q q quit")
     try:
         scr.addnstr(h - 1, 0, footer, w - 1, curses.A_DIM)
     except curses.error:

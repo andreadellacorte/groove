@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""grooveherdr's reach into groove 4.0's dreams and groovehub, for the watch, the brief, the board and the
-groovehub tab.
+"""grooveherdr's reach into groove 4.0's dreams and groovehub, for the watch, the brief and the board
+(both its views).
 
 grooveherdr can't import groove's code (each plugin installs on its own). Where a file is enough it reads groove's
 files itself: dream entries (.groove/memory/dreams/YYYY-MM-DD.md), groovehub's drafts and caches
@@ -17,7 +17,7 @@ groovespace whose groove has no dream.py (before 4.0) shows none of this.
   hub PATH [--json]              groovehub's counts for a groovespace, from its files
   dreams PATH [--since DATE] [--json]   its open dream entries
   off [--json]                   groovespaces with groove 4.0 where groovehub is off and nobody said no to it
-  decline PATH                   remember a no: the board and the groovehub tab stop asking for that groovespace
+  decline PATH                   remember a no: the board stops asking for that groovespace
   ask-again [PATH]               forget a no (every one, without PATH)
 
 The declines live in <state dir>/groovehub-declined.json. Python 3.9, standard library only.
