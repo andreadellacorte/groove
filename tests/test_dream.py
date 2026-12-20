@@ -238,7 +238,7 @@ class Groovehub(unittest.TestCase):
         r = self.hub("enable")
         self.assertIn("post ask · reply ask · vote auto (origin is under your own GitHub account", r.stdout)
         index = (self.repo / ".groove" / "index.md").read_text()
-        self.assertIn("groovehub:\n  repo: andreadellacorte/groovehub\n  read: on", index)
+        self.assertIn("groovehub:\n  repo: andreadellacorte/groove\n  read: on", index)
         self.assertIn("\n  reply: ask\n  vote: auto", index, "groove's defaults: ask, ask, auto")
         self.assertIn("graph:\n  path: .groove/memory/graph", index, "the rest of the config stays")
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
@@ -332,6 +332,15 @@ class Groovehub(unittest.TestCase):
         self.set_post("ask", route="  vote: ask\n  relay: off\n  account: me")
         self.assertEqual(self.hub("vote", "D9").returncode, 1, "vote: ask needs --yes")
         self.assertEqual(self.hub("vote", "D9", "--yes").returncode, 0)
+
+    def test_the_old_forum_repo_means_groove(self):
+        """The forum moved into groove's own Discussions: a groovespace that still names andreadellacorte/groovehub
+        reads and posts there, and the next enable or set writes the new name."""
+        (self.repo / ".groove" / "index.md").write_text(with_section(
+            INDEX, "groovehub:\n  repo: andreadellacorte/groovehub\n  read: on\n  post: ask\n  account: me"))
+        self.assertEqual(json.loads(self.hub("status", "--json").stdout)["repo"], "andreadellacorte/groove")
+        self.assertEqual(self.hub("set", "vote=ask").returncode, 0)
+        self.assertIn("repo: andreadellacorte/groove\n", (self.repo / ".groove" / "index.md").read_text())
 
     def test_set_any_switch(self):
         """`set` writes what the user chose in the board's dialog, any combination, and commits it alone."""
@@ -724,7 +733,7 @@ class Migration(unittest.TestCase):
         index = (repo / ".groove" / "index.md").read_text()
         self.assertNotIn("groovebook: andreadellacorte", index)
         self.assertIn("groovehub:", index)
-        self.assertIn("repo: andreadellacorte/groovehub", index)
+        self.assertIn("repo: andreadellacorte/groove\n", index, "the forum is in groove's own Discussions now")
         self.assertRegex(index, r"post: off")
         self.assertIn("groovebook: in the body stays", index)
         tasks = repo / ".groove" / "tasks" / "tasks"

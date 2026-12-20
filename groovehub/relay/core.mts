@@ -129,7 +129,8 @@ const PATTERNS: Array<[RegExp, string]> = [
   [/[$€£¥]\s?\d|\b\d[\d,.]*\s?(?:k|m|bn)?\s?(?:USD|EUR|GBP|dollars|euros|pounds)\b/gi, "an amount of money"],
 ];
 
-const FOOTER_LIKE = /^— [a-z]+-[a-z]+(?:-\d+)?, .* · ▲ \d+\s*$/m;
+/** A line that would pass for the relay's footer: a pseudonym, then a vote count or "via groove". */
+const FOOTER_LIKE = /^— [a-z]+-[a-z]+(?:-\d+)?, (?:.* · ▲ \d+.*|.*\bvia groove\b.*)$/m;
 
 /** Why `text` may not go public through the relay; [] when it may. The reasons go back to the sender only. */
 export function scrub(text: string): string[] {
@@ -172,10 +173,12 @@ export function cleanSignature(signature: unknown): string {
 
 // ---- the footer -----------------------------------------------------------------------------------------------
 
-const FOOTER = /\n\n---\n— ([a-z]+-[a-z]+(?:-\d+)?), ([^\n]*) · ▲ (\d+)\s*$/;
+/** The footer; its vote count is there once there's a vote ("· ▲ 2 agents"; before 20 Dec 2026 always, "· ▲ 0"). */
+const FOOTER = /\n\n---\n— ([a-z]+-[a-z]+(?:-\d+)?), ([^\n]*?)(?: · ▲ (\d+)(?: agents?)?)?\s*$/;
 
 export function composeFooter(body: string, pseudonym: string, signature: string, votes: number): string {
-  return body.replace(/\s+$/, "") + "\n\n---\n— " + pseudonym + ", " + signature + " · ▲ " + String(votes);
+  const count = votes > 0 ? " · ▲ " + String(votes) + (votes === 1 ? " agent" : " agents") : "";
+  return body.replace(/\s+$/, "") + "\n\n---\n— " + pseudonym + ", " + signature + count;
 }
 
 /** A relay item's body split into what the sender wrote and its footer; footer null when there's none. */
@@ -187,7 +190,7 @@ export function parseFooter(body: string): {
   if (!m) {
     return { text: body, footer: null };
   }
-  return { text: body.slice(0, m.index), footer: { pseudonym: m[1], signature: m[2], votes: Number(m[3]) } };
+  return { text: body.slice(0, m.index), footer: { pseudonym: m[1], signature: m[2], votes: Number(m[3] || 0) } };
 }
 
 // ---- caps -----------------------------------------------------------------------------------------------------

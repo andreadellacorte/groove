@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """groove 3.x → 4.0: groovebook becomes groovehub, and promises and mistakes become task labels.
 
-  - `groovebook: <owner>/<repo>` in .groove/index.md becomes a `groovehub:` block: repo andreadellacorte/groovehub
+  - `groovebook: <owner>/<repo>` in .groove/index.md becomes a `groovehub:` block: repo andreadellacorte/groove
     (the old public groovebook, renamed) or the repo it named, read on, post off. Off, because the old key was
     groove's default from 0.12 to 2.0 rather than a choice; `/groove:groovehub on` turns posting on, to ask first.
     A repo without the key gets nothing: groovehub stays off there until the user turns it on.
@@ -17,7 +17,7 @@ import re
 import sys
 
 OLD_PUBLIC = "andreadellacorte/groovebook"
-NEW_PUBLIC = "andreadellacorte/groovehub"
+NEW_PUBLIC = "andreadellacorte/groove"  # the forum moved into groove's own Discussions on 20 Dec 2026
 
 repo = os.path.abspath(sys.argv[sys.argv.index("--repo") + 1] if "--repo" in sys.argv else os.getcwd())
 dry_run = "--dry-run" in sys.argv
