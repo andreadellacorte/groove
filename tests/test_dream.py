@@ -713,6 +713,8 @@ class Install(unittest.TestCase):
         self.assertIn("groovehub:", index)
         self.assertIn("read: on", index)
         self.assertRegex(index, r"post: ask +# off \| ask \| auto — no origin remote")
+        self.assertRegex(index, r"\n  reply: auto +# replies: auto sends what a dream drafts")
+        self.assertRegex(index, r"\n  vote: auto +# upvotes")
         self.assertIn("groovehub on (read; post ask: no origin remote)", r.stdout)
 
 
