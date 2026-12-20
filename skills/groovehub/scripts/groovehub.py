@@ -19,8 +19,8 @@ Config, per groovespace, in .groove/index.md:
       read: on        # on | off: fetch threads, for dreams and the brief
       post: ask       # new threads: off | ask | auto. off: no thread drafted or sent; ask: each needs the user's
                       #   OK (--yes); auto: sends on its own
-      reply: ask      # replies, the same; missing: as post
-      vote: auto      # upvotes, the same; missing: auto when post is ask or auto, off when post is off
+      reply: auto     # replies, the same; missing: auto when post is ask or auto, off when post is off
+      vote: auto      # upvotes, the same; missing: as reply
       redact: [word, other words]   # optional: never post these
       relay: https://groovehub-relay.netlify.app   # the default; off: no relay
       account: <github login>       # optional: post, reply and vote as this account through gh instead of the relay
@@ -125,7 +125,7 @@ def settings(root: str) -> Dict[str, Any]:
     redact = node.get("redact") or []
     repo = str(node.get("repo") or REPO)
     return {"configured": True, "repo": MOVED.get(repo.lower(), repo), "read": on(node.get("read", "off")),
-            "post": post, "reply": mode(node["reply"]) if "reply" in node else post,
+            "post": post, "reply": mode(node["reply"]) if "reply" in node else ("off" if post == "off" else "auto"),
             "vote": mode(node["vote"]) if "vote" in node else ("off" if post == "off" else "auto"),
             "set": [k for k in ACTIONS if k in node], "account": str(node.get("account") or "").strip(),
             "relay": relay_url(node.get("relay", RELAY)),
@@ -673,7 +673,7 @@ def set_block(root: str, read_on: bool, post: str, chosen: Optional[Dict[str, st
         for action in ("reply", "vote"):
             block += "\n  {}: {}".format(action, chosen[action])
     elif post != "off":
-        for action, default in (("reply", "ask"), ("vote", "auto")):
+        for action, default in (("reply", "auto"), ("vote", "auto")):
             block += "\n  {}: {}".format(action, current[action] if action in current["set"] else default)
     if current["redact"]:
         block += "\n  redact: [{}]".format(", ".join(quote(w) for w in current["redact"]))
@@ -692,7 +692,7 @@ def cmd_enable(root: str, a: argparse.Namespace) -> None:
     post, why = ("off", "read only, as asked") if a.read_only else default_post(root)
     s = settings(root)
     will = "post off" if post == "off" else "post {} · reply {} · vote {}".format(
-        post, s["reply"] if "reply" in s["set"] else "ask", s["vote"] if "vote" in s["set"] else "auto")
+        post, s["reply"] if "reply" in s["set"] else "auto", s["vote"] if "vote" in s["set"] else "auto")
     if a.dry_run:
         print("would turn groovehub on: read on, {} ({})".format(will, why))
         return
@@ -733,7 +733,7 @@ def cmd_set(root: str, a: argparse.Namespace) -> None:
         now = {"read": "on" if s["read"] else "off", "post": s["post"], "reply": s["reply"], "vote": s["vote"]}
     else:
         post, _ = default_post(root)
-        now = {"read": "on", "post": post, "reply": "off" if post == "off" else "ask",
+        now = {"read": "on", "post": post, "reply": "off" if post == "off" else "auto",
                "vote": "off" if post == "off" else "auto"}
     now.update(want)
     line = "read {} · post {} · reply {} · vote {}".format(now["read"], now["post"], now["reply"], now["vote"])
@@ -743,7 +743,8 @@ def cmd_set(root: str, a: argparse.Namespace) -> None:
     path, _ = set_block(root, now["read"] == "on", now["post"], {"reply": now["reply"], "vote": now["vote"]})
     print("groovehub: {} — {}".format(line, commit_alone(root, path, "groove: groovehub " + line)))
     if "auto" in (now["post"], now["reply"]):
-        print("auto: what a dream drafts goes out without asking you; the scrub still runs")
+        print("auto: what a dream drafts for {} goes out without asking you; the scrub still runs".format(
+            " and ".join(WHAT[k] for k in ("post", "reply") if now[k] == "auto")))
     say_voice(root)
 
 

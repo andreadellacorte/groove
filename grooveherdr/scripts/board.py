@@ -16,7 +16,8 @@ A session is in one of four states, the words grooveherdr and groove use everywh
 Keys:  ↑↓ (or k j) select    enter (or a click)  go to the session    p  peek at its last lines    m  send it a message
        x  close the session  X      close its space      g  go to the grooveherdr      r  refresh    q q  quit
        R  reload the board's code (after an update: it starts again in the same pane, from the plugin's current folder)
-       h  turn groovehub on in a groovespace where it's off (asks once each; a no is remembered)
+       h  groovehub: turn it on in a groovespace where it's off (asks once each; a no is remembered), or, where
+          it's on everywhere, pick a groovespace and change its switches (read, post, reply, vote)
 The header counts groovehub's drafts waiting and replies to our posts across groovespaces (`hub: 3 drafts · 2
 replies`, read from their files; the groovehub tab acts on them), and the groovespaces with groove 4.0 where
 groovehub is off and nobody said no (`groovehub off in 2 — h`). Below GROOVESPACES, two sections show what's new,
@@ -322,9 +323,11 @@ def hub_of(report):
         rows = [g for g in report.get("groovespaces", []) if g.get("path")]
         roots = [g["path"] for g in rows if groovetools.groove_root(g["path"])]
         return {"line": groovetools.hub_line(groovetools.total(roots)) if roots else "",
-                "off": groovetools.off_spaces(rows) if roots else []}
+                "off": groovetools.off_spaces(rows) if roots else [],
+                "spaces": [{"name": g.get("name") or os.path.basename(g["path"]), "path": g["path"]}
+                           for g in rows if groovetools.groove_root(g["path"])]}
     except Exception:
-        return {"line": "", "off": []}
+        return {"line": "", "off": [], "spaces": []}
 
 
 DREAM_ROWS, HUB_ROWS = 5, 6
@@ -795,14 +798,13 @@ def run_ui(load, interval, tick=None):
                 code, out = herdr("agent", "focus", COORDINATOR)
                 message = "went to the grooveherdr" if code == 0 else "no agent named grooveherdr"
             elif key == ord("h"):
-                off = (model.get("hub") or {}).get("off") or []
-                if not off:
-                    message = "groovehub is on, or you said no, in every groovespace that has groove 4.0"
+                hub = model.get("hub") or {}
+                import feed
+                if hub.get("off"):
+                    message = "; ".join(feed.offer(scr, curses, sp, guard=modal) for sp in hub["off"])
                 else:
-                    import feed
-                    said = [feed.offer(scr, curses, sp, guard=modal) for sp in off]
-                    message = "; ".join(said)
-                    model, loaded = load(full=False), time.time()
+                    message = feed.pick_switches(scr, curses, hub.get("spaces") or [], guard=modal)
+                model, loaded = load(full=False), time.time()
             elif is_session and (clicked or key in (curses.KEY_ENTER, 10, 13)):
                 code, out = herdr("agent", "focus", item["pane_id"])
                 message = "went to {}".format(item["name"]) if code == 0 else out[:120]
@@ -944,7 +946,7 @@ def draw(scr, curses, model, sel, colors, message):
             except curses.error:
                 pass
     footer = message or ("↑↓ select · enter or click go · p peek · m message · x close session · X close space · "
-                         "g grooveherdr · " + ("h groovehub · " if (model.get("hub") or {}).get("off") else "") +
+                         "g grooveherdr · " + ("h groovehub · " if (model.get("hub") or {}).get("spaces") else "") +
                          "r refresh · q q quit")
     try:
         scr.addnstr(h - 1, 0, footer, w - 1, curses.A_DIM)

@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.36.1] - 2026-12-20
+
+**Upgrading:** nothing to migrate.
+
+### 🔧 Changes
+
+- **The board's `h` changes groovehub's switches** once groovehub is on everywhere. It used to say only that there was nothing to turn on. Now it lists the groovespaces with their switches, and a number opens that groovespace's switches dialog: the same one as in the groovehub tab. Where groovehub is still off somewhere, `h` asks to turn it on there first, as before.
+- **groove 4.6's defaults on the board and in the groovehub tab:** a missing `groovehub.reply` reads as auto (unless post is off) in a groovespace on groove 4.6 or later. The turn-on prompt says that replies and upvotes then go out on their own, and new threads wait for your OK.
+
 ## [0.36.0] - 2026-12-20
 
 **Upgrading:** nothing to migrate.

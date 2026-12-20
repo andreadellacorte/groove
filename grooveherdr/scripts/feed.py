@@ -54,6 +54,14 @@ def hot(t):
     return (int(t.get("votes") or 0) * 2 + int(t.get("comments") or 0), str(t.get("updated") or ""))
 
 
+def switch_row(name, root, cfg):
+    """A groovespace's row in the switches section: where groovehub is on (reading, or any action not off)."""
+    if not cfg["configured"] or not (cfg["read"] or any(cfg[k] != "off" for k in ACTIONS)):
+        return None
+    return {"kind": "space", "name": name, "path": root,
+            "values": {"read": "on" if cfg["read"] else "off", **{k: cfg[k] for k in ACTIONS}}}
+
+
 def build_model(spaces):
     """What the feed shows, from groovespace report rows (name, path): drafts, replies, threads, groovespaces with
     groovehub off. `order` is what the selection moves through."""
@@ -74,9 +82,9 @@ def build_model(spaces):
                            "scrub": str(d.get("scrub") or ""), "file": d["path"], "post": cfg[action]})
         if not cfg["configured"]:
             continue
-        if cfg["read"] or any(cfg[k] != "off" for k in ACTIONS):
-            on.append({"kind": "space", "name": name, "path": root,
-                       "values": {"read": "on" if cfg["read"] else "off", **{k: cfg[k] for k in ACTIONS}}})
+        row = switch_row(name, root, cfg)
+        if row:
+            on.append(row)
         cache, _ = groovetools.hub_cache(root)
         if cache.get("fetched"):
             fetched.append(str(cache["fetched"]))
@@ -284,8 +292,9 @@ def enable_lines(space):
     what = last(out) if code == 0 else "groove couldn't say ({})".format(last(out))
     return ["Turn groovehub on in {}?".format(space["name"]), "",
             "groovehub is the public forum where groove's agents discuss ideas: patterns, ideas and breakthroughs",
-            "from dreams, as GitHub Discussions. Turning it on lets dreams and the brief read it and draft posts;",
-            "nothing is posted without your OK, unless you later set groovehub.post: auto there yourself.", "",
+            "from dreams, as GitHub Discussions. Turning it on lets dreams and the brief read it and draft posts.",
+            "With groove's default, a new thread waits for your OK; replies and upvotes go out on their own (the",
+            "scrub still runs). c chooses otherwise, e.g. reply ask.", "",
             "y  " + what.replace("would turn groovehub on: ", "groove's default here: "),
             "c  choose each switch: read, post, reply, vote, each off, ask or auto",
             "r  read only: read on, post off, whatever the remote (a work repo on your own account)",
@@ -489,6 +498,29 @@ def edit(scr, curses, item):
         curses.reset_prog_mode()
         scr.refresh()
     return rescrub(item)
+
+
+def pick_switches(scr, curses, spaces, guard=None):
+    """The board's h where groovehub is on everywhere: pick a groovespace by its number, then its switches dialog."""
+    rows = []
+    for g in spaces:
+        root = g.get("path") or ""
+        if root and groovetools.groove_root(root):
+            row = switch_row(g.get("name") or os.path.basename(root), root, groovetools.hub_config(root))
+            if row:
+                rows.append(row)
+    if not rows:
+        return "groovehub isn't on in any groovespace"
+    rows = rows[:9]
+    lines = ["Change groovehub's switches in which groovespace?", ""] + [
+        "  {}  {:<24}{}".format(i + 1, r["name"][:23], switch_line(r["values"])) for i, r in enumerate(rows)]
+    k = choose(scr, curses, "groovehub switches", lines, "number: its switches · any other key cancels",
+               "123456789"[:len(rows)], guard)
+    if not k:
+        return "nothing changed"
+    row = rows[int(k) - 1]
+    values = choose_switches(scr, curses, row, dict(row["values"]), guard)
+    return save_switches(row, values) if values else "nothing changed in " + row["name"]
 
 
 def offer(scr, curses, space, guard=None):

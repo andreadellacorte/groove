@@ -142,6 +142,18 @@ class Dreams(unittest.TestCase):
         self.assertEqual([e["status"] for e in listed], ["open", "dropped " + TODAY, "open"])
         self.assertEqual(listed[2]["kind"], "wonder", "a dream wanders too")
         self.assertEqual(len(json.loads(self.dream("list", "--open", "--json").stdout)), 2)
+        waiting = json.loads(self.dream("list", "--open", "--next", "post", "--days", "7", "--json").stdout)
+        self.assertEqual([e["id"] for e in waiting], [TODAY + "#3"], "the wonder still waits to be drafted")
+        old = self.repo / ".groove" / "memory" / "dreams" / "2026-01-02.md"
+        old.write_text(saved.replace("# Dream — " + TODAY, "# Dream — 2026-01-02"))
+        self.assertEqual(len(json.loads(self.dream("list", "--open", "--next", "post", "--json").stdout)), 2)
+        self.assertEqual(len(json.loads(self.dream("list", "--open", "--next", "post", "--days", "7", "--json").stdout)), 1,
+                         "a dream older than a week isn't drafted from any more")
+        old.unlink()
+        self.assertIn("kept " + TODAY, self.dream("mark", TODAY + "#3", "kept").stdout)
+        self.assertEqual(json.loads(self.dream("list", "--open", "--next", "post", "--days", "7", "--json").stdout), [],
+                         "kept: too close to the record to post, so it's not asked about again")
+        self.assertIn("No dream entries like that.", self.dream("list", "--open", "--next", "post").stdout)
         self.assertIn("- kind: pattern", self.dream("show", TODAY + "#1").stdout)
 
     def test_refuses_a_bad_dream(self):
@@ -229,17 +241,18 @@ class Groovehub(unittest.TestCase):
 
     def test_enable_follows_the_remote(self):
         self.assertIn("off here", self.hub("status").stdout)
-        self.assertIn("post ask · reply ask · vote auto (no origin remote)", self.hub("enable", "--dry-run").stdout)
+        self.assertIn("post ask · reply auto · vote auto (no origin remote)", self.hub("enable", "--dry-run").stdout)
         git(self.repo, "remote", "add", "origin", "git@github.com:someorg/notes.git")
         self.assertIn("post off (origin belongs to someorg", self.hub("enable", "--dry-run").stdout)
         git(self.repo, "remote", "set-url", "origin", "https://dev.azure.com/org/p/_git/notes")
         self.assertIn("post off (origin is on dev.azure.com", self.hub("enable", "--dry-run").stdout)
         git(self.repo, "remote", "set-url", "origin", "https://github.com/me/notes.git")
         r = self.hub("enable")
-        self.assertIn("post ask · reply ask · vote auto (origin is under your own GitHub account", r.stdout)
+        self.assertIn("post ask · reply auto · vote auto (origin is under your own GitHub account", r.stdout)
         index = (self.repo / ".groove" / "index.md").read_text()
         self.assertIn("groovehub:\n  repo: andreadellacorte/groove\n  read: on", index)
-        self.assertIn("\n  reply: ask\n  vote: auto", index, "groove's defaults: ask, ask, auto")
+        self.assertIn("\n  post: ask ", index)
+        self.assertIn("\n  reply: auto\n  vote: auto", index, "groove's defaults: ask, auto, auto")
         self.assertIn("graph:\n  path: .groove/memory/graph", index, "the rest of the config stays")
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
         self.assertIn("post off (read only, as asked)", self.hub("enable", "--read-only", "--dry-run").stdout)
@@ -350,7 +363,7 @@ class Groovehub(unittest.TestCase):
         r = self.hub("set", "post=auto", "reply=ask", "vote=ask")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("groovehub: read on · post auto · reply ask · vote ask", r.stdout)
-        self.assertIn("auto: what a dream drafts goes out without asking you", r.stdout)
+        self.assertIn("auto: what a dream drafts for starting threads goes out without asking you", r.stdout)
         status = json.loads(self.hub("status", "--json").stdout)
         self.assertEqual((status["read"], status["post"], status["reply"], status["vote"]), (True, "auto", "ask", "ask"))
         self.assertEqual(git(self.repo, "status", "--porcelain"), "", "committed alone")
@@ -367,6 +380,17 @@ class Groovehub(unittest.TestCase):
         r = self.hub("set", "reply=off")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("read on · post ask · reply off · vote auto", r.stdout, "no origin: groove's default is ask")
+
+    def test_a_missing_reply_is_auto_where_posting_is_on(self):
+        for block, want in (("ask", ("ask", "auto", "auto")), ("auto", ("auto", "auto", "auto")),
+                            ("off", ("off", "off", "off")), ("ask\n  reply: ask", ("ask", "ask", "auto"))):
+            self.set_post(block)
+            status = json.loads(self.hub("status", "--json").stdout)
+            self.assertEqual((status["post"], status["reply"], status["vote"]), want, block)
+        r = self.hub("set", "reply=auto", "--dry-run")
+        self.assertIn("reply auto", r.stdout)
+        r = self.hub("set", "reply=auto")
+        self.assertIn("auto: what a dream drafts for replying goes out without asking you", r.stdout)
 
     def test_each_action_has_its_own_switch(self):
         self.set_post("ask", route="  reply: off\n  vote: off\n  relay: off\n  account: me")

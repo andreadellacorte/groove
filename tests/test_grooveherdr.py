@@ -5779,6 +5779,13 @@ class GrooveTools(Isolated):
             hub_space(self.t / "b", index="---\ngroovehub:\n  read: on\n" + block + "---\n")
             cfg = self.gt.hub_config(str(self.t / "b"))
             self.assertEqual((cfg["post"], cfg["reply"], cfg["vote"]), want, "groove 4.2's three switches: " + block)
+        for version, block, want in (("4.6.0", "  post: ask\n", ("ask", "auto", "auto")),
+                                     ("4.10.1", "  post: off\n", ("off", "off", "off")),
+                                     ("4.6.0", "  post: ask\n  reply: ask\n", ("ask", "ask", "auto")),
+                                     ("4.5.0", "  post: ask\n", ("ask", "ask", "auto"))):
+            hub_space(self.t / "b", index="---\ngroove-version: " + version + "\ngroovehub:\n  read: on\n" + block + "---\n")
+            cfg = self.gt.hub_config(str(self.t / "b"))
+            self.assertEqual((cfg["post"], cfg["reply"], cfg["vote"]), want, "groove 4.6: reply auto by default " + version)
 
     def test_reads_open_dream_entries_since_a_day(self):
         root = self.t / "api"
@@ -6099,6 +6106,21 @@ class Feed(Isolated):
         finally:
             self.f.choose = real
         self.assertEqual(chosen, {"read": "on", "post": "auto", "reply": "off", "vote": "off"})
+        # The board's h, where groovehub is on everywhere: a groovespace by its number, then its dialog.
+        rows = [{"name": g["name"], "path": g["path"]} for g in self.m["on"]]
+        shown = []
+        pressed = iter(["1", "p", "s"])
+        self.f.choose = lambda scr, curses, title, lines, *a, **k: (shown.append(lines), next(pressed))[1]
+        try:
+            said = self.f.pick_switches(None, None, rows + [{"name": "nowhere", "path": str(self.t / "missing")}])
+            self.f.choose = lambda *a, **k: ""
+            self.assertEqual(self.f.pick_switches(None, None, rows), "nothing changed")
+        finally:
+            self.f.choose = real
+        self.assertIn("1  " + self.m["on"][0]["name"], "\n".join(shown[0]))
+        self.assertEqual(len([x for x in shown[0] if x.startswith("  ")]), len(rows), "only where groovehub is on")
+        self.assertTrue(said.startswith("groovehub: read on"), said)
+        self.assertEqual(self.f.pick_switches(None, None, []), "groovehub isn't on in any groovespace")
         self.assertTrue(self.f.save_switches(space, chosen).startswith("groovehub: read on · post auto · reply off"))
         self.assertEqual([c["argv"][2:] for c in groove_calls(self.groove)][-1],
                          ["set", "read=on", "post=auto", "reply=off", "vote=off"])
