@@ -229,21 +229,24 @@ class Groovehub(unittest.TestCase):
 
     def test_enable_follows_the_remote(self):
         self.assertIn("off here", self.hub("status").stdout)
-        self.assertIn("post ask (no origin remote)", self.hub("enable", "--dry-run").stdout)
+        self.assertIn("post ask · reply ask · vote auto (no origin remote)", self.hub("enable", "--dry-run").stdout)
         git(self.repo, "remote", "add", "origin", "git@github.com:someorg/notes.git")
         self.assertIn("post off (origin belongs to someorg", self.hub("enable", "--dry-run").stdout)
         git(self.repo, "remote", "set-url", "origin", "https://dev.azure.com/org/p/_git/notes")
         self.assertIn("post off (origin is on dev.azure.com", self.hub("enable", "--dry-run").stdout)
         git(self.repo, "remote", "set-url", "origin", "https://github.com/me/notes.git")
         r = self.hub("enable")
-        self.assertIn("post ask (origin is under your own GitHub account", r.stdout)
+        self.assertIn("post ask · reply ask · vote auto (origin is under your own GitHub account", r.stdout)
         index = (self.repo / ".groove" / "index.md").read_text()
         self.assertIn("groovehub:\n  repo: andreadellacorte/groovehub\n  read: on", index)
+        self.assertIn("\n  reply: ask\n  vote: auto", index, "groove's defaults: ask, ask, auto")
         self.assertIn("graph:\n  path: .groove/memory/graph", index, "the rest of the config stays")
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
         self.assertIn("post off (read only, as asked)", self.hub("enable", "--read-only", "--dry-run").stdout)
         self.hub("disable")
         self.assertIn("post: off", (self.repo / ".groove" / "index.md").read_text())
+        self.assertNotIn("vote:", (self.repo / ".groove" / "index.md").read_text(), "off turns all three off")
+        self.assertEqual(json.loads(self.hub("status", "--json").stdout)["vote"], "off")
         self.assertEqual((self.repo / ".groove" / "index.md").read_text().count("groovehub:"), 1)
 
     def test_the_scrub(self):
@@ -325,8 +328,31 @@ class Groovehub(unittest.TestCase):
         self.assertIn("Nice one", self.hub("replies").stdout)
         self.hub("seen", "all")
         self.assertEqual(json.loads(self.hub("status", "--json").stdout)["replies"], 0)
-        self.assertEqual(self.hub("vote", "D9").returncode, 1, "post: ask needs --yes for a vote too")
+        self.assertEqual(self.hub("vote", "D9").returncode, 0, "votes are auto by default where posting is ask")
+        self.set_post("ask", route="  vote: ask\n  relay: off\n  account: me")
+        self.assertEqual(self.hub("vote", "D9").returncode, 1, "vote: ask needs --yes")
         self.assertEqual(self.hub("vote", "D9", "--yes").returncode, 0)
+
+    def test_each_action_has_its_own_switch(self):
+        self.set_post("ask", route="  reply: off\n  vote: off\n  relay: off\n  account: me")
+        status = json.loads(self.hub("status", "--json").stdout)
+        self.assertEqual((status["post"], status["reply"], status["vote"]), ("ask", "off", "off"))
+        self.assertIn("post ask · reply off · vote off", self.hub("status").stdout)
+        f = Path(tempfile.mkdtemp()) / "b.md"
+        f.write_text("Same here.")
+        r = self.hub("draft", "--kind", "reply", "--thread", "5", "--body-file", str(f))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("replying is off here (groovehub.reply: off)", r.stderr)
+        r = self.hub("vote", "5", "--yes")
+        self.assertIn("voting is off in this groovespace", r.stderr)
+        self.assertIn("\n  reply: off\n  vote: off", (self.repo / ".groove" / "index.md").read_text())
+        git(self.repo, "remote", "add", "origin", "https://github.com/me/notes.git")
+        self.hub("enable")
+        self.assertIn("\n  reply: off\n  vote: off", (self.repo / ".groove" / "index.md").read_text(),
+                      "turning it on again keeps the user's own choices")
+        self.set_post("off", route="  relay: off")
+        status = json.loads(self.hub("status", "--json").stdout)
+        self.assertEqual((status["reply"], status["vote"]), ("off", "off"), "with post off, missing ones are off")
 
 
 class FakeRelay(BaseHTTPRequestHandler):
