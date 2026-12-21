@@ -187,7 +187,7 @@ They're also usable on their own, in Python 3.9 with the standard library:
 
   How it works:
   - setup.py writes both row templates inside grooveherdr's block.
-  - A thread in the board reports per-session tokens over herdr's socket, only what changed, and steps herdr-scope's braille spinner on working sessions every 150 ms. It orders the agents on `gh_order` (`agent.view.set`), and sends new positions in an order where no row passes another while they change (#176). When it starts, and every five minutes after, it compares with what herdr holds (`herdr agent list`): tokens herdr lost go again, and tokens it doesn't want, such as an earlier board's, are cleared.
+  - A thread in the board reports per-session tokens over herdr's socket, only what changed, and steps herdr-scope's braille spinner on working sessions every 150 ms. It orders the agents on `gh_order` (`agent.view.set`), and sends new positions in an order where no row passes another while they change (#176). A session whose new position herdr refuses holds back the rows after it for two tries, then they go ahead. A refused report for a session the board shows goes in `sidebar.log` in grooveherdr's state folder, with herdr's answer, and `sidebar.py status` lists it. When it starts, and every five minutes after, it compares with what herdr holds (`herdr agent list`): tokens herdr lost go again, and tokens it doesn't want, such as an earlier board's, are cleared.
   - On Windows, the reports go through herdr's CLI, with no spinner and no order.
   - It's off by default, and refused while another plugin's sidebar rows are in config.toml.
 
