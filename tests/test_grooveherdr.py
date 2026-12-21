@@ -6356,6 +6356,17 @@ class BoardHub(Isolated):
                if e["kind"] == "thread"}
         self.assertEqual(got, {"From the other room": True, "From afar": False})
 
+    def test_a_vote_doesnt_make_a_thread_new_again(self):
+        """groove 4.8 marks what the user saw by what a thread says (`changed`): a vote moves its updated time only."""
+        import groovetools
+        voted = dict(thread("T1", votes=3, updated="2026-12-19T10:00:00Z"), changed="c1")
+        older = thread("T2", updated="2026-12-18T10:00:00Z")
+        a = hub_space(self.t / "a", threads=[voted, older],
+                      seen={"threads": {"T1": "c1", "T2": "2026-12-18T10:00:00Z"}, "replies": []})
+        self.assertEqual(groovetools.unseen(a)[0], [], "seen by what it says, or (before 4.8) by its time")
+        b = hub_space(self.t / "b", threads=[dict(voted, changed="c2")], seen={"threads": {"T1": "c1"}, "replies": []})
+        self.assertEqual([t["id"] for t in groovetools.unseen(b)[0]], ["T1"], "what it says changed: new")
+
     def test_recent_dreams_and_groovehub(self):
         """DREAMS: the last 7 days' entries, newest first. GROOVEHUB: drafts waiting, then replies to ours, threads
         and what we sent, newest first. From the files, never the network."""

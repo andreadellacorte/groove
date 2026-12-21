@@ -181,6 +181,12 @@ def hub_cache(root: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     return load_dict(os.path.join(hub_dir(root), "threads.json")), load_dict(os.path.join(hub_dir(root), "seen.json"))
 
 
+def _seen(mark: Any, t: Dict[str, Any]) -> bool:
+    """groove 4.8 marks a thread by what it says (`changed`), so a vote doesn't make it new again; before, by its
+    updated time. Either matches."""
+    return mark is not None and mark in {t.get("changed"), t.get("updated")} - {None}
+
+
 def unseen(root: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """(new threads that aren't ours, replies to ours), not seen yet."""
     cache, seen = hub_cache(root)
@@ -188,7 +194,7 @@ def unseen(root: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     seen_threads: Dict[str, Any] = st if isinstance(st, dict) else {}
     seen_replies = set(sr if isinstance(sr, list) else [])
     threads = [t for t in cache.get("threads") or [] if isinstance(t, dict)]
-    new = [t for t in threads if not t.get("ours") and seen_threads.get(str(t.get("id"))) != t.get("updated")]
+    new = [t for t in threads if not t.get("ours") and not _seen(seen_threads.get(str(t.get("id"))), t)]
     replies = [r for r in cache.get("replies") or [] if isinstance(r, dict) and r.get("id") not in seen_replies]
     return new, replies
 

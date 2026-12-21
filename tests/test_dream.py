@@ -428,8 +428,14 @@ class Groovehub(unittest.TestCase):
                                                         "replies": visited["replies"]}))
         self.assertIn("nothing new since the last visit", self.hub("due").stdout,
                       "4.6's record, a day and no time, doesn't wait out the day")
-        fetch([dict(threads[0], updated="u2")] + threads[1:])
-        self.assertEqual(self.hub("due").returncode, 0, "a thread that changed is new again")
+        self.hub("seen", "all")
+        fetch([dict(threads[0], updated="u2", votes=5)] + threads[1:])
+        self.assertIn("nothing new since the last visit", self.hub("due").stdout,
+                      "a vote rewrites the post's last line and moves its updated time: not new for that")
+        self.assertEqual(json.loads(self.hub("threads", "--new", "--json").stdout), [],
+                         "nor for the user, who saw it")
+        fetch([dict(threads[0], updated="u3", comments=1)] + threads[1:])
+        self.assertEqual(self.hub("due").returncode, 0, "a new reply makes it new again")
         self.set_post("ask", route="  reply: off\n  vote: off\n  relay: off\n  account: me")
         self.assertIn("replies and votes are off", self.hub("due").stdout)
         self.set_post("off")

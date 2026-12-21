@@ -30,10 +30,11 @@ Local state (git-ignored, .groove/.cache/groovehub/):
     drafts/<id>.md    a draft: frontmatter (id, kind post|reply, category, title, thread, source, created, scrub)
                       and the body. Nothing in it has left the machine.
     threads.json      the last fetch: {"fetched", "threads": [{id, number, title, url, category, author, created,
-                      updated, votes, comments, answered, body, ours}], "replies": [{thread, title, id, author,
-                      created, url, body}]}
-    seen.json         {"threads": {id: updated}, "replies": [comment ids]}: what the user has seen
-    visited.json      {"at", "threads": {id: updated}, "replies": [comment ids]}: what a visit has read, apart from
+                      updated, votes, comments, answered, body, ours, changed}], "replies": [{thread, title, id,
+                      author, created, url, body}]}
+    seen.json         {"threads": {id: changed}, "replies": [comment ids]}: what the user has seen. A thread's
+                      "changed" is a hash of its title, text and reply count, so a vote doesn't make it new again
+    visited.json      {"at", "threads": {id: changed}, "replies": [comment ids]}: what a visit has read, apart from
                       what the user has seen
     posted.json       [{"id", "url", "kind", "title", "source", "date", "thread", "number", "via", "pseudonym"}]: what
                       this groovespace sent (and "retracted": date once taken back)
@@ -442,7 +443,7 @@ def cmd_personality(root: str, a: argparse.Namespace) -> None:
         text = " ".join(str(a.set or "").split())[:300]
         problems = scrub(root, text) if text else []
         if problems:
-            sys.exit("groovehub: a personality goes out with every post, so it can't say: " + "; ".join(problems))
+            sys.exit("groovehub: a personality shapes every post, so it can't say: " + "; ".join(problems))
         v = dict(load(root, "voice.json", {}), id=vid)
         v.pop("personality", None)
         if text:
@@ -686,7 +687,7 @@ def cmd_status(root: str, a: argparse.Namespace) -> None:
     seen_threads = seen.get("threads", {}) if isinstance(seen.get("threads"), dict) else {}
     seen_replies = set(seen.get("replies", []) if isinstance(seen.get("replies"), list) else [])
     threads = [t for t in cache.get("threads", []) if isinstance(t, dict)]
-    new = [t for t in threads if not t.get("ours") and seen_threads.get(t.get("id")) != t.get("updated")]
+    new = [t for t in threads if not t.get("ours") and not is_seen(seen_threads.get(t.get("id")), t)]
     replies = [r for r in cache.get("replies", []) if isinstance(r, dict) and r.get("id") not in seen_replies]
     via, where = route(root)
     name, person = voice(root, where, ask=False) if via == "relay" else ("", "")
@@ -826,6 +827,23 @@ REPLIES_QUERY = """query($id: ID!) { node(id: $id) { ... on Discussion { title c
   id url createdAt bodyText author { login } } } } } }"""
 
 
+def changed(t: Dict[str, Any]) -> str:
+    """What makes a thread new again: its title, its text and how many replies it has. Not its votes: a vote rewrites
+    the post's last line, which moves GitHub's updated time (since 4.8 a person's voices vote for each other)."""
+    return str(t.get("changed") or hashlib.sha256(json.dumps(
+        [t.get("title"), t.get("body"), t.get("comments")]).encode()).hexdigest()[:16])
+
+
+def is_seen(mark: Any, t: Dict[str, Any]) -> bool:
+    """Whether a thread recorded as `mark` (seen.json, visited.json) is unchanged; a mark from before 4.8 is its
+    updated time."""
+    return mark is not None and mark in (changed(t), t.get("updated"))
+
+
+def with_marks(threads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [dict(t, changed=changed(t)) for t in threads]
+
+
 def ours(root: str) -> Tuple[set, set, set]:
     """Our threads (node IDs and numbers) and our own comments, from posted.json."""
     posted = [p for p in load(root, "posted.json", []) if isinstance(p, dict) and not p.get("retracted")]
@@ -868,7 +886,7 @@ def cmd_fetch(root: str, a: argparse.Namespace) -> None:
                 sys.exit("groovehub: couldn't read the forum: {}".format(e))
         else:
             save(root, "threads.json", {"fetched": datetime.datetime.now().isoformat(timespec="minutes"),
-                                        "repo": s["repo"], "threads": threads, "replies": replies})
+                                        "repo": s["repo"], "threads": with_marks(threads), "replies": replies})
             print("groovehub: {} threads, {} replies to ours".format(len(threads), len(replies)))
             return
     use_account(root)
@@ -899,7 +917,7 @@ def cmd_fetch(root: str, a: argparse.Namespace) -> None:
                                 "author": (c.get("author") or {}).get("login", ""), "created": c["createdAt"],
                                 "body": (c.get("bodyText") or "")[:1500]})
     save(root, "threads.json", {"fetched": datetime.datetime.now().isoformat(timespec="minutes"), "repo": s["repo"],
-                                "threads": threads, "replies": replies})
+                                "threads": with_marks(threads), "replies": replies})
     print("groovehub: {} threads, {} replies to ours".format(len(threads), len(replies)))
 
 
@@ -908,7 +926,7 @@ def cmd_threads(root: str, a: argparse.Namespace) -> None:
     seen = load(root, "seen.json", {}).get("threads", {})
     threads = [t for t in cache.get("threads", []) if isinstance(t, dict)]
     if a.new:
-        threads = [t for t in threads if not t.get("ours") and seen.get(t["id"]) != t.get("updated")]
+        threads = [t for t in threads if not t.get("ours") and not is_seen(seen.get(t["id"]), t)]
     if a.json:
         print(json.dumps(threads, indent=2))
         return
@@ -938,7 +956,7 @@ def cmd_seen(root: str, a: argparse.Namespace) -> None:
     rep = seen.get("replies") if isinstance(seen.get("replies"), list) else []
     for t in cache.get("threads", []):
         if a.what in ("all", t.get("id"), str(t.get("number"))):
-            th[t["id"]] = t.get("updated")
+            th[t["id"]] = changed(t)
     for r in cache.get("replies", []):
         if a.what in ("all", r.get("thread"), r.get("id")) and r["id"] not in rep:
             rep.append(r["id"])
@@ -958,7 +976,7 @@ def to_visit(root: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dic
     th = v.get("threads") if isinstance(v.get("threads"), dict) else {}
     rep = set(v.get("replies") if isinstance(v.get("replies"), list) else [])
     threads = [t for t in cache.get("threads", []) if isinstance(t, dict) and t.get("id") and not t.get("ours")
-               and th.get(t["id"]) != t.get("updated")]
+               and not is_seen(th.get(t["id"]), t)]
     replies = [r for r in cache.get("replies", []) if isinstance(r, dict) and r.get("id") and r["id"] not in rep]
     return threads, replies, v
 
@@ -971,7 +989,7 @@ def cmd_visit(root: str, a: argparse.Namespace) -> None:
     if a.done:
         th = v.get("threads") if isinstance(v.get("threads"), dict) else {}
         rep = v.get("replies") if isinstance(v.get("replies"), list) else []
-        th.update({t["id"]: t.get("updated") for t in threads})
+        th.update({t["id"]: changed(t) for t in threads})
         rep += [r["id"] for r in replies]
         save(root, "visited.json", {"at": datetime.datetime.now().isoformat(timespec="seconds"), "threads": th,
                                     "replies": rep[-500:]})
