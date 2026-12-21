@@ -12,7 +12,17 @@ The plan and what comes next are in [groove#41](https://github.com/andreadellaco
 
 ## Install
 
-In a groovespace, `/groove:admin-install` (groove 2.3.0 or later) offers grooveherdr when herdr is installed, and on yes sets up both sides with that repo as the grooveherdr session's home. Then press `prefix+alt+g`. Nothing else to type: the chat starts its own watch.
+In a groovespace, `/groove:admin-install` (groove 2.3.0 or later) offers grooveherdr when herdr is installed, and on yes sets up both sides with that repo as the grooveherdr session's home. Then press `prefix+alt+g`. Nothing else to type: the chat starts its own watch, and opens with the **Recommended setup**.
+
+**Recommended setup.** grooveherdr is opinionated about how herdr is used with it, and says so until the setup follows it:
+- **The grooveboard on.** It comes with grooveherdr. Where another plugin's sidebar rows are in its place, it offers to put it in theirs, keeping the old config.
+- **A groovespace for your work.** If the grooveherdr's home is the only one, it offers `/grooveherdr:new`.
+- **The home kept to the grooveherdr:** no other session working there.
+- **Each groovespace's sessions in one space,** unless the spaces are all named after it.
+- **A coordinator in each groovespace.**
+- **Each role's compaction.**
+
+They're listed, numbered, and you answer in plain words: "yes to 1", "not now", or "not for me to 2", which is remembered. The grooveboard can't be dismissed. What's left stays at the top of the status ("recommended setup") and gets a line in each morning's brief.
 
 By hand, from the groovespace:
 
@@ -200,7 +210,7 @@ They're also usable on their own, in Python 3.9 with the standard library:
 - `scripts/groovespaces.py [--json | --line]` finds groovespaces in herdr's live panes, herdr's saved session, Claude Code's history and its registry (`~/.local/state/grooveherdr/groovespaces.json`). Repos under the system temp folders or the cache folder (`$XDG_CACHE_HOME`, default `~/.cache`) are skipped unless `--include-temp`. `--forget <path>` drops one for good: the registry remembers it, so it isn't added back from history. `--unforget <path>` lists it again. `--add <path>` lists a new groovespace before anything has run in it. You can also tell the grooveherdr to forget a groovespace.
 - `scripts/newspace.py <folder> [--identity-from REPO | --no-identity] [--label NAME] [--no-space]`: `/grooveherdr:new`'s steps. Each checks before it acts, so running it again finishes what an earlier run couldn't. Exit 3 means the folder has no git identity: it lists the ones the registry's groovespaces and the folder's neighbours use, for you to pick. It refuses the home folder, the grooveherdr's home, a folder inside another groovespace, and temp or cache folders.
 - `scripts/upgrade.py check | apply <groovespace>`: the upgrade that needs no migration, in one step: the plugin updated for the repo, `groove-version:` moved, that file committed. It refuses when a migration is due (exit 3) or the tree isn't clean (exit 2).
-- `scripts/shape.py show | suggest`: "show me my setup" (each groovespace, the herdr spaces its sessions are in, each session's role, state and when it was last active, its context of its auto-compact window, keep-alive and timed prompts) and "suggest a layout" (proposed changes, each with its reason; nothing changes until you say yes). Ask the grooveherdr in those words.
+- `scripts/shape.py show | suggest | recommend | dismiss KEY | undismiss KEY`: "show me my setup" (each groovespace, the herdr spaces its sessions are in, each session's role, state and when it was last active, its context of its auto-compact window, keep-alive and timed prompts) "suggest a layout" (proposed changes, each with its reason; nothing changes until you say yes) and "recommended setup" (the defaults above, most important first, without those dismissed; `dismiss` keeps a "not for me" in `recommend.json` in the config folder). Ask the grooveherdr in those words.
 - `scripts/compaction.py check | set <groovespace or folder> [--window <size>|auto|default] [--idle on|off|default]`: when Claude Code compacts the sessions in a folder (#161). "suggest a layout" proposes a window per folder from its sessions' roles (a loop at 200k, a coordinator or a desk at 400k; workers are left alone) and idle compaction where it's off and a coordinator or a desk sits idle; `set` applies the one you say yes to.
   - It writes the folder's `.claude/settings.local.json` and keeps it out of git.
   - Claude Code reads these per folder, local before project before user settings, and a session reads them when it starts (checked on 2.1.351). So sessions that share a folder share a window, and a herdr restart resumes them all with the new one.

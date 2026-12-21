@@ -37,6 +37,8 @@ if os.name == "nt":
 # grooveherdr's scripts keep state (the registry, the board's seen marks, the watch) in a state folder: point every
 # script these tests run at a throwaway one, so a local test run never writes into the real one.
 os.environ["HERDR_PLUGIN_STATE_DIR"] = tempfile.mkdtemp(prefix="grooveherdr-state-")
+# and at a herdr config.toml that doesn't exist yet: shape.py's "Recommended setup" reads it for the grooveboard
+os.environ["HERDR_CONFIG_PATH"] = os.path.join(tempfile.mkdtemp(prefix="grooveherdr-config-"), "config.toml")
 # and at no groove: the dreams and groovehub parts run groove's own scripts, found through Claude Code's installed
 # plugins. A test that wants them points this at a stand-in groove (fake_groove).
 os.environ["GROOVEHERDR_GROOVE_ROOT"] = "-"
@@ -741,8 +743,10 @@ class NeverTheRealHerdr(unittest.TestCase):
     def test_no_live_server(self):
         self.assertFalse(os.path.exists(os.environ["HERDR_SOCKET_PATH"]))
         self.assertEqual([k for k in os.environ if k.startswith("HERDR_")],
-                         [k for k in ("HERDR_SOCKET_PATH", "HERDR_PLUGIN_STATE_DIR") if k in os.environ],
+                         [k for k in ("HERDR_SOCKET_PATH", "HERDR_PLUGIN_STATE_DIR", "HERDR_CONFIG_PATH")
+                          if k in os.environ],
                          "only what the tests set themselves")
+        self.assertTrue(os.environ["HERDR_CONFIG_PATH"].startswith(tempfile.gettempdir()), "a throwaway config.toml")
         sys.path.insert(0, str(SCRIPTS))
         import space
         self.assertEqual(space.socket_path(), os.environ["HERDR_SOCKET_PATH"])
@@ -3675,6 +3679,32 @@ class Setup(unittest.TestCase):
         self.assertIn("herdr-scope", p.stderr)
         self.assertEqual(cfg.read_text(), before, "nothing written")
 
+    def test_sidebar_on_replace_puts_the_grooveboard_in_another_plugins_place(self):
+        cfg = self.t / "config.toml"
+        other = ('onboarding = false\n\n# >>> HERDR-SCOPE-BEGIN sidebar\n[ui.sidebar.agents]\nrows = [\n'
+                 '  ["state_icon", "workspace"],\n  ["agent"],\n]\n\n[[ui.sidebar.agents.rules]]\nequals = "x"\n'
+                 'hide = true\n# <<< HERDR-SCOPE-END sidebar\n\n[ui.toast]\ndelivery = "system"\n')
+        cfg.write_text(other)
+        self.assertIn("sidebar on --replace", self.setup("install", "--config", str(cfg)))
+        before = cfg.read_text()
+        out = self.setup("sidebar", "on", "--replace", "--config", str(cfg))
+        self.assertIn("took the other plugin's sidebar rows out", out)
+        text = cfg.read_text()
+        self.assertEqual(text.count("[ui.sidebar.agents]"), 1)
+        self.assertIn('"$gh_title_working"', text, "the grooveboard's rows")
+        self.assertNotIn("equals = \"x\"", text)
+        self.assertNotIn('["agent"]', text)
+        self.assertIn('[ui.toast]\ndelivery = "system"', text, "the next table stays")
+        self.assertIn("onboarding = false", text)
+        self.assertIn("# >>> HERDR-SCOPE-BEGIN sidebar", text)
+        self.assertIn("# <<< HERDR-SCOPE-END sidebar", text, "the other plugin's markers stay together")
+        self.assertEqual((self.t / "config.toml.bak-grooveherdr-sidebar").read_text(), before, "the old file is kept")
+        sys.path.insert(0, str(SCRIPTS))
+        import setup
+        own = '[ui.sidebar]\nwidth = 30\n\n[ui.sidebar.spaces]\nrows = []\n'
+        self.assertEqual(setup.without_other_sidebar(own), '[ui.sidebar]\nwidth = 30\n\n',
+                         "a plain [ui.sidebar] table is the user's own settings: it stays")
+
     def test_install_is_idempotent_and_remove_restores_the_file(self):
         cfg = self.t / "config.toml"
         original = 'onboarding = false\n\n[ui.toast]\ndelivery = "system"\n'
@@ -5263,6 +5293,68 @@ class Compaction(unittest.TestCase):
         self.assertIn("isn't a JSON object", self.cli("set", str(self.folder), "--idle", "on").stderr)
         self.assertIn("no groovespace or folder called nowhere", self.cli("set", "nowhere", "--idle", "on",
                                                                           "--registry", str(self.t / "r.json")).stderr)
+
+
+class RecommendedSetup(ShapeFixture):
+    """shape.py recommend: the defaults grooveherdr stands for, pushed until followed or dismissed. The grooveboard
+    comes with grooveherdr, so it can't be dismissed."""
+
+    def config(self, text):
+        path = self.t / "config.toml"
+        path.write_text(text)
+        return ["--herdr-config", str(path)]
+
+    def recommend(self, *args):
+        return json.loads(self.shape("recommend", "--json", *args))
+
+    def test_the_grooveboard_comes_first_until_its_on(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import setup
+        mine = "{}\n[ui.sidebar.agents]\nrows = []\n{}\n".format(setup.BEGIN, setup.END)
+        found = self.recommend(*self.config(""))
+        self.assertEqual(found[0]["key"], "grooveboard")
+        self.assertIn("setup.py install", found[0]["change"], "not set up in herdr at all")
+        self.assertNotIn("grooveboard", [x["key"] for x in self.recommend(*self.config(mine))], "it's on")
+        other = 'x = 1\n[ui.sidebar.agents]\nrows = [\n  ["agent"],\n]\n' + mine.replace("[ui.sidebar.agents]\nrows = []\n", "")
+        self.assertIn("setup.py sidebar on --replace", self.recommend(*self.config(other))[0]["change"])
+        settings = json.loads((self.t / "cfg" / "watch.json").read_text())
+        (self.t / "cfg" / "watch.json").write_text(json.dumps(dict(settings, sidebar=False)))
+        self.assertIn("turn the grooveboard on (setup.py sidebar on)", self.recommend(*self.config(mine))[0]["change"],
+                      "turned off by the user: still recommended")
+        p = subprocess.run([sys.executable, str(SCRIPTS / "shape.py"), "dismiss", "grooveboard"], capture_output=True,
+                           text=True, env=self.env)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("comes with grooveherdr", p.stderr)
+
+    def test_defaults_in_order_and_not_for_me_is_kept(self):
+        found = self.recommend()
+        kinds = [x["kind"] for x in found]
+        self.assertEqual(kinds, sorted(kinds, key=lambda k: ["grooveboard", "groovespace", "home", "gather",
+                                                              "coordinator", "compact", "idle-compact"].index(k)))
+        self.assertTrue({"gather", "coordinator"} <= set(kinds), kinds)
+        self.assertFalse({"close", "park", "weekly", "keep-alive"} & set(kinds), "tidy-ups stay in suggest")
+        self.assertIn("coordinator:api", [x["key"] for x in found])
+        self.assertIn("not recommended again: coordinator:api", self.shape("dismiss", "coordinator:api"))
+        self.assertNotIn("coordinator:api", [x["key"] for x in self.recommend()])
+        self.shape("undismiss", "coordinator:api")
+        self.assertIn("coordinator:api", [x["key"] for x in self.recommend()])
+        text = self.shape("recommend")
+        self.assertTrue(text.startswith("Recommended setup:\n1. "), text)
+        self.assertIn("[coordinator:api]", text)
+
+    def test_the_grooveherdrs_home_is_kept_to_it(self):
+        """#171: a work session ran in the grooveherdr's home. Setup recommended nothing about where work goes."""
+        report = json.loads((self.t / "report.json").read_text())
+        notes = report["groovespaces"][0]
+        notes["others_in_home"] = ["old-draft"]
+        report["groovespaces"] = [notes]
+        (self.t / "report.json").write_text(json.dumps(report))
+        found = self.recommend("--home", notes["path"])
+        by = {x["kind"]: x for x in found}
+        self.assertIn("/grooveherdr:new", by["groovespace"]["change"], "the home is the only groovespace")
+        self.assertIn("move old-draft out of the grooveherdr's home", by["home"]["change"])
+        self.assertNotIn("coordinator", by, "the home's coordinator is the grooveherdr")
+        self.assertNotIn("groovespace", [x["kind"] for x in self.recommend()], "with no home set, nothing to say")
 
 
 class ShapeCompaction(ShapeFixture):
