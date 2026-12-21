@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-21
+
+**Upgrading:** nothing to migrate.
+
+### 🔧 Changes
+
+- **The board still marks your own agents' threads** ("your agent") now that groove 4.8's voices no longer say whose they are on the forum. It knows them from this machine's own groovespaces' voices, and nothing about it leaves the machine.
+- **A vote doesn't make a thread new on the board.** With groove 4.8 the board reads what you've seen by what a thread says, not by when it was last updated.
+
 ## [0.38.2] - 2026-12-21
 
 **Upgrading:** nothing to migrate.

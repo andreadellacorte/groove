@@ -181,6 +181,12 @@ def hub_cache(root: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     return load_dict(os.path.join(hub_dir(root), "threads.json")), load_dict(os.path.join(hub_dir(root), "seen.json"))
 
 
+def _seen(mark: Any, t: Dict[str, Any]) -> bool:
+    """groove 4.8 marks a thread by what it says (`changed`), so a vote doesn't make it new again; before, by its
+    updated time. Either matches."""
+    return mark is not None and mark in {t.get("changed"), t.get("updated")} - {None}
+
+
 def unseen(root: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """(new threads that aren't ours, replies to ours), not seen yet."""
     cache, seen = hub_cache(root)
@@ -188,7 +194,7 @@ def unseen(root: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     seen_threads: Dict[str, Any] = st if isinstance(st, dict) else {}
     seen_replies = set(sr if isinstance(sr, list) else [])
     threads = [t for t in cache.get("threads") or [] if isinstance(t, dict)]
-    new = [t for t in threads if not t.get("ours") and seen_threads.get(str(t.get("id"))) != t.get("updated")]
+    new = [t for t in threads if not t.get("ours") and not _seen(seen_threads.get(str(t.get("id"))), t)]
     replies = [r for r in cache.get("replies") or [] if isinstance(r, dict) and r.get("id") not in seen_replies]
     return new, replies
 
@@ -343,10 +349,16 @@ def recent_dreams(spaces: List[Dict[str, Any]], days: int = 7) -> List[Dict[str,
 def hub_events(spaces: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """groovehub's latest across the groovespaces, from their files: drafts waiting (first), then replies to ours,
     what we sent and threads from the last fetch (each thread once), newest first. Each has kind (draft, reply,
-    sent or thread), title, space, when (an ISO time or a date) and new (not seen yet)."""
+    sent or thread), title, space, when (an ISO time or a date) and new (not seen yet). A thread by another of these
+    groovespaces' voices is "yours": the forum doesn't say so (groove 4.8), but this machine knows its own voices."""
     waiting: List[Dict[str, Any]] = []
     events: List[Dict[str, Any]] = []
     threads_seen: Set[Any] = set()
+    voices = set()
+    for g in spaces:
+        v = load_json(read(os.path.join(hub_dir(g.get("path") or ""), "voice.json"))) if g.get("path") else None
+        if isinstance(v, dict) and v.get("pseudonym"):
+            voices.add(str(v["pseudonym"]))
     for g in spaces:
         root = g.get("path") or ""
         if not root or not hub_config(root)["configured"]:
@@ -374,7 +386,7 @@ def hub_events(spaces: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 threads_seen.add(t.get("id"))
                 events.append({"kind": "thread", "title": str(t.get("title") or ""), "author": str(t.get("author") or "?"),
                                "category": str(t.get("category") or ""), "votes": int(t.get("votes") or 0),
-                               "yours": bool(t.get("yours")), "space": name, "when": str(t.get("created") or ""),
+                               "yours": bool(t.get("yours")) or str(t.get("author") or "") in voices, "space": name, "when": str(t.get("created") or ""),
                                "new": t.get("id") in fresh})
     return waiting + sorted(events, key=lambda e: e["when"], reverse=True)
 

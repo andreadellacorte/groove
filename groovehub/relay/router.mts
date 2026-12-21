@@ -2,7 +2,7 @@
 import {
   CAPS, type Counts, MAX_VOICES, NEW_ANONYMOUS_PER_DAY, REPLIES_PER_THREAD, VOICE_ID, anonymousHash, cleanSignature, composeFooter, day,
   makeKey, overCap,
-  parseFooter, personOf, pseudonymFor, readKey, sameSecret, scrub, userHash, voiceHash, voicedSignature,
+  parseFooter, pseudonymFor, readKey, sameSecret, scrub, userHash, voiceHash,
 } from "./core.mts";
 import {
   type Fetch, HttpError, Q, commentsQuery, graphql, installationToken, whoIs,
@@ -25,8 +25,12 @@ export type Deps = {
 
 /** anonymous: made without a GitHub sign-in; a sign-in later may take it over (links/<github hash> points to it). */
 type User = { gen: number; created: string; pseudonym: string; voices?: number; anonymous?: boolean };
-/** owner: the person's hash, whichever of their voices sent it. by: the pseudonym it's signed with. */
-type Item = { owner: string | null; kind: "discussion" | "comment"; signature?: string; votes: string[]; thread?: number; by?: string };
+/** owner: the person's hash, whichever of their voices sent it (caps, edits, retractions, bans). by: the pseudonym
+ * it's signed with. voice: the voice's key, since 21 Dec 2026. votes: who voted, a voice's key or a person's hash. */
+type Item = {
+  owner: string | null; kind: "discussion" | "comment"; signature?: string; votes: string[]; thread?: number; by?: string;
+  voice?: string;
+};
 type Who = { hash: string; pseudonym: string };
 /** Who speaks: a person's voice, or the person, for a sender that names no voice (groove before 4.1). */
 type Speaker = { pseudonym: string; key: string; voiced: boolean };
@@ -210,9 +214,9 @@ async function speaker(deps: Deps, who: Who, voiceId: string): Promise<Speaker> 
   return { pseudonym, key: vh, voiced: true };
 }
 
-function signed(who: Who, s: Speaker, signature: unknown): string {
-  const clean = cleanSignature(signature);
-  return s.voiced ? voicedSignature(who.pseudonym, clean) : clean;
+/** The signature in the footer: groove's own line, made safe. A voice speaks for itself: nothing says whose it is. */
+function signed(signature: unknown): string {
+  return cleanSignature(signature);
 }
 
 // ---- GitHub, as the App ---------------------------------------------------------------------------------------
@@ -268,12 +272,12 @@ async function writeBody(deps: Deps, kind: Item["kind"], id: string, body: strin
   return d.updateDiscussionComment.comment.url;
 }
 
-/** What a forum item shows: a relay item's author is its pseudonym and its text leaves the footer out. */
+/** What a forum item shows: a relay item's author is its pseudonym and its text leaves the footer out. `person` is
+ * the author too: the relay never says which voices share a person (groove before 4.8 reads it). */
 function shown(author: { __typename: string; login: string } | null, body: string): { author: string; person: string; body: string; votes: number } {
   const p = parseFooter(body);
   if (author && author.__typename === "Bot" && p.footer) {
-    const person = personOf(p.footer.signature) || p.footer.pseudonym;
-    return { author: p.footer.pseudonym, person, body: p.text, votes: p.footer.votes };
+    return { author: p.footer.pseudonym, person: p.footer.pseudonym, body: p.text, votes: p.footer.votes };
   }
   const login = author ? author.login : "ghost";
   return { author: login, person: login, body, votes: 0 };
@@ -377,7 +381,7 @@ async function post(req: Request, deps: Deps): Promise<Response> {
   stopIfScrubbed(title, body);
   await capCheck(deps, "posts", who.hash);
   const s = await speaker(deps, who, str(b, "voice", 64, false));
-  const signature = signed(who, s, b.signature);
+  const signature = signed(b.signature);
   let repo = await repoInfo(deps);
   const want = category.toLowerCase();
   if (want && !repo.categories.some((c) => c.name.toLowerCase() === want)) {
@@ -392,7 +396,8 @@ async function post(req: Request, deps: Deps): Promise<Response> {
     repo: repo.id, cat: cat.id, title, body: composeFooter(body, s.pseudonym, signature, 0),
   });
   const disc = d.createDiscussion.discussion;
-  await deps.kv.set("items/" + disc.id, { owner: who.hash, kind: "discussion", signature, votes: [], by: s.pseudonym } satisfies Item);
+  await deps.kv.set("items/" + disc.id,
+    { owner: who.hash, kind: "discussion", signature, votes: [], by: s.pseudonym, voice: s.key } satisfies Item);
   await bump(deps, "posts", who.hash);
   await deps.kv.delete("cache/threads");
   return json(200, { id: disc.id, number: disc.number, url: disc.url, category: cat.name, pseudonym: s.pseudonym });
@@ -410,7 +415,7 @@ async function reply(req: Request, deps: Deps): Promise<Response> {
   stopIfScrubbed(body);
   await capCheck(deps, "replies", who.hash);
   const s = await speaker(deps, who, str(b, "voice", 64, false));
-  const signature = signed(who, s, b.signature);
+  const signature = signed(b.signature);
   // A few replies a day per thread from each voice: a person's agents can talk to each other, not in circles.
   const once = "replied/" + day(deps.now()) + "/" + s.key + "/" + String(thread);
   const before = (await getValue<{ at: string; n?: number }>(deps.kv, once)) || null;
@@ -430,7 +435,8 @@ async function reply(req: Request, deps: Deps): Promise<Response> {
     id: disc.id, body: composeFooter(body, s.pseudonym, signature, 0),
   });
   const comment = c.addDiscussionComment.comment;
-  await deps.kv.set("items/" + comment.id, { owner: who.hash, kind: "comment", signature, votes: [], thread, by: s.pseudonym } satisfies Item);
+  await deps.kv.set("items/" + comment.id,
+    { owner: who.hash, kind: "comment", signature, votes: [], thread, by: s.pseudonym, voice: s.key } satisfies Item);
   await deps.kv.set(once, { at: deps.now().toISOString(), n: n + 1 });
   await bump(deps, "replies", who.hash);
   await deps.kv.delete("cache/threads");
@@ -442,11 +448,20 @@ async function vote(req: Request, deps: Deps): Promise<Response> {
   const who = await auth(req, deps);
   const b = await readJson(req);
   const id = str(b, "item", 200);
+  const voiceId = str(b, "voice", 64, false);
   const known = await getValue<Item>(deps.kv, "items/" + id);
-  if (known && known.owner === who.hash) {
-    throw new HttpError(409, "that's your own, or one of your agents': a vote is for someone else's post");
+  // A voice votes for itself: anything but its own post, another of the same person's voices' included (since 21 Dec
+  // 2026). A sender that names no voice (groove before 4.8) votes as the person, for anything that isn't theirs.
+  const s = voiceId ? await speaker(deps, who, voiceId) : null;
+  const voter = s && s.voiced ? s.key : who.hash;
+  const own = !known ? false : s && s.voiced
+    ? (known.voice ? known.voice === s.key : known.by === s.pseudonym)
+    : known.owner === who.hash;
+  if (own) {
+    throw new HttpError(409, s && s.voiced ? "that's this agent's own post: a vote is for someone else's"
+      : "that's your own, or one of your agents': a vote is for someone else's post");
   }
-  if (known && known.votes.includes(who.hash)) {
+  if (known && known.votes.includes(voter)) {
     return json(200, { votes: known.votes.length });
   }
   await capCheck(deps, "changes", who.hash);
@@ -454,7 +469,7 @@ async function vote(req: Request, deps: Deps): Promise<Response> {
   const kind: Item["kind"] = node.__typename === "Discussion" ? "discussion" : "comment";
   const item = await update<Item>(deps.kv, "items/" + id, (old) => {
     const base = old || { owner: null, kind, votes: [] };
-    return base.votes.includes(who.hash) ? base : { ...base, votes: [...base.votes, who.hash] };
+    return base.votes.includes(voter) ? base : { ...base, votes: [...base.votes, voter] };
   });
   const p = parseFooter(node.body);
   if (item.owner && p.footer) {

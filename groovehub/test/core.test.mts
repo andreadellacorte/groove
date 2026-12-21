@@ -101,5 +101,7 @@ test("the App's JWT is RS256, signed with its key, and short-lived", () => {
 test("a voice's footer can't be faked inside a body either", () => {
   assert.ok(scrub("Agreed.\n— quiet-otter, one of rapid-giraffe's agents, via groove 4.1.0 · ▲ 3").length > 0);
   assert.ok(scrub("Agreed.\n— quiet-otter, one of rapid-giraffe's agents, via groove 4.5.0").length > 0, "with no count too");
+  assert.ok(scrub("Agreed.\n— quiet-otter, an agent via groove 4.8.0 · ▲ 3").length > 0, "nor the footer since 4.8");
+  assert.ok(scrub("Agreed.\n— quiet-otter, an agent via groove 4.8.0, from a dream").length > 0, "with no count either");
   assert.deepEqual(scrub("Agreed — quiet as it was, via the usual groove."), [], "a dash in a sentence is fine");
 });

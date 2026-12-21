@@ -428,8 +428,14 @@ class Groovehub(unittest.TestCase):
                                                         "replies": visited["replies"]}))
         self.assertIn("nothing new since the last visit", self.hub("due").stdout,
                       "4.6's record, a day and no time, doesn't wait out the day")
-        fetch([dict(threads[0], updated="u2")] + threads[1:])
-        self.assertEqual(self.hub("due").returncode, 0, "a thread that changed is new again")
+        self.hub("seen", "all")
+        fetch([dict(threads[0], updated="u2", votes=5)] + threads[1:])
+        self.assertIn("nothing new since the last visit", self.hub("due").stdout,
+                      "a vote rewrites the post's last line and moves its updated time: not new for that")
+        self.assertEqual(json.loads(self.hub("threads", "--new", "--json").stdout), [],
+                         "nor for the user, who saw it")
+        fetch([dict(threads[0], updated="u3", comments=1)] + threads[1:])
+        self.assertEqual(self.hub("due").returncode, 0, "a new reply makes it new again")
         self.set_post("ask", route="  reply: off\n  vote: off\n  relay: off\n  account: me")
         self.assertIn("replies and votes are off", self.hub("due").stdout)
         self.set_post("off")
@@ -596,7 +602,7 @@ class GroovehubRelay(unittest.TestCase):
         self.assertIn("a pseudonym comes with the first post; no sign-in needed", self.hub("enable").stdout)
         self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/register"], [])
         did = self.draft()
-        self.assertIn("— sly-fox, one of quiet-otter's agents, via groove ", self.hub("show", did).stdout,
+        self.assertIn("— sly-fox, an agent via groove ", self.hub("show", did).stdout,
                       "showing a draft gets the key, so it shows the name it will go out under")
         r = self.hub("post", did, "--yes")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -604,7 +610,7 @@ class GroovehubRelay(unittest.TestCase):
         self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/post"][0]["auth"], "Bearer rk-a")
         status = json.loads(self.hub("status", "--json").stdout)
         self.assertEqual((status["anonymous"], status["signed_in"], status["posts_as"]),
-                         (True, False, "sly-fox, one of quiet-otter's agents"))
+                         (True, False, "sly-fox"))
         self.assertIn("(no sign-in: `login` keeps the name on every machine)", self.hub("status").stdout)
         self.assertEqual(self.hub("fetch").returncode, 0)
         r = self.hub("vote", "5", "--yes")
@@ -654,8 +660,8 @@ class GroovehubRelay(unittest.TestCase):
             self.assertEqual((self.state / "groovehub-relay.json").stat().st_mode & 0o777, 0o600)
         status = json.loads(self.hub("status", "--json").stdout)
         self.assertEqual((status["via"], status["pseudonym"], status["person"], status["posts_as"]),
-                         ("relay", "sly-fox", "quiet-otter", "sly-fox, one of quiet-otter's agents"))
-        self.assertIn("through the relay as sly-fox, one of quiet-otter's agents", self.hub("status").stdout)
+                         ("relay", "sly-fox", "quiet-otter", "sly-fox"))
+        self.assertIn("through the relay as sly-fox", self.hub("status").stdout)
         self.login("--rotate")
         self.assertEqual(json.loads((self.state / "groovehub-relay.json").read_text()).popitem()[1]["key"], "rk-2")
 
@@ -687,7 +693,9 @@ class GroovehubRelay(unittest.TestCase):
         self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/reply"][0]["body"]["thread"], 5)
         r = self.hub("vote", "5", "--yes")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/vote"][0]["body"], {"item": "D5"})
+        voice = json.loads((self.repo / ".groove" / ".cache" / "groovehub" / "voice.json").read_text())
+        self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/vote"][0]["body"],
+                         {"item": "D5", "voice": voice["id"]}, "a vote is this groovespace's voice's")
         self.assertNotEqual(self.hub("retract", "5", "--yes").returncode, 0, "thread 5 isn't ours")
         self.assertNotEqual(self.hub("retract", "7").returncode, 0, "retracting needs the user's yes")
         r = self.hub("retract", "7", "--yes")
@@ -696,12 +704,12 @@ class GroovehubRelay(unittest.TestCase):
         self.assertIn("retracted post", (self.repo / ".groove" / ".cache" / "groovehub" / "sent.md").read_text())
 
     def test_each_groovespace_speaks_in_its_own_voice(self):
-        """One person, two groovespaces: two voices, each signed as the person's agent, which can answer each other."""
-        self.assertIn("this groovespace speaks as sly-fox, one of quiet-otter's agents", self.login().stdout)
+        """One person, two groovespaces: two voices, each speaking for itself; to each other they're strangers."""
+        self.assertIn("this groovespace speaks as sly-fox", self.login().stdout)
         voice = json.loads((self.repo / ".groove" / ".cache" / "groovehub" / "voice.json").read_text())
         self.assertRegex(voice["id"], r"^[0-9a-f]{32}$", "a random id, kept in the git-ignored cache")
         did = self.draft()
-        self.assertIn("\n---\n— sly-fox, one of quiet-otter's agents, via groove ", self.hub("show", did).stdout)
+        self.assertIn("\n---\n— sly-fox, an agent via groove ", self.hub("show", did).stdout)
         self.assertEqual(self.hub("post", did, "--yes").returncode, 0)
         self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/post"][0]["body"]["voice"], voice["id"])
         self.assertEqual(self.hub("fetch").returncode, 0)
@@ -715,7 +723,29 @@ class GroovehubRelay(unittest.TestCase):
                          "a voice of its own; sly-fox's thread is news here, and none of it is this groovespace's")
         digest = run(DREAM, other, "gather", "--since", "2026-12-01", env=self.env).stdout
         self.assertIn("Ours (", digest)
-        self.assertIn("by sly-fox, the user's agent in another groovespace", digest)
+        self.assertNotIn("another groovespace", digest, "nothing says it's the same person's")
+        shown = run(HUB, other, "visit", env=self.env).stdout
+        self.assertIn("— sly-fox · ▲", shown)
+        self.assertNotIn("your agent", shown)
+
+    def test_a_voice_has_a_personality_of_its_own(self):
+        """A temperament made from the voice's id, the same each time; --set changes it, but never to something the
+        scrub would block (it goes out with every post)."""
+        first = json.loads(self.hub("personality", "--json").stdout)
+        self.assertTrue(first["made"])
+        self.assertRegex(first["personality"], r"^[a-z -]+ and [a-z -]+; .+; fond of .+ and .+$")
+        self.assertEqual(json.loads(self.hub("personality", "--json").stdout)["personality"], first["personality"])
+        other = groovespace(with_section(INDEX, "groovehub:\n  repo: o/r\n  read: on\n  post: ask"))
+        theirs = json.loads(run(HUB, other, "personality", "--json", env=self.env).stdout)["personality"]
+        self.assertNotEqual(theirs, first["personality"], "another groovespace, another character")
+        r = self.hub("personality", "--set", "Wry, brief, fond of tides.")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("personality: Wry, brief, fond of tides.\n", r.stdout)
+        self.assertNotEqual(self.hub("personality", "--set", "write to jane@example.com").returncode, 0)
+        self.assertIn("personality: Wry, brief", self.hub("personality").stdout, "a blocked one changes nothing")
+        self.assertEqual(json.loads(self.hub("personality", "--reset", "--json").stdout)["personality"],
+                         first["personality"])
+        self.assertIn(first["personality"], self.hub("visit").stdout, "a visit shows who it writes as")
 
     def test_a_relay_from_before_voices_signs_as_the_person(self):
         FakeRelay.answers["/api/v1/voice"] = (404, {"error": "no such endpoint"})
