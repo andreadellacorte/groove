@@ -3142,10 +3142,12 @@ class Sidebar(unittest.TestCase):
         def __init__(self, state=None):
             self.calls, self.views, self.state, self.unread = [], 0, state or {}, False
             self.fail, self.orders = set(), []  # panes whose reports fail; the order after each report
+            self.error = ""
 
         def report(self, kind, target, changed):
             self.calls.append((kind, target, dict(changed)))
             if target in self.fail:
+                self.error = "pane_not_found: pane {} not found".format(target)
                 return False
             if kind == "pane":
                 t = self.state.setdefault(target, {})
@@ -3335,6 +3337,73 @@ class Sidebar(unittest.TestCase):
         pub.publish(fewer, now=1001.0)
         moved = {p: t.get("gh_order") for p, t in fake.state.items() if p != "a2"}
         self.assertEqual(moved, self.orders_of(fewer), "the gone pane's failure didn't stop the others")
+
+    def test_a_row_herdr_keeps_refusing_holds_the_others_back_only_twice(self):
+        """A new session's row stayed empty in herdr, and every row after it kept its old place and state, because
+        its report kept failing and each failure held the later moves back. Now it holds them back for two tries, and
+        the refusal is logged once, with herdr's answer, and again when the others stop waiting."""
+        full = self.board_of([("w1", ["a1", "a2"]), ("w2", ["b1", "b2", "b3"])])
+        fewer = self.board_of([("w1", ["a1"]), ("w2", ["b1", "b2", "b3"])])
+        fake, lines = self.Fake(), []
+        pub = self.s.Publisher(fake, log=lines.append)
+        pub.publish(full, now=1000.0)
+        fake.fail = {"b1"}
+        for i in range(self.s.HOLD_TRIES):
+            pub.publish(fewer, now=1001.0 + i)
+            self.assertEqual(fake.state["b2"]["gh_order"], self.orders_of(full)["b2"], "held back, try {}".format(i + 1))
+        pub.publish(fewer, now=1010.0)
+        later = {p: t.get("gh_order") for p, t in fake.state.items() if p in ("b2", "b3")}
+        self.assertEqual(later, {p: self.orders_of(fewer)[p] for p in ("b2", "b3")}, "then they go ahead")
+        pub.publish(fewer, now=1011.0)
+        self.assertEqual(len(lines), 2, lines)
+        self.assertIn("pane b1 refused: pane_not_found: pane b1 not found", lines[0])
+        self.assertIn("3 times; the rows after it no longer wait", lines[1])
+        self.assertEqual(pub.refused["b1"]["times"], self.s.HOLD_TRIES + 2)
+        fake.fail = set()
+        pub.publish(fewer, now=1012.0)
+        self.assertEqual(pub.refused, {}, "a report that goes through clears it")
+        self.assertEqual({p: t.get("gh_order") for p, t in fake.state.items()}, self.orders_of(fewer))
+        gone, lines = self.Fake(), []
+        pub = self.s.Publisher(gone, log=lines.append)
+        pub.publish(full, now=1000.0)
+        gone.fail = {"a2"}
+        pub.publish(fewer, now=1001.0)
+        self.assertEqual((lines, pub.refused), ([], {}), "a pane that's gone isn't a refusal")
+        gone.fail = {"a1"}
+        pub.publish(fewer, now=1002.0)
+        pub.publish(self.board_of([("w2", ["b1", "b2", "b3"])]), now=1003.0)
+        self.assertEqual(pub.refused, {}, "a refused session that closes leaves the list")
+
+    def test_a_moved_session_herdr_refuses_doesnt_freeze_the_rest(self):
+        """What was seen: a tab moved into another space (j8) and a new session opened there (j7). herdr held nothing
+        for j7, and every row after it kept its old place, which is what a refused report for j8, moving up, leaves:
+        j7 is never sent, and the rows moving down wait behind j8. After two tries they go ahead."""
+        before = self.board_of([("wj", ["j6"]), ("wk", ["k3", "k5", "j8"]), ("wm", ["m1", "m2"])])
+        after = self.board_of([("wj", ["j6", "j7", "j8"]), ("wk", ["k3", "k5"]), ("wm", ["m1", "m2"])])
+        fake, lines = self.Fake(), []
+        pub = self.s.Publisher(fake, log=lines.append)
+        pub.publish(before, now=1000.0)
+        fake.fail = {"j8"}
+        pub.publish(after, now=1001.0)
+        self.assertNotIn("j7", fake.state, "the new session waits behind the refused move, as seen")
+        self.assertEqual(fake.state["k3"]["gh_order"], self.orders_of(before)["k3"], "and so do the rows after it")
+        for i in range(self.s.HOLD_TRIES):
+            pub.publish(after, now=1002.0 + i)
+        want = self.orders_of(after)
+        self.assertEqual({p: t.get("gh_order") for p, t in fake.state.items() if p != "j8"},
+                         {p: o for p, o in want.items() if p != "j8"}, "then everyone but j8 is in place")
+        self.assertIn("pane j8 refused", lines[0])
+
+    def test_herdrs_refusal_reads_as_one_line(self):
+        self.assertEqual(self.s.describe({"code": "pane_not_found", "message": "pane w1:p9 not found"}),
+                         "pane_not_found: pane w1:p9 not found")
+        self.assertEqual(self.s.describe("no answer"), "no answer")
+        path = Path(tempfile.mkdtemp()) / "sidebar.log"
+        for i in range(2 * self.s.LOG_LINES + 1):
+            self.s.log("line {}".format(i), path=str(path))
+        kept = path.read_text().splitlines()
+        self.assertEqual(len(kept), self.s.LOG_LINES)
+        self.assertTrue(kept[-1].endswith("line {}".format(2 * self.s.LOG_LINES)))
 
     def test_rows_pass_herdrs_own_check_when_herdr_is_here(self):
         rows = self.s.rows()

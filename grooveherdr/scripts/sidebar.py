@@ -55,6 +55,8 @@ SPACE_LINES = 15  # 0.27.0 put the board in spaces, 15 session lines a space: it
 PER_REPORT = 16  # tokens one report may carry
 VIEW_EVERY = 60  # seconds between setting the panel's order again
 RESEND_EVERY = 300  # seconds between comparing with what herdr holds
+HOLD_TRIES = 2  # publishes a row whose new position failed holds back the rows after it; then they go ahead
+LOG_LINES = 200  # sidebar.log keeps about this many lines
 CHECK_EVERY = 2.0  # seconds between looks at whether the sidebar is on
 
 
@@ -164,6 +166,30 @@ def frame(step):
 
 # ---------------------------------------------------------------- talking to herdr
 
+def describe(error):
+    """herdr's error as one short line: `pane_not_found: pane w1:p9 not found`."""
+    if isinstance(error, dict):
+        return ": ".join(str(error[k]) for k in ("code", "message") if error.get(k)) or json.dumps(error)
+    return str(error)
+
+
+def log(text, path=None):
+    """A line in sidebar.log, in grooveherdr's state folder, which keeps its last LOG_LINES or so."""
+    try:
+        if path is None:
+            import groovespaces
+            path = os.path.join(groovespaces.state_dir(), "sidebar.log")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("{} {}\n".format(time.strftime("%Y-%m-%d %H:%M:%S"), text))
+        with open(path, encoding="utf-8") as f:
+            lines = f.readlines()
+        if len(lines) > 2 * LOG_LINES:
+            with open(path, "w", encoding="utf-8") as f:
+                f.writelines(lines[-LOG_LINES:])
+    except Exception:
+        pass
+
+
 class Socket:
     """herdr's socket API over one connection kept open (the spinner sends a few reports a step), reopened when it
     drops."""
@@ -210,6 +236,7 @@ class Transport:
 
     def __init__(self, live=None):
         self.sock = Socket() if (live if live is not None else hasattr(socket, "AF_UNIX")) else None
+        self.error = ""  # herdr's answer to the last report that failed
 
     def report(self, kind, target, changed):
         items, ok = list(changed.items()), True
@@ -218,13 +245,15 @@ class Transport:
             if self.sock:
                 key = "pane_id" if kind == "pane" else "workspace_id"
                 res = self.sock.call(kind + ".report_metadata", {key: target, "source": SOURCE, "tokens": part})
-                ok = ok and "error" not in res
+                if "error" in res:
+                    ok, self.error = False, describe(res["error"])
             else:
                 args = [kind, "report-metadata", target, "--source", SOURCE]
                 for k, v in sorted(part.items()):
                     args += ["--clear-token", k] if v is None else ["--token", "{}={}".format(k, v)]
                 code, data = herdr(*args)
-                ok = ok and code == 0 and "error" not in data
+                if code != 0 or "error" in data:
+                    ok, self.error = False, describe(data.get("error") or "exit {}".format(code))
         return ok
 
     def view(self):
@@ -260,10 +289,18 @@ class Publisher:
     `sent` starts from what herdr holds, read on the first publish and every few minutes after: a board that started
     from nothing cleared only what it had sent itself, so an earlier board's tokens for another state stayed, and the
     row showed two marks and the name twice (#170). When herdr can't be read, a pane not yet sent to gets every other
-    token cleared."""
+    token cleared.
 
-    def __init__(self, transport=None):
+    A report herdr refuses for a session the board shows goes in sidebar.log, with herdr's answer, and in `refused`
+    (sidebar.py status). A row whose new position was refused holds back the rows after it for HOLD_TRIES publishes,
+    so none crosses it; after that they go ahead, so one session herdr keeps refusing can't freeze the others. Seen:
+    after a tab moved into another space, a new session there stayed empty and every row after it kept its old place
+    and state, which is what a refused report for the moved session leaves; why herdr refused is unknown."""
+
+    def __init__(self, transport=None, log=log):
         self.t = transport or Transport()
+        self.log = log
+        self.refused = {}  # target: {"error", "times"}, for a session the board shows whose reports herdr refuses
         self.sent = {"workspace": {}, "pane": {}}
         self.blind = False  # what herdr holds couldn't be read
         self.view_at = self.resend_at = 0.0
@@ -292,17 +329,32 @@ class Publisher:
                 if "gh_order" in diff and target in want and not moved:
                     continue  # a position after one that failed would cross it: the next publish sends both
                 if diff and not self.t.report(kind, target, diff):
-                    if target in want and "gh_order" in diff:
-                        moved = False  # a pane that's gone fails too, and doesn't hold anything up
+                    if target in want:  # a pane that's gone fails too: it's expected, and holds nothing up
+                        times = self.refuse(kind, target, diff)
+                        if "gh_order" in diff and times <= HOLD_TRIES:
+                            moved = False
                     continue
+                self.refused.pop(target, None)
                 if target in want:
                     self.sent[kind][target] = dict(want[target])
                 else:
                     self.sent[kind].pop(target, None)
+        self.refused = {t: r for t, r in self.refused.items() if t in panes or t in spaces}  # gone: nothing to refuse
         if now - self.view_at >= VIEW_EVERY:
             self.t.view()
             self.view_at = now
         return spaces, panes
+
+    def refuse(self, kind, target, diff):
+        """Count a refused report; log the first, and the one after which the rows after it stop waiting."""
+        error = getattr(self.t, "error", "") or "no reason given"
+        r = self.refused.setdefault(target, {"error": error, "times": 0})
+        r["times"], r["error"] = r["times"] + 1, error
+        if r["times"] == 1 or r["times"] == HOLD_TRIES + 1:
+            self.log("{} {} refused{}: {} (tokens: {})".format(
+                kind, target, "" if r["times"] == 1 else " {} times; the rows after it no longer wait".format(r["times"]),
+                error, ", ".join(sorted(diff))))
+        return r["times"]
 
     def spin(self, step):
         """The spinner's next frame on every working mark. It's sent, not remembered, so publish() still knows the
@@ -319,12 +371,13 @@ class Publisher:
         return n
 
 
-def record(spaces, panes):
+def record(spaces, panes, refused=None):
     try:
         import groovespaces
         path = os.path.join(groovespaces.state_dir(), "sidebar.json")
         with open(path, "w", encoding="utf-8") as f:
-            json.dump({"at": time.time(), "pid": os.getpid(), "spaces": len(spaces), "sessions": len(panes)}, f)
+            json.dump({"at": time.time(), "pid": os.getpid(), "spaces": len(spaces), "sessions": len(panes),
+                       "refused": refused or {}}, f)
     except Exception:
         pass
 
@@ -352,7 +405,7 @@ class Runner(threading.Thread):
                         spaces, panes = self.pub.publish(self.model, now)
                         self.done = self.version
                         if now - recorded >= 10:
-                            record(spaces, panes)
+                            record(spaces, panes, self.pub.refused)
                             recorded = now
                     self.pub.spin(step)
             except Exception:
@@ -408,6 +461,9 @@ def main():
                 last = json.load(f)
             text += "; the board (pid {}) last published {:.0f}s ago: {} spaces, {} sessions".format(
                 last.get("pid"), time.time() - last.get("at", 0), last.get("spaces"), last.get("sessions"))
+            for target, r in sorted((last.get("refused") or {}).items()):
+                text += "\n  herdr refuses {}'s row ({} times): {} (sidebar.log)".format(target, r.get("times"),
+                                                                                      r.get("error"))
         except Exception:
             text += "; nothing published yet"
         print(text)

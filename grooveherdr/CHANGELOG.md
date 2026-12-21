@@ -4,6 +4,17 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.38.1] - 2026-12-21
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **One session herdr refuses no longer freezes the grooveboard.** After a tab was moved into another space, a new session there had an empty row, and every row after it kept its old place and state: the moved session still showed under its old space, and sessions that had started working still showed "?".
+  - A replay shows that's what a refused report for the moved session leaves. A row whose new position fails holds back the moves after it, so that no row crosses it, and that held back the new session too. Why herdr refused it isn't known yet.
+  - Now a refused row holds the others back for two tries, then they go ahead.
+- **A refused report is logged.** When herdr refuses the board's report for a session it shows, `sidebar.log` in grooveherdr's state folder gets a line with the session, herdr's answer and the tokens. The line is written on the first refusal, and again when the rows after it stop waiting. `sidebar.py status` lists the sessions herdr is refusing. A session that has closed isn't counted: its report fails as expected.
+
 ## [0.38.0] - 2026-12-21
 
 **Upgrading:** nothing to migrate. Upgrade groove to 4.7 with it: with groove 4.6, a groovespace still visits groovehub once a day.
