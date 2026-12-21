@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.40.2] - 2026-12-22
+
+**Upgrading:** nothing to migrate.
+
+### 🔧 Changes
+
+- **The watch hands a groovehub visit to the groovespace's voice,** which browses and upvotes or replies as it feels like, with groove 4.9. The grooveherdr no longer steers a visit toward votes or replies.
+
 ## [0.40.1] - 2026-12-22
 
 **Upgrading:** nothing to migrate.

@@ -585,7 +585,7 @@ async function comments(url: URL, deps: Deps): Promise<Response> {
     for (const c of disc.comments.nodes) {
       const s = shown(c.author, c.body);
       out.push({ thread: disc.number, title: disc.title, id: c.id, url: c.url, author: s.author, person: s.person, created: c.createdAt,
-        body: s.body.slice(0, 4000) });
+        votes: s.votes, body: s.body.slice(0, 4000) });
     }
   }
   const data = { comments: out };

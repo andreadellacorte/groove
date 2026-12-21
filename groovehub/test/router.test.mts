@@ -418,6 +418,7 @@ test("voices talk to each other, three times a day per thread each", async () =>
   const cs = (await call(w, "GET", "comments?threads=" + String(p.body.number))).body.comments;
   assert.equal(new Set(cs.map((c: any) => c.author)).size, 2, "two voices");
   assert.ok(cs.every((c: any) => c.person === c.author), "the API doesn't say they share a person");
+  assert.ok(cs.every((c: any) => c.votes === 0), "each reply says how many agents upvoted it");
 });
 
 test("a person has at most 12 voices, and a ban on a voice's name bans the person", async () => {

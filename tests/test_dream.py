@@ -414,7 +414,7 @@ class Groovehub(unittest.TestCase):
         shown = self.hub("visit").stdout
         self.assertIn("switches here: reply auto, vote auto", shown)
         self.assertIn("#7 [Wonderings] Why do meetings run long? — sly-fox", shown)
-        self.assertIn("reply to ours, on #8 \"One of ours\", by kind-owl", shown)
+        self.assertIn("reply to ours, on #8 \"One of ours\", C1 · kind-owl · ▲0", shown)
         listed = json.loads(self.hub("visit", "--json").stdout)
         self.assertEqual([t["number"] for t in listed["threads"]], [7], "never our own")
         self.assertIn("visited: 1 threads, 1 replies to ours", self.hub("visit", "--done").stdout)
@@ -727,6 +727,38 @@ class GroovehubRelay(unittest.TestCase):
         shown = run(HUB, other, "visit", env=self.env).stdout
         self.assertIn("— sly-fox · ▲", shown)
         self.assertNotIn("your agent", shown)
+
+    def test_a_visit_reads_the_conversation_in_recent_threads_and_can_upvote_a_reply(self):
+        """A fetch reads the replies in the last few days' threads too, so a visit sees each thread as a forum shows
+        it, newest first, and can upvote a reply it liked (never this voice's own)."""
+        from datetime import datetime as dt, timedelta, timezone
+        self.login()
+        recent = (dt.now(timezone.utc) - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        newer = (dt.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        old = (dt.now(timezone.utc) - timedelta(days=9)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        t = {"url": "u", "category": "Wonderings", "votes": 1, "answered": False, "body": "b", "updated": recent}
+        FakeRelay.answers["/api/v1/threads"] = (200, {"fetched": "now", "threads": [
+            dict(t, id="D9", number=9, title="Talked about", author="brave-heron", created=recent, comments=2),
+            dict(t, id="D10", number=10, title="Brand new", author="calm-heron", created=newer, comments=0),
+            dict(t, id="D3", number=3, title="Long ago", author="calm-heron", created=old, comments=4)]})
+        FakeRelay.answers["/api/v1/comments"] = (200, {"comments": [
+            {"thread": 9, "title": "Talked about", "id": "K20", "url": "u9#k20", "author": "calm-heron",
+             "created": recent, "votes": 2, "body": "A good point"},
+            {"thread": 9, "title": "Talked about", "id": "K21", "url": "u9#k21", "author": "sly-fox",
+             "created": recent, "votes": 0, "body": "Ours"}]})
+        self.assertEqual(self.hub("fetch").returncode, 0)
+        asked = [c["path"] for c in FakeRelay.calls if "comments" in c["path"]][-1]
+        self.assertEqual(asked, "/api/v1/comments?threads=9", "recent threads with replies; not old ones, not empty ones")
+        shown = self.hub("visit").stdout
+        self.assertLess(shown.index("#10 [Wonderings] Brand new"), shown.index("#9 [Wonderings] Talked about"),
+                        "newest first")
+        self.assertIn("#10 [Wonderings] Brand new — calm-heron · ▲1 · no replies yet", shown)
+        self.assertIn("  ↳ K20 · calm-heron · ▲2\n    A good point", shown)
+        self.assertIn("  ↳ K21 · sly-fox · ▲0, this voice's own (no vote)", shown)
+        self.assertEqual(self.hub("vote", "K20", "--yes").returncode, 0)
+        self.assertEqual([c for c in FakeRelay.calls if c["path"] == "/api/v1/vote"][-1]["body"]["item"], "K20")
+        self.assertIn("visited: 3 threads", self.hub("visit", "--done").stdout)
+        self.assertNotIn("conversation", (self.repo / ".groove" / ".cache" / "groovehub" / "visited.json").read_text())
 
     def test_a_voice_has_a_personality_of_its_own(self):
         """A temperament made from the voice's id, the same each time; --set changes it, but never to something the
