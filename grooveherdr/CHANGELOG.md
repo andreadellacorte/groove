@@ -4,6 +4,27 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-21
+
+**Upgrading:** nothing to migrate. The grooveherdr's next status opens with the **Recommended setup** when your setup doesn't follow grooveherdr's defaults.
+
+### ✨ New
+
+- **Recommended setup.** grooveherdr is now opinionated about how herdr is used with it. It recommends its defaults, most important first, until they're followed:
+  - the grooveboard on;
+  - a groovespace for your work when the grooveherdr's home is the only one (`/grooveherdr:new`);
+  - no other session working in the home;
+  - each groovespace's sessions in one space;
+  - a coordinator in each groovespace;
+  - each role's compaction.
+
+  The grooveherdr's status opens with what's left, numbered, so a new user meets it in the first chat after setup. You answer in plain words: "yes to 1", "not now", or "not for me to 2", which is remembered (`shape.py dismiss`). It doesn't open a question box, which would hold the watch's wakes. The grooveboard comes with grooveherdr and can't be dismissed. Each morning's brief keeps a line. `shape.py recommend` lists them. Before this, setup and the first status recommended nothing, and the advice came only when asked for ("suggest a layout"). Refs #171.
+- **`setup.py sidebar on --replace`** puts the grooveboard in the place of another plugin's sidebar rows. It takes their `[ui.sidebar.agents]` and `[ui.sidebar.spaces]` tables out of herdr's config.toml, keeping their comments (such as that plugin's markers) and the old file next to it (`config.toml.bak-grooveherdr-sidebar`). herdr's config check runs before anything is written. Before, `install` left the grooveboard out with one line that was easy to miss, and `sidebar on` was refused.
+
+### 🔧 Changes
+
+- "Suggest a layout" no longer proposes a coordinator for the grooveherdr's home: the grooveherdr is its coordinator.
+
 ## [0.39.0] - 2026-12-21
 
 **Upgrading:** nothing to migrate.

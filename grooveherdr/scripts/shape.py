@@ -16,7 +16,20 @@ each session with its role and state, and what keep-alive and timed prompts do f
                                   - fix a keep-alive or timed prompt whose session isn't there;
                                   - compact a role's sessions sooner: a loop at 200k, a coordinator or a desk at
                                     400k, set per folder (compaction.py set, #161);
-                                  - turn idle compaction on where it's off and a coordinator or a desk sits idle.
+                                  - turn idle compaction on where it's off and a coordinator or a desk sits idle;
+                                  and what "recommend" lists below.
+  recommend [--json]            "Recommended setup": the defaults grooveherdr stands for, most important first, that
+                                this setup doesn't follow yet, leaving out those the user said "not for me" to:
+                                  - the grooveboard on (it comes with grooveherdr; it can't be dismissed): set up, on,
+                                    or in the place of another plugin's sidebar rows (setup.py sidebar on --replace);
+                                  - a groovespace for the user's work, when the grooveherdr's home is the only one
+                                    (/grooveherdr:new);
+                                  - no other session working in the grooveherdr's home;
+                                  - a groovespace's sessions in one space (gather);
+                                  - a coordinator in each groovespace (not the home: the grooveherdr is its own);
+                                  - each role's compaction (compaction.py).
+                                The grooveherdr opens its status with them, and the morning brief keeps a line.
+  dismiss KEY | undismiss KEY   "not for me" to a recommendation, kept in recommend.json in the config folder
 
 A session's role comes from the groovespace's `roles:` (#119) when it has one: coordinator, loop or desk. Without
 it, roles show as unknown. A worker is a session named after a task its groovespace has (as the watch decides).
@@ -24,7 +37,8 @@ it, roles show as unknown. A worker is a session named after a task its groovesp
 transcript, and its window and idle compaction come from its folder's settings files (compaction.py).
 
 For tests: --report FILE (a saved `groovespaces.py --json` report), --agents FILE (a saved `herdr agent list`),
---claude-dir DIR, --now UNIX. Python 3.9, standard library only.
+--claude-dir DIR, --now UNIX, --home DIR (the grooveherdr's home), --herdr-config FILE. Python 3.9, standard library
+only.
 """
 import argparse
 import datetime
@@ -123,8 +137,9 @@ def when_of(e):
     return "{} {}".format(e.get("when"), e.get("at"))
 
 
-def picture(report, agents, claude_dir, cfg, now):
-    """The setup as data: groovespaces with their sessions, the sessions outside any, keep-alive and timed."""
+def picture(report, agents, claude_dir, cfg, now, home=""):
+    """The setup as data: groovespaces with their sessions, the sessions outside any, keep-alive and timed. `home` is
+    the grooveherdr's home folder: its groovespace is marked, with the other sessions working there."""
     import watch
     roles_of, role_of = roles_api()
     found = transcripts(agents, claude_dir)
@@ -155,10 +170,12 @@ def picture(report, agents, claude_dir, cfg, now):
         sessions = [session(s, roles, ids, root) for s in g.get("agents_detail", [])]
         out.append({"name": g.get("name"), "path": root, "roles": roles,
                     "spaces": sorted({s["space"] for s in sessions if s["space"]}), "sessions": sessions,
-                    "open_tasks": sorted(open_tasks(root))})
+                    "open_tasks": sorted(open_tasks(root)),
+                    "home": bool(home) and os.path.realpath(root) == os.path.realpath(home),
+                    "others_in_home": list(g.get("others_in_home") or [])})
     other = [session(s, None, set()) for s in report.get("other_agents", [])]
     live = [s for g in out for s in g["sessions"]] + other
-    return {"groovespaces": out, "outside": other, "timed": timed,
+    return {"groovespaces": out, "outside": other, "timed": timed, "home": home,
             "kept_going": [{"target": k["target"], "heartbeat": heartbeat(k, now),
                             "found": any(targets(k["target"], s) for s in live)} for k in keep],
             "space_labels": (report.get("herdr") or {}).get("space_labels", [])}
@@ -224,8 +241,9 @@ def session_line(s):
                                          " · " + " · ".join(extra) if extra else "")
 
 
-def suggestions(p, idle_days=2.0):
-    """Proposed changes: [{kind, change, reason}]. Nothing is applied."""
+def suggestions(p, idle_days=2.0, board=None):
+    """Proposed changes: [{kind, change, reason, key}]. Nothing is applied. With `board` (grooveboard()), the
+    defaults come first: the grooveboard, a groovespace for the work, the home kept to the grooveherdr."""
     out = []
     groups = [(g, g["sessions"]) for g in p["groovespaces"]] + [(None, p["outside"])]
     for g, sessions in groups:
@@ -247,8 +265,9 @@ def suggestions(p, idle_days=2.0):
             moving = ["{}/{}".format(s["space"], s["name"]) for s in g["sessions"] if s["space"] != target]
             out.append({"kind": "gather", "change": "gather {}'s sessions into the space {}: move {}".format(
                 g["name"], target, ", ".join(moving)), "reason": "its sessions are spread over {} spaces ({})".format(
-                    len(g["spaces"]), ", ".join(g["spaces"])), "sessions": moving, "to": target})
-        if g["roles"] is not None and g["sessions"]:
+                    len(g["spaces"]), ", ".join(g["spaces"])), "sessions": moving, "to": target,
+                "key": "gather:" + (g["name"] or "")})
+        if g["roles"] is not None and g["sessions"] and not g.get("home"):  # the home's coordinator is the grooveherdr
             coords = [s for s in g["sessions"] if s["role"] == "coordinator"]
             if not (g["roles"].get("coordinator") or coords):
                 candidates = [s for s in g["sessions"] if s["name"].lower() == (g["name"] or "").lower()
@@ -256,7 +275,8 @@ def suggestions(p, idle_days=2.0):
                 pick = [s for s in (candidates or g["sessions"]) if not s["role"]] or candidates or g["sessions"]
                 out.append({"kind": "coordinator", "change": "name a coordinator for {}, such as {} (roles.py set {} "
                             "coordinator {})".format(g["name"], pick[0]["name"], g["name"], pick[0]["name"]),
-                            "reason": "it has {} session(s) and none is its coordinator".format(len(g["sessions"]))})
+                            "reason": "it has {} session(s) and none is its coordinator: the one to ask about "
+                            "it".format(len(g["sessions"])), "key": "coordinator:" + (g["name"] or "")})
             elif len(coords) > 1:
                 out.append({"kind": "coordinator", "change": "rename one of {}'s coordinators: {}".format(
                     g["name"], ", ".join("{}/{}".format(s["space"], s["name"]) for s in coords)),
@@ -267,25 +287,118 @@ def suggestions(p, idle_days=2.0):
             out.append({"kind": "weekly", "change": "make {} weekly: timed.py add --days {} --at {} --to {} with the same "
                         "words, then timed.py remove {}".format(e.get("id"), day, e.get("at"), e.get("to"), e.get("id")),
                         "reason": "it's a one-off for {} {}, and its words read as a weekly job".format(day, e["when"])})
-    out += compaction.suggestions(p)
+    for x in compaction.suggestions(p):
+        x.setdefault("key", "{}:{}".format(x["kind"], home(x.get("folder") or "")))
+        out.append(x)
     for k in p["kept_going"]:
         if not k["found"]:
             out.append({"kind": "keep-alive", "change": "point keep-alive {} at a session that exists, or drop it "
                         "(watch.py config --no-keep-alive {})".format(k["target"], k["target"]),
                         "reason": "no session answers to {}".format(k["target"])})
+    return defaults(p, board) + out if board is not None else out
+
+
+RECOMMEND = ("grooveboard", "groovespace", "home", "gather", "coordinator", "compact", "idle-compact")
+STAYS = ("grooveboard",)  # comes with grooveherdr: "not for me" doesn't hide it
+
+
+def grooveboard(config=None):
+    """The grooveboard's state from herdr's config.toml and grooveherdr's `sidebar` setting: {installed (grooveherdr's
+    block is there), rows (its sidebar rows are), other (another plugin's sidebar rows are), setting}."""
+    import setup
+    try:
+        with open(config or setup.default_config(), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        text = ""
+    start, end = text.find(setup.BEGIN), text.find(setup.END)
+    mine = text[start:end] if start >= 0 else ""
+    return {"installed": start >= 0, "rows": "[ui.sidebar.agents]" in mine, "other": setup.other_sidebar(text),
+            "setting": setup.sidebar_setting()}
+
+
+def defaults(p, board):
+    """The defaults no other check covers: the grooveboard, a groovespace for the work, and the home kept to the
+    grooveherdr."""
+    out = []
+    why = "herdr's own sidebar shows each session's name, without the board's states, roles or spaces"
+    if not board["installed"]:
+        out.append({"kind": "grooveboard", "key": "grooveboard", "reason": "grooveherdr isn't set up in herdr's "
+                    "config.toml, so " + why, "change": "set grooveherdr up in herdr (setup.py install), which puts "
+                    "the grooveboard in herdr's sidebar"})
+    elif board["other"]:
+        out.append({"kind": "grooveboard", "key": "grooveboard", "reason": "another plugin's rows are in herdr's "
+                    "sidebar, and herdr takes one set, so the grooveboard is left out",
+                    "change": "put the grooveboard in the other plugin's place (setup.py sidebar on --replace; the old "
+                    "config.toml is kept next to it)"})
+    elif not board["setting"] or not board["rows"]:
+        out.append({"kind": "grooveboard", "key": "grooveboard", "reason": "it's off, so " + why,
+                    "change": "turn the grooveboard on (setup.py sidebar on)"})
+    homes = [g for g in p["groovespaces"] if g.get("home")]
+    if homes and len(homes) == len(p["groovespaces"]):
+        out.append({"kind": "groovespace", "key": "groovespace", "change": "set up a groovespace for your work: ask "
+                    "the grooveherdr to \"set up a new groovespace for <the work>\" (/grooveherdr:new)",
+                    "reason": "the grooveherdr's home is your only groovespace, and only the grooveherdr works "
+                    "there"})
+    for g in homes:
+        if g.get("others_in_home"):
+            out.append({"kind": "home", "key": "home", "sessions": g["others_in_home"],
+                        "change": "move {} out of the grooveherdr's home: a groovespace for that work "
+                        "(/grooveherdr:new), then start it there".format(", ".join(g["others_in_home"])),
+                        "reason": "only the grooveherdr works in its home: another session there writes the same "
+                        "daily log and commits in the same checkout"})
     return out
+
+
+def dismissed_path():
+    import runner
+    return os.path.join(runner.config_dir(), "recommend.json")
+
+
+def dismissed():
+    try:
+        with open(dismissed_path(), encoding="utf-8") as f:
+            return set(json.load(f).get("dismissed") or [])
+    except (OSError, ValueError):
+        return set()
+
+
+def dismiss(key, on=True):
+    keys = dismissed()
+    keys = keys | {key} if on else keys - {key}
+    path = dismissed_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"dismissed": sorted(keys)}, f, indent=2)
+
+
+def recommend(found, gone=frozenset()):
+    """The defaults among the suggestions, most important first, without those dismissed."""
+    picked = [x for x in found if x["kind"] in RECOMMEND and (x.get("key") not in gone or x["kind"] in STAYS)]
+    return sorted(picked, key=lambda x: RECOMMEND.index(x["kind"]))
 
 
 def main():
     ap = argparse.ArgumentParser(description="The setup at a glance, and what could be tidier.")
-    ap.add_argument("cmd", choices=("show", "suggest"))
+    ap.add_argument("cmd", choices=("show", "suggest", "recommend", "dismiss", "undismiss"))
+    ap.add_argument("key", nargs="?", help="with dismiss or undismiss: the recommendation's key")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--idle-days", type=float, default=2.0)
     ap.add_argument("--report", help=argparse.SUPPRESS)
     ap.add_argument("--agents", help=argparse.SUPPRESS)
     ap.add_argument("--claude-dir", default=os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))
     ap.add_argument("--now", type=float, help=argparse.SUPPRESS)
+    ap.add_argument("--home", help=argparse.SUPPRESS)
+    ap.add_argument("--herdr-config", help=argparse.SUPPRESS)
     a = ap.parse_args()
+    if a.cmd in ("dismiss", "undismiss"):
+        if not a.key:
+            sys.exit("shape.py {} KEY (the key `recommend --json` gives)".format(a.cmd))
+        if a.cmd == "dismiss" and a.key.split(":")[0] in STAYS:
+            sys.exit("the grooveboard comes with grooveherdr: it stays recommended until it's on")
+        dismiss(a.key, a.cmd == "dismiss")
+        print("{} {}".format("not recommended again:" if a.cmd == "dismiss" else "recommended again:", a.key))
+        return
     report = groovespaces.load_json(groovespaces.read(a.report)) if a.report else \
         groovespaces.collect(live=True, history=False)
     if a.agents:
@@ -293,11 +406,21 @@ def main():
     else:
         from common import herdr_json
         agents = herdr_json("agent", "list").get("agents", [])
-    p = picture(report or {}, agents, a.claude_dir, settings(), a.now or time.time())
+    home_dir = a.home if a.home is not None else groovespaces.coordinator_home()
+    p = picture(report or {}, agents, a.claude_dir, settings(), a.now or time.time(), home_dir)
     if a.cmd == "show":
         print(json.dumps(p, indent=2) if a.json else show_text(p))
         return
-    found = suggestions(p, a.idle_days)
+    found = suggestions(p, a.idle_days, grooveboard(a.herdr_config))
+    if a.cmd == "recommend":
+        picked = recommend(found, dismissed())
+        if a.json:
+            print(json.dumps(picked, indent=2))
+        else:
+            print("Recommended setup:\n" + "\n".join("{}. {} — {} [{}]".format(i, x["change"], x["reason"], x["key"])
+                                                    for i, x in enumerate(picked, 1)) if picked else
+                  "nothing to recommend: the setup follows grooveherdr's defaults")
+        return
     if a.json:
         print(json.dumps(found, indent=2))
     else:

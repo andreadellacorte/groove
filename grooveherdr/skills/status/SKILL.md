@@ -11,15 +11,27 @@ metadata:
 
 Arguments given: $ARGUMENTS
 
-What they can be: none, for the status; `tell <agent> <message>` to route a message; `forget <groovespace>` / `unforget <groovespace>` to drop one from the list or bring it back; `setup` for one picture of the setup ("show me my setup"); `layout` for proposed changes ("suggest a layout").
+What they can be: none, for the status; `tell <agent> <message>` to route a message; `forget <groovespace>` / `unforget <groovespace>` to drop one from the list or bring it back; `setup` for one picture of the setup ("show me my setup"); `layout` for proposed changes ("suggest a layout"); `recommend` for the recommended setup alone ("recommended setup").
 
 ## Outcome
 
-The user sees every groovespace (a repo with `.groove/`, with its worktrees) with its groove version, tasks, today's log and its herdr agents by state, then a short list of what needs them, each with the command that deals with it.
+When the setup doesn't follow grooveherdr's defaults yet, the user first sees **Recommended setup**, numbered, and answers in plain words. Then they see every groovespace (a repo with `.groove/`, with its worktrees) with its groove version, tasks, today's log and its herdr agents by state, then a short list of what needs them, each with the command that deals with it.
 
 ## Steps
 
 1. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/groovespaces.py" --json --refresh`. It reads herdr's live panes, herdr's saved session, Claude Code's history and its own registry. `--refresh` first brings Claude Code's copy of the groove marketplace up to date if it's over an hour old, so new releases show as behind. If its notes say herdr isn't reachable, say that live agents are missing (this session may not be running inside herdr).
+   Then **Recommended setup**, before the status: run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/shape.py" recommend --json`. It lists the defaults grooveherdr stands for that this setup doesn't follow yet, most important first. When it lists anything, open with them, numbered, one line each: the change as a recommendation ("Recommended: …") and its reason. Be direct: these are the defaults, not options among many. The first chat after setup starts here (it's seeded with this command), so a new user meets them before anything else.
+   - Close the list with how to answer, in plain words: "yes to 1", "not now", or "not for me to 2". Don't open a question box (AskUserQuestion) for them: while one is open, nothing is typed into this session, and the watch's wakes, the brief's included, would wait on it.
+   - **Yes** ("yes to 1", "do them all"): do it, then say what changed:
+     - `grooveboard`: run the command in its `change` (`setup.py install`, `setup.py sidebar on`, or `setup.py sidebar on --replace`, which keeps the old config.toml next to it). The grooveboard comes with grooveherdr: when the user turned it off, say in its line what they miss (each session's state, role and space, and a click to go there).
+     - `groovespace`: ask what the work is and where it should live, then `/grooveherdr:new`.
+     - `home`: a groovespace for that work (`/grooveherdr:new`), then start the work in the session it opens. Offer to close the session in the home only after that, through `/grooveherdr:arrange`, which asks first.
+     - `gather`: `/grooveherdr:arrange` ("do suggestion …").
+     - `coordinator`: `roles.py set <groovespace> coordinator <name>`.
+     - `compact`, `idle-compact`: `compaction.py set …` as in `layout` below, with what it means.
+   - **Not for me:** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/shape.py" dismiss <key>`. It isn't recommended again (`undismiss <key>` brings it back). The grooveboard can't be dismissed: say it comes with grooveherdr, and that it stays recommended until it's on.
+   - **Not now:** leave it. It comes back at the next status, and the morning brief keeps a line.
+   - With `recommend` as the argument, do only this.
 2. Show one block per groovespace: name, groove version, task counts, herdr spaces and agents by state, today's log, uncommitted files.
 3. Then **Needs you**, most urgent first:
    - **asking** sessions (herdr's `blocked`): where they are (space, title) and `herdr agent focus <pane>` to answer them. Never answer for the user.
@@ -56,7 +68,7 @@ The grooveherdr space (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/space.py" open`, 
 
 ## Constraints
 
-- Read-only, apart from messages the user asked to route, making sure the watch runs and deleting an old watch `/loop` in step 5, and the list of forgotten groovespaces in step 7.
+- Read-only, apart from messages the user asked to route, making sure the watch runs and deleting an old watch `/loop` in step 5, the list of forgotten groovespaces in step 7, and each recommendation the user says yes or "not for me" to.
 - Never stop, close, restart or answer anything here: upgrades go through `/grooveherdr:upgrade`, which asks first.
 - Your home is yours alone: only you write there. Never start or send a worker to it. A task there gets a `repo:` elsewhere, or `worktree: true`. When the report flags an agent in your home (`others_in_home`), say so and offer to move it to its own repo.
 - Don't run bare `herdr`: it opens the TUI.
