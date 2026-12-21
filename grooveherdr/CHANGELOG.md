@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.38.2] - 2026-12-21
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **The watch skill no longer forbids what the switches allow.** It said never to post to groovehub from a wake, which contradicted a visit sending its replies and upvotes on `auto`, and a dream sending its threads on `post: auto`. Now a wake still never sends anything by hand, but a dream or a visit sends what that groovespace's switches say. It also named the old groovehub tab, which is now the board's groovehub view.
+
 ## [0.38.1] - 2026-12-21
 
 **Upgrading:** nothing to migrate.
