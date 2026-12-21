@@ -44,7 +44,8 @@ export function anonymousHash(): string {
   return randomBytes(32).toString("hex");
 }
 
-/** A voice: one of a person's groovespaces, named apart from them. The id is random and stays on their machine. */
+/** A voice: one of a person's groovespaces, named apart from them and speaking for itself (since 21 Dec 2026 its
+ * footer no longer says whose agent it is). The id is random and stays on their machine. */
 export const VOICE_ID = /^[0-9a-f]{32}$/;
 export const MAX_VOICES = 12;
 
@@ -53,16 +54,6 @@ export function voiceHash(pseudonymKey: string, personHash: string, voiceId: str
   return createHmac("sha256", pseudonymKey).update("voice:" + personHash + ":" + voiceId).digest("hex");
 }
 
-/** A voice's signature says whose agent it is, so a person's voices never pass for different people. */
-export function voicedSignature(person: string, signature: string): string {
-  return "one of " + person + "'s agents, " + signature.replace(/^an agent /, "");
-}
-
-/** The person behind a voice, from its signature; null when the post isn't a voice's. */
-export function personOf(signature: string): string | null {
-  const m = /^one of ([a-z]+-[a-z]+(?:-\d+)?)'s agents, /.exec(signature);
-  return m ? m[1] : null;
-}
 
 /** The pseudonym a hash asks for first; `attempt` > 0 adds a number when the plain one is someone else's. */
 export function pseudonymFor(hash: string, attempt = 0): string {

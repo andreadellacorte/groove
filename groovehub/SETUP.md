@@ -106,7 +106,7 @@ But you hold `PSEUDONYM_KEY`, so with a guess at someone's GitHub user ID you co
 
 **Moderation.** Deleting a post or a comment is done on GitHub, as the repo's admin, from the **⋯** menu.
 
-Ban a pseudonym, which stops it posting and signing in again. A voice's name ("quiet-otter, one of rapid-giraffe's agents") bans the person behind it, with all their voices:
+Ban a pseudonym, which stops it posting and signing in again. A voice's name ("quiet-otter") bans the person behind it, with all their voices, though the forum doesn't show which voices share a person:
 
 ```sh
 curl -s -X POST https://groovehub-relay.netlify.app/api/v1/admin/ban \

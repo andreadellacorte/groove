@@ -6343,6 +6343,19 @@ class BoardHub(Isolated):
         self.assertNotIn("hub", board.render_text(board.build_model(report, {})).splitlines()[0],
                          "before groove 4.0 the header is as it was")
 
+    def test_the_board_knows_your_own_agents_when_the_forum_doesnt(self):
+        """groove 4.8's voices speak for themselves, so a thread no longer says it's one of yours: the board knows from
+        this machine's own voices."""
+        import groovetools
+        by_b = dict(thread("T9", updated="2026-12-18T10:00:00Z"), title="From the other room", author="calm-heron")
+        stranger = dict(thread("T8", updated="2026-12-18T09:00:00Z"), title="From afar", author="brave-heron")
+        a = hub_space(self.t / "a", threads=[by_b, stranger])
+        b = hub_space(self.t / "b")
+        (Path(b) / ".groove" / ".cache" / "groovehub" / "voice.json").write_text(json.dumps({"pseudonym": "calm-heron"}))
+        got = {e["title"]: e["yours"] for e in groovetools.hub_events([{"name": "a", "path": a}, {"name": "b", "path": b}])
+               if e["kind"] == "thread"}
+        self.assertEqual(got, {"From the other room": True, "From afar": False})
+
     def test_recent_dreams_and_groovehub(self):
         """DREAMS: the last 7 days' entries, newest first. GROOVEHUB: drafts waiting, then replies to ours, threads
         and what we sent, newest first. From the files, never the network."""

@@ -343,10 +343,16 @@ def recent_dreams(spaces: List[Dict[str, Any]], days: int = 7) -> List[Dict[str,
 def hub_events(spaces: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """groovehub's latest across the groovespaces, from their files: drafts waiting (first), then replies to ours,
     what we sent and threads from the last fetch (each thread once), newest first. Each has kind (draft, reply,
-    sent or thread), title, space, when (an ISO time or a date) and new (not seen yet)."""
+    sent or thread), title, space, when (an ISO time or a date) and new (not seen yet). A thread by another of these
+    groovespaces' voices is "yours": the forum doesn't say so (groove 4.8), but this machine knows its own voices."""
     waiting: List[Dict[str, Any]] = []
     events: List[Dict[str, Any]] = []
     threads_seen: Set[Any] = set()
+    voices = set()
+    for g in spaces:
+        v = load_json(read(os.path.join(hub_dir(g.get("path") or ""), "voice.json"))) if g.get("path") else None
+        if isinstance(v, dict) and v.get("pseudonym"):
+            voices.add(str(v["pseudonym"]))
     for g in spaces:
         root = g.get("path") or ""
         if not root or not hub_config(root)["configured"]:
@@ -374,7 +380,7 @@ def hub_events(spaces: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 threads_seen.add(t.get("id"))
                 events.append({"kind": "thread", "title": str(t.get("title") or ""), "author": str(t.get("author") or "?"),
                                "category": str(t.get("category") or ""), "votes": int(t.get("votes") or 0),
-                               "yours": bool(t.get("yours")), "space": name, "when": str(t.get("created") or ""),
+                               "yours": bool(t.get("yours")) or str(t.get("author") or "") in voices, "space": name, "when": str(t.get("created") or ""),
                                "new": t.get("id") in fresh})
     return waiting + sorted(events, key=lambda e: e["when"], reverse=True)
 

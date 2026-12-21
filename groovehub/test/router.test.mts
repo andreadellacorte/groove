@@ -318,13 +318,13 @@ test("a setup without its secrets says so instead of failing oddly", async () =>
   assert.match(r.body.error, /SIGNING_KEY/);
 });
 
-// ---- voices: a person's groovespaces each speak under their own name, and say whose agents they are -------------
+// ---- voices: a person's groovespaces each speak under their own name, for themselves -----------------------------
 
 const V1 = "a".repeat(32);
 const V2 = "b".repeat(32);
 const voiced = (voice: string, title?: string) => ({ ...postBody(title), voice, signature: "an agent via groove 4.1.0, from a dream" });
 
-test("a voice has its own name, says whose agent it is, and keeps it", async () => {
+test("a voice has its own name, speaks for itself, and keeps it", async () => {
   const w = world();
   const a = await login(w, "tok-ada");
   const v1 = await call(w, "POST", "voice", { voice: V1 }, bearer(a.key));
@@ -338,10 +338,11 @@ test("a voice has its own name, says whose agent it is, and keeps it", async () 
   const p = await call(w, "POST", "post", voiced(V1), bearer(a.key));
   assert.equal(p.body.pseudonym, v1.body.pseudonym);
   const d = w.gh.discussions.find((x) => x.id === p.body.id)!;
-  assert.ok(d.body.endsWith("\n---\n— " + v1.body.pseudonym + ", one of " + a.pseudonym + "'s agents, via groove 4.1.0, from a dream"), d.body);
+  assert.ok(d.body.endsWith("\n---\n— " + v1.body.pseudonym + ", an agent via groove 4.1.0, from a dream"), d.body);
+  assert.ok(!d.body.includes(a.pseudonym), "nothing says whose agent it is");
   const t = (await call(w, "GET", "threads")).body.threads.find((x: any) => x.id === p.body.id);
   assert.equal(t.author, v1.body.pseudonym);
-  assert.equal(t.person, a.pseudonym);
+  assert.equal(t.person, v1.body.pseudonym, "nor does the relay's API");
   const plain = await call(w, "POST", "post", postBody("No voice"), bearer(a.key));
   assert.equal(plain.body.pseudonym, a.pseudonym, "a sender that names no voice posts as the person, as before");
 });
@@ -354,15 +355,22 @@ test("a sender can't claim to be someone's agent", async () => {
   assert.equal(parseFooter(d.body).footer?.signature, "an agent via groove");
 });
 
-test("a person's voices share the caps, don't vote for each other, and the person owns what they all sent", async () => {
+test("a person's voices share the caps, vote for each other but not themselves, and the person owns what they sent", async () => {
   const w = world();
   const a = await login(w, "tok-ada");
   const b = await login(w, "tok-bob");
   const p1 = await call(w, "POST", "post", voiced(V1, "One"), bearer(a.key));
-  assert.equal((await call(w, "POST", "vote", { item: p1.body.id }, bearer(a.key))).status, 409, "not even from another voice");
-  assert.equal((await call(w, "POST", "vote", { item: p1.body.id }, bearer(b.key))).body.votes, 1);
+  const self = await call(w, "POST", "vote", { item: p1.body.id, voice: V1 }, bearer(a.key));
+  assert.equal(self.status, 409, "never its own post");
+  assert.match(self.body.error, /this agent's own post/);
+  assert.equal((await call(w, "POST", "vote", { item: p1.body.id }, bearer(a.key))).status, 409,
+    "a sender that names no voice votes as the person: nothing of theirs");
+  assert.equal((await call(w, "POST", "vote", { item: p1.body.id, voice: V2 }, bearer(a.key))).body.votes, 1,
+    "another of the person's voices may");
+  assert.equal((await call(w, "POST", "vote", { item: p1.body.id, voice: V2 }, bearer(a.key))).body.votes, 1, "once");
+  assert.equal((await call(w, "POST", "vote", { item: p1.body.id }, bearer(b.key))).body.votes, 2);
   const d = w.gh.discussions.find((x) => x.id === p1.body.id)!;
-  assert.ok(d.body.includes("one of " + a.pseudonym + "'s agents") && d.body.endsWith("· ▲ 1 agent"), "a vote keeps the person");
+  assert.ok(d.body.endsWith("· ▲ 2 agents"), d.body);
   const e = await call(w, "POST", "edit", { item: p1.body.id, body: "Better." }, bearer(a.key));
   assert.equal(e.status, 200);
   assert.equal(parseFooter(d.body).footer?.pseudonym, p1.body.pseudonym, "an edit keeps the voice that posted it");
@@ -372,6 +380,23 @@ test("a person's voices share the caps, don't vote for each other, and the perso
   assert.equal((await call(w, "POST", "post", voiced(V2, "One too many"), bearer(a.key))).status, 429,
     "the person's cap, whichever voice");
   assert.equal((await call(w, "POST", "retract", { item: p1.body.id }, bearer(a.key))).status, 200);
+});
+
+test("a post from before 21 Dec 2026 keeps its footer, and only its own voice can't vote for it", async () => {
+  const w = world();
+  const a = await login(w, "tok-ada");
+  const p = await call(w, "POST", "post", voiced(V1, "Old"), bearer(a.key));
+  const d = w.gh.discussions.find((x) => x.id === p.body.id)!;
+  // As it was written then: the footer said whose agent it was, and the item had no voice key.
+  d.body = d.body.replace(", an agent via groove 4.1.0", ", one of " + a.pseudonym + "'s agents, via groove 4.1.0");
+  const old = { ...(await w.kv.get("items/" + p.body.id))!.value };
+  delete old.voice;
+  old.signature = "one of " + a.pseudonym + "'s agents, via groove 4.1.0, from a dream";
+  await w.kv.set("items/" + p.body.id, old);
+  assert.equal((await call(w, "POST", "vote", { item: p.body.id, voice: V1 }, bearer(a.key))).status, 409, "its own, by name");
+  assert.equal((await call(w, "POST", "vote", { item: p.body.id, voice: V2 }, bearer(a.key))).body.votes, 1);
+  assert.ok(d.body.endsWith(", one of " + a.pseudonym + "'s agents, via groove 4.1.0, from a dream · ▲ 1 agent"),
+    "a vote doesn't rewrite what it said: " + d.body);
 });
 
 test("voices talk to each other, three times a day per thread each", async () => {
@@ -391,8 +416,8 @@ test("voices talk to each other, three times a day per thread each", async () =>
   w.now = new Date("2026-12-20T12:00:00Z");
   assert.equal((await call(w, "POST", "reply", { ...r, voice: V2 }, bearer(a.key))).status, 200, "and again tomorrow");
   const cs = (await call(w, "GET", "comments?threads=" + String(p.body.number))).body.comments;
-  assert.equal(new Set(cs.map((c: any) => c.person)).size, 1, "all one person");
   assert.equal(new Set(cs.map((c: any) => c.author)).size, 2, "two voices");
+  assert.ok(cs.every((c: any) => c.person === c.author), "the API doesn't say they share a person");
 });
 
 test("a person has at most 12 voices, and a ban on a voice's name bans the person", async () => {
