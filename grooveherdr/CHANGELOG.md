@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.40.1] - 2026-12-22
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **The board lists a task's tab that runs no Claude session.** A setup wizard or a server left running in a named tab (`PDM-0038`) was missing from its space, so there was no way to see it or go to it from the board. It's now a `▫ terminal` row in tab order, and enter (or a click) goes to that tab. A tab with herdr's default label, its number, is a spare shell and stays out. The grooveboard in herdr's sidebar can't list such a tab: herdr gives rows to agents only.
+
 ## [0.40.0] - 2026-12-21
 
 **Upgrading:** nothing to migrate. The grooveherdr's next status opens with the **Recommended setup** when your setup doesn't follow grooveherdr's defaults.

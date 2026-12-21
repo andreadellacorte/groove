@@ -53,7 +53,7 @@ The tab-bar entry and the board don't record that folder, which changes on every
 | Agents panel | sorted by priority, so agents that need you come first |
 | `prefix+o` | jump to the source of the grooveherdr's last notification (herdr's default key) |
 
-The board lists every herdr space in herdr's order, including spaces where no Claude session runs.
+The board lists every herdr space in herdr's order, including spaces where no Claude session runs. A named tab where no Claude session runs, such as a setup wizard a task left open, shows as a `▫ terminal` row, and enter goes to it; a tab still on herdr's default number is a spare shell and stays out. The grooveboard in herdr's sidebar can't list those: herdr gives its rows to agents only.
 - **Names:** each session goes by its tab's label, the name you gave the tab. A tab that still has herdr's number shows Claude's own title instead. When sessions share a tab, Claude's title follows in dim.
 - **Recaps:** one line on where each session is at: Claude's `※ recap:` line, or else the last line of its last reply.
 - **States:** one per session, the same words the grooveherdr, the watch, the tab bar and groove's `/groove:session-list` use. `done` is kept for tasks.
