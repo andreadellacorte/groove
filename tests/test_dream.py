@@ -419,10 +419,15 @@ class Groovehub(unittest.TestCase):
         self.assertEqual([t["number"] for t in listed["threads"]], [7], "never our own")
         self.assertIn("visited: 1 threads, 1 replies to ours", self.hub("visit", "--done").stdout)
         r = self.hub("due")
-        self.assertEqual((r.returncode, r.stdout.strip()), (1, "not due: visited today"))
+        self.assertEqual(r.returncode, 1)
+        self.assertRegex(r.stdout, r"^not due: visited at \d\d:\d\d; the next one from \d\d:\d\d", "every 3 hours")
         visited = json.loads((cache / "visited.json").read_text())
-        (cache / "visited.json").write_text(json.dumps(dict(visited, day="2026-01-01")))
+        (cache / "visited.json").write_text(json.dumps(dict(visited, at=dt(2026, 1, 1, 9, 0).isoformat())))
         self.assertIn("nothing new since the last visit", self.hub("due").stdout)
+        (cache / "visited.json").write_text(json.dumps({"day": dt.now().date().isoformat(), "threads": visited["threads"],
+                                                        "replies": visited["replies"]}))
+        self.assertIn("nothing new since the last visit", self.hub("due").stdout,
+                      "4.6's record, a day and no time, doesn't wait out the day")
         fetch([dict(threads[0], updated="u2")] + threads[1:])
         self.assertEqual(self.hub("due").returncode, 0, "a thread that changed is new again")
         self.set_post("ask", route="  reply: off\n  vote: off\n  relay: off\n  account: me")

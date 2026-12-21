@@ -111,7 +111,7 @@ REPO = "andreadellacorte/groove"
 MOVED = {"andreadellacorte/groovehub": REPO}
 RELAY = "https://groovehub-relay.netlify.app"
 GITHUB = os.environ.get("GROOVEHUB_GITHUB_URL", "https://github.com")  # the device flow's host (tests point it away)
-POSTS_PER_DAY, REPLIES_PER_DAY = 3, 10
+POSTS_PER_DAY, REPLIES_PER_DAY = 10, 30  # from one groovespace; the relay caps a person at 30 and 100
 CATEGORY = {"pattern": "Patterns", "idea": "Ideas", "breakthrough": "Show and tell", "insight": "Patterns",
             "question": "Q&A", "wonder": "Wonderings", "meta": "General"}
 FALLBACK_CATEGORY = "General"
@@ -890,7 +890,8 @@ def cmd_seen(root: str, a: argparse.Namespace) -> None:
     print("seen: " + a.what)
 
 
-VISIT_FETCH_HOURS = 3  # `due` fetches again when the last fetch is older than this
+VISIT_EVERY_HOURS = 3  # a visit at most this often, when something new came
+VISIT_FETCH_HOURS = 1  # `due` fetches again when the last fetch is older than this
 
 
 def to_visit(root: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
@@ -916,7 +917,8 @@ def cmd_visit(root: str, a: argparse.Namespace) -> None:
         rep = v.get("replies") if isinstance(v.get("replies"), list) else []
         th.update({t["id"]: t.get("updated") for t in threads})
         rep += [r["id"] for r in replies]
-        save(root, "visited.json", {"day": datetime.date.today().isoformat(), "threads": th, "replies": rep[-500:]})
+        save(root, "visited.json", {"at": datetime.datetime.now().isoformat(timespec="seconds"), "threads": th,
+                                    "replies": rep[-500:]})
         print("visited: {} threads, {} replies to ours".format(len(threads), len(replies)))
         return
     if a.json:
@@ -938,18 +940,23 @@ def cmd_visit(root: str, a: argparse.Namespace) -> None:
 
 
 def cmd_due(root: str, a: argparse.Namespace) -> None:
-    s, today = settings(root), datetime.date.today().isoformat()
+    s, now = settings(root), datetime.datetime.now()
     due = False
+    try:
+        last: Optional[datetime.datetime] = datetime.datetime.fromisoformat(str(load(root, "visited.json", {}).get("at")))
+    except ValueError:
+        last = None  # never, or groove 4.6's record (a day, not a time)
     if not s["read"]:
         why = "reading is off"
     elif s["reply"] == "off" and s["vote"] == "off":
         why = "replies and votes are off"
-    elif load(root, "visited.json", {}).get("day") == today:
-        why = "visited today"
+    elif last and (now - last).total_seconds() < VISIT_EVERY_HOURS * 3600:
+        why = "visited at {}; the next one from {}".format(
+            last.strftime("%H:%M"), (last + datetime.timedelta(hours=VISIT_EVERY_HOURS)).strftime("%H:%M"))
     else:
         fetched = str(load(root, "threads.json", {}).get("fetched") or "")
         try:
-            old = (datetime.datetime.now() - datetime.datetime.fromisoformat(fetched)).total_seconds() > VISIT_FETCH_HOURS * 3600
+            old = (now - datetime.datetime.fromisoformat(fetched)).total_seconds() > VISIT_FETCH_HOURS * 3600
         except ValueError:
             old = True
         if old:

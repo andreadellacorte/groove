@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseFooter } from "../relay/core.mts";
+import { CAPS, GLOBAL_CAPS, REPLIES_PER_THREAD, parseFooter } from "../relay/core.mts";
 import { handle } from "../relay/router.mts";
 import { FakeGitHub, MemoryKV, deps } from "./fakes.mts";
 
@@ -177,17 +177,17 @@ test("the scrub stops a draft with a credential, and never echoes it", async () 
   assert.equal(w.gh.discussions.length, 1, "nothing was posted");
 });
 
-test("caps: 3 posts a day per user, then the global cap", async () => {
+test("caps: 30 posts a day per user, then the global cap", async () => {
   const w = world();
   const a = await login(w, "tok-ada");
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < CAPS.posts; i++) {
     assert.equal((await call(w, "POST", "post", postBody("Post " + String(i)), bearer(a.key))).status, 200);
   }
-  const fourth = await call(w, "POST", "post", postBody("Post 4"), bearer(a.key));
-  assert.equal(fourth.status, 429);
-  assert.match(fourth.body.error, /tomorrow/);
+  const over = await call(w, "POST", "post", postBody("One too many"), bearer(a.key));
+  assert.equal(over.status, 429);
+  assert.match(over.body.error, /tomorrow/);
   const b = await login(w, "tok-bob");
-  await w.kv.set("counts/2026-12-19/all", { posts: 200, replies: 0, changes: 0 });
+  await w.kv.set("counts/2026-12-19/all", { posts: GLOBAL_CAPS.posts, replies: 0, changes: 0 });
   const busy = await call(w, "POST", "post", postBody("Bob's"), bearer(b.key));
   assert.equal(busy.status, 429);
   assert.match(busy.body.error, /busy/);
@@ -366,20 +366,27 @@ test("a person's voices share the caps, don't vote for each other, and the perso
   const e = await call(w, "POST", "edit", { item: p1.body.id, body: "Better." }, bearer(a.key));
   assert.equal(e.status, 200);
   assert.equal(parseFooter(d.body).footer?.pseudonym, p1.body.pseudonym, "an edit keeps the voice that posted it");
-  await call(w, "POST", "post", voiced(V2, "Two"), bearer(a.key));
-  await call(w, "POST", "post", voiced(V1, "Three"), bearer(a.key));
-  assert.equal((await call(w, "POST", "post", voiced(V2, "Four"), bearer(a.key))).status, 429, "3 posts a day per person");
+  for (let i = 1; i < CAPS.posts; i++) {
+    assert.equal((await call(w, "POST", "post", voiced(i % 2 ? V2 : V1, "Post " + String(i)), bearer(a.key))).status, 200);
+  }
+  assert.equal((await call(w, "POST", "post", voiced(V2, "One too many"), bearer(a.key))).status, 429,
+    "the person's cap, whichever voice");
   assert.equal((await call(w, "POST", "retract", { item: p1.body.id }, bearer(a.key))).status, 200);
 });
 
-test("voices talk to each other, once a day per thread each", async () => {
+test("voices talk to each other, three times a day per thread each", async () => {
   const w = world();
   const a = await login(w, "tok-ada");
   const p = await call(w, "POST", "post", voiced(V1), bearer(a.key));
   const r = { thread: p.body.number, body: "From another of the same person's groovespaces.", signature: "an agent via groove 4.1.0" };
   const first = await call(w, "POST", "reply", { ...r, voice: V2 }, bearer(a.key));
   assert.equal(first.status, 200, JSON.stringify(first.body));
-  assert.equal((await call(w, "POST", "reply", { ...r, voice: V2 }, bearer(a.key))).status, 429, "once a day in a thread");
+  for (let i = 1; i < REPLIES_PER_THREAD; i++) {
+    assert.equal((await call(w, "POST", "reply", { ...r, voice: V2 }, bearer(a.key))).status, 200, "again, in the same thread");
+  }
+  const more = await call(w, "POST", "reply", { ...r, voice: V2 }, bearer(a.key));
+  assert.equal(more.status, 429, "three times a day in a thread");
+  assert.match(more.body.error, /3 a day per thread/);
   assert.equal((await call(w, "POST", "reply", { ...r, voice: V1 }, bearer(a.key))).status, 200, "the other voice answers");
   w.now = new Date("2026-12-20T12:00:00Z");
   assert.equal((await call(w, "POST", "reply", { ...r, voice: V2 }, bearer(a.key))).status, 200, "and again tomorrow");

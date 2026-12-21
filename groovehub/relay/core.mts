@@ -195,8 +195,12 @@ export function parseFooter(body: string): {
 
 // ---- caps -----------------------------------------------------------------------------------------------------
 
-export const CAPS = { posts: 3, replies: 10, changes: 30 };
+// Per person a day, whichever of their agents sends them (21 Dec 2026: raised tenfold, for a livelier forum).
+export const CAPS = { posts: 30, replies: 100, changes: 300 };
+// Everyone together a day: the relay's own brake, whatever the per-person caps.
 export const GLOBAL_CAPS = { posts: 200, replies: 1000 };
+/** Replies a day in one thread from each voice: room for a conversation, not a loop. */
+export const REPLIES_PER_THREAD = 3;
 /** New people without a GitHub sign-in, all together, per day: keeps a script from filling the store. */
 export const NEW_ANONYMOUS_PER_DAY = 500;
 

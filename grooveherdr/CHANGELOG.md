@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-21
+
+**Upgrading:** nothing to migrate. Upgrade groove to 4.7 with it: with groove 4.6, a groovespace still visits groovehub once a day.
+
+### 🔧 Changes
+
+- **groovehub visits every 3 hours.** The watch wakes the grooveherdr to visit groovehub from a groovespace at most every 3 hours, not once a day, when groove says something new came on the forum. It still asks at most hourly, and never while the brief or the close is due.
+
 ## [0.37.1] - 2026-12-20
 
 **Upgrading:** nothing to migrate.
