@@ -1491,6 +1491,24 @@ class BoardSessions(unittest.TestCase):
         self.assertIn("● working  release · Cut the release", text)
 
 
+    def test_a_named_tab_with_no_claude_session_is_listed_and_a_spare_shell_isnt(self):
+        """A task's tab running something else (a setup wizard): a `terminal` row, in tab order, that enter goes to.
+        A tab with herdr's default label (its number) is a spare shell and stays out."""
+        report = spaces_report()
+        report["spaces"][0]["tabs"].insert(1, {"tab_id": "w1:t3", "label": "PDM-0038", "number": 3})
+        model = self.board.build_model(report)
+        one, two, _ = model["spaces"]
+        self.assertEqual([(r["kind"], r["name"]) for r in one["rows"]],
+                         [("session", "assessments"), ("tab", "PDM-0038"), ("session", "Second thread")])
+        self.assertEqual([s["name"] for s in one["sessions"]], ["assessments", "Second thread"], "sessions stay sessions")
+        self.assertEqual(model["counts"]["sessions"], 4)
+        self.assertEqual(two["rows"], [], "tab 1, herdr's default label: a spare shell")
+        self.assertIn(one["terminals"][0], model["order"], "selectable")
+        text = self.board.render_text(model)
+        self.assertIn("Area one\n  ◆ unread   assessments\n  ▫ terminal PDM-0038\n  ○ idle     Second thread", text)
+        self.assertIn("Area two\n  (no Claude sessions)", text)
+
+
 BOARD_HERDR = """#!{python}
 # A stand-in for herdr for the board's close keys. world.json: workspaces, tabs, panes, agents (by pane:
 # agent_status, session, workspace_id, exits: whether /exit ends it). Calls are logged to calls.log.
@@ -3277,6 +3295,15 @@ class Sidebar(unittest.TestCase):
                          "an indented mark keeps its indent")
         dead = self.s.Publisher(self.s.Transport(live=False))
         self.assertEqual(dead.spin(1), 0, "no socket (Windows): no spinner")
+
+    def test_a_tab_with_no_claude_session_gets_no_row_in_the_grooveboard(self):
+        """herdr's agents panel has rows for agents only: the board's terminal rows (a named tab with no session)
+        get no tokens, or herdr would refuse the report and hold the rows after it back."""
+        report = json.loads(json.dumps(self.report))
+        report["spaces"][0]["tabs"].append({"tab_id": "w2:t3", "label": "PDM-0038"})
+        model = self.b.build_model(report)
+        self.assertIn("PDM-0038", [r["name"] for r in model["spaces"][0]["rows"]], "the board lists it")
+        self.assertEqual(self.s.tokens(model), self.s.tokens(self.b.build_model(self.report)))
 
     def board_of(self, spaces):
         """A model for spaces [(workspace_id, [pane, ...])], one tab a pane, in that order."""

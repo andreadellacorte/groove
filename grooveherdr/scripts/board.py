@@ -289,15 +289,23 @@ def build_model(report, recaps=None):
         mine = sorted((s for s in sessions if s["workspace_id"] == w.get("workspace_id")),
                       key=lambda s: (tab_order.get(s["tab_id"], 99), s["pane_id"] or ""))
         placed.update(id(s) for s in mine)
+        # A named tab with no Claude session in it (a setup wizard a task left running, a server): listed too, so
+        # enter can go there. A tab with herdr's default label (its number) is a spare shell, and stays out.
+        busy = {s["tab_id"] for s in mine}
+        terminals = [{"kind": "tab", "tab_id": t.get("tab_id"), "workspace_id": w.get("workspace_id"),
+                      "space": w.get("label") or "?", "name": groovespaces.tab_name(t.get("label"))}
+                     for t in w.get("tabs", []) if t.get("tab_id") not in busy and groovespaces.tab_name(t.get("label"))]
+        rows = sorted(mine + terminals, key=lambda s: (tab_order.get(s["tab_id"], 99), s.get("pane_id") or ""))
         spaces.append({"kind": "space", "workspace_id": w.get("workspace_id"), "space": w.get("label") or "?",
-                       "sessions": mine, "tabs": w.get("tabs", [])})
+                       "sessions": mine, "terminals": terminals, "rows": rows, "tabs": w.get("tabs", [])})
     rest = {}
     for s in sessions:  # reports without `spaces` (older ones, tests): group by the space's label
         if id(s) not in placed:
             rest.setdefault(s["space"], []).append(s)
     for label in sorted(rest, key=str.lower):
+        mine = sorted(rest[label], key=lambda s: (ORDER[s["mark"]], s["name"]))
         spaces.append({"kind": "space", "workspace_id": rest[label][0]["workspace_id"], "space": label,
-                       "sessions": sorted(rest[label], key=lambda s: (ORDER[s["mark"]], s["name"])), "tabs": []})
+                       "sessions": mine, "terminals": [], "rows": mine, "tabs": []})
 
     needs = sorted((s for s in sessions if s["mark"] in ("asking", "unread")), key=lambda s: (ORDER[s["mark"]], s["name"]))
     groove = []
@@ -316,7 +324,7 @@ def build_model(report, recaps=None):
                        "flags": list(own["behind"])})
     order = list(needs)
     for sp in spaces:
-        order += sp["sessions"] or [sp]
+        order += sp["rows"] or [sp]
     watch = {"running": "watch on", "stale": "watch off"}.get(groovespaces.watch_state(), "")
     return {"needs_you": needs, "groovespaces": groove, "spaces": spaces, "order": order,
             "counts": {"spaces": len(spaces), "sessions": len(sessions), "needs_you": len(needs)},
@@ -414,8 +422,13 @@ def hub_header(model):
     return "".join(" · " + p for p in parts)
 
 
+TERMINAL = "▫ terminal"  # a named tab with no Claude session in it
+
+
 def session_text(s):
-    """The parts of a session's row: mark, name, dim detail and recap."""
+    """The parts of a session's row: mark, name, dim detail and recap; a terminal tab's, its name only."""
+    if s.get("kind") == "tab":
+        return "{:<10}".format(TERMINAL), s["name"], "", ""
     return ("{} {:<8}".format(GLYPH[s["mark"]], LABEL[s["mark"]]), s["name"],
             " · " + s["detail"] if s["detail"] else "", " — " + s["recap"] if s["recap"] else "")
 
@@ -444,9 +457,9 @@ def render_text(model, width=100):
         lines.append("  {} {}{} · {}{}".format(m, name, detail, s["space"], recap)[:width])
     for sp in model["spaces"]:
         lines += ["", sp["space"]]
-        if not sp["sessions"]:
+        if not sp["rows"]:
             lines.append("  (no Claude sessions)")
-        for s in sp["sessions"]:
+        for s in sp["rows"]:
             m, name, detail, recap = session_text(s)
             lines.append("  {} {}{}{}".format(m, name, detail, recap)[:width])
     for n in model["notes"]:
@@ -775,7 +788,7 @@ def run_ui(load, interval, tick=None):
                 sel < len(model["needs_you"])
             model, loaded = load(full=full), time.time()
             if was is not None:
-                key = lambda x: (x.get("kind"), x.get("pane_id") or x.get("workspace_id"))  # noqa: E731
+                key = lambda x: (x.get("kind"), x.get("pane_id") or x.get("tab_id") or x.get("workspace_id"))  # noqa: E731
                 hits = [i for i, x in enumerate(model["order"]) if key(x) == key(was)]
                 needs_n = len(model["needs_you"])
                 pick = [i for i in hits if (i < needs_n) == in_needs] or hits
@@ -882,6 +895,11 @@ def run_ui(load, interval, tick=None):
                 else:
                     message = feed.pick_switches(scr, curses, hub.get("spaces") or [], guard=modal)
                 model, loaded = load(full=False), time.time()
+            elif item and item.get("kind") == "tab" and (clicked or key in (curses.KEY_ENTER, 10, 13)):
+                code, out = herdr("tab", "focus", item["tab_id"])
+                message = "went to {}".format(item["name"]) if code == 0 else out[:120]
+            elif item and item.get("kind") == "tab" and key in (ord("p"), ord("m"), ord("x")):
+                message = "{} runs no Claude session: enter goes there".format(item["name"])
             elif is_session and (clicked or key in (curses.KEY_ENTER, 10, 13)):
                 code, out = herdr("agent", "focus", item["pane_id"])
                 message = "went to {}".format(item["name"]) if code == 0 else out[:120]
@@ -951,6 +969,8 @@ def draw(scr, curses, model, sel, colors, message):
 
     def session_row(s, indent):
         m, name, detail, recap = session_text(s)
+        if s.get("kind") == "tab":
+            return ([(indent + m + " ", dim), (name, 0)], s)
         return ([(indent + m + " ", colors.get(s["mark"], 0)), (name, curses.A_BOLD), (detail, dim), (recap, dim)], s)
 
     c = model["counts"]
@@ -988,11 +1008,11 @@ def draw(scr, curses, model, sel, colors, message):
         rows.append((segs[:3] + [(" · " + s["space"], dim), segs[3]], s))
     for sp in model["spaces"]:
         rows.append(([("", 0)], None))
-        if not sp["sessions"]:
+        if not sp["rows"]:
             rows.append(([(sp["space"], curses.A_BOLD), ("  (no Claude sessions)", dim)], sp))
             continue
         rows.append(([(sp["space"], curses.A_BOLD)], None))
-        for s in sp["sessions"]:  # all of them, also those under NEEDS YOU: a space shows everything in it
+        for s in sp["rows"]:  # all of them, also those under NEEDS YOU: a space shows everything in it
             rows.append(session_row(s, "  "))
     # rows with an item are selectable, in the same sequence as model["order"]: the selection is the sel-th of them
     # (a session under NEEDS YOU and in its space is two rows, and only the selected one is highlighted)
