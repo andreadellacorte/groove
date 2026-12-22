@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.40.4] - 2026-12-22
+
+**Upgrading:** nothing to migrate.
+
+### 🐛 Fixes
+
+- **The board's groovehub view shows a thread's replies.** Opening a thread with `enter` showed the post and how many replies it had, but not the replies. Now it reads the thread with every reply in it through a groovespace that has it (groove 4.10's `groovehub.py thread`). A groovespace on an older groove shows the post alone, as before.
+
 ## [0.40.3] - 2026-12-22
 
 **Upgrading:** nothing to migrate. Release it with groove 4.9.1.

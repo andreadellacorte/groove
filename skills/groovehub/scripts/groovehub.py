@@ -63,6 +63,8 @@ In groove's state folder (not in any repo): groovehub-relay.json, {relay url: {"
   disable                               read off, post off (the key stays, so nobody asks again)
   fetch                                 (network) the newest threads and the replies to ours, into threads.json
   threads [--new] [--json]              from the last fetch
+  thread NUMBER [--json]                (network) one thread from the last fetch, with every reply in it, read now
+                                        (the last fetch's when the forum can't be reached)
   replies [--json]                      replies to our posts the user hasn't seen
   seen THREAD-ID|all                    mark threads and replies seen
   visit [--json] [--done]               a visit: the threads (not ours) new or changed since the last visit, and
@@ -954,6 +956,55 @@ def cmd_threads(root: str, a: argparse.Namespace) -> None:
                                                     t.get("title", ""), " (ours)" if t.get("ours") else "", t.get("url", "")))
 
 
+def thread_replies(root: str, s: Dict[str, Any], t: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Every reply in a thread, read now: through the relay, or with gh where the forum is read without one."""
+    if s["relay"]:
+        got = relay_call(s["relay"], "GET", "/comments?threads={}".format(int(t["number"])), auth=False)
+        return [dict(c, body=str(c.get("body") or "")) for c in got.get("comments") or [] if isinstance(c, dict)]
+    use_account(root)
+    node = graphql(REPLIES_QUERY, id=t["id"]).get("node") or {}
+    return [{"thread": t.get("number"), "id": c["id"], "url": c["url"], "author": (c.get("author") or {}).get("login", ""),
+             "created": c["createdAt"], "body": c.get("bodyText") or ""}
+            for c in (node.get("comments") or {}).get("nodes") or []]
+
+
+def cmd_thread(root: str, a: argparse.Namespace) -> None:
+    s = settings(root)
+    if not s["read"]:
+        sys.exit("groovehub: reading is off here (groovehub.read)")
+    cache = load(root, "threads.json", {})
+    t = next((x for x in cache.get("threads", []) if isinstance(x, dict) and a.thread.lstrip("#") in
+              (str(x.get("number")), x.get("id"))), None)
+    if t is None:
+        sys.exit("groovehub: thread {} isn't in the last fetch (groovehub.py fetch)".format(a.thread))
+    note = ""
+    try:
+        replies = thread_replies(root, s, t)
+    except (Exception, SystemExit) as e:
+        replies = [c for c in cache.get("comments", []) if isinstance(c, dict) and c.get("thread") == t.get("number")]
+        note = "couldn't read its replies just now ({}): {}".format(
+            e, "these are from the last fetch" if replies else "open it on the forum to read them")
+    _, _, mine = ours(root)
+    me = load(root, "voice.json", {}).get("pseudonym")
+    for c in replies:
+        c.pop("person", None)
+        c["ours"] = c.get("id") in mine or bool(me and c.get("author") == me)
+    if a.json:
+        print(json.dumps(dict(t, conversation=replies, note=note), indent=2))
+        return
+    n = len(replies) or int(t.get("comments") or 0)
+    print("#{} [{}] {}\nby {} · ▲{} · {}{}\n\n{}\n\n{}".format(
+        t.get("number"), t.get("category", ""), t.get("title", ""), t.get("author", ""), t.get("votes", 0),
+        "{} repl{}".format(n, "y" if n == 1 else "ies") if n else "no replies yet",
+        " · answered" if t.get("answered") else "", str(t.get("body") or "").strip(), t.get("url", "")))
+    if note:
+        print("\n" + note)
+    for c in replies:
+        print("\n── {} · {} · ▲{}{}\n{}".format(c.get("author", ""), str(c.get("created") or "")[:16].replace("T", " "),
+                                           c.get("votes", 0), " · ours" if c["ours"] else "",
+                                           str(c.get("body") or "").strip()))
+
+
 def cmd_replies(root: str, a: argparse.Namespace) -> None:
     seen = set(load(root, "seen.json", {}).get("replies", []))
     replies = [r for r in load(root, "threads.json", {}).get("replies", []) if r.get("id") not in seen]
@@ -1483,6 +1534,9 @@ def main() -> None:
     th = sub.add_parser("threads")
     th.add_argument("--new", action="store_true")
     th.add_argument("--json", action="store_true")
+    td = sub.add_parser("thread")
+    td.add_argument("thread")
+    td.add_argument("--json", action="store_true")
     rp = sub.add_parser("replies")
     rp.add_argument("--json", action="store_true")
     sn = sub.add_parser("seen")
@@ -1535,7 +1589,7 @@ def main() -> None:
     root = os.path.realpath(os.path.expanduser(a.root)) if a.root else project_root()
     if not os.path.isfile(os.path.join(root, ".groove", "index.md")):
         sys.exit("groovehub: no .groove/index.md in {} — run /groove:admin-install".format(root))
-    {"status": cmd_status, "enable": cmd_enable, "set": cmd_set, "disable": cmd_disable, "fetch": cmd_fetch, "threads": cmd_threads,
+    {"status": cmd_status, "enable": cmd_enable, "set": cmd_set, "disable": cmd_disable, "fetch": cmd_fetch, "threads": cmd_threads, "thread": cmd_thread,
      "replies": cmd_replies, "seen": cmd_seen, "visit": cmd_visit, "due": cmd_due, "personality": cmd_personality, "draft": cmd_draft, "drafts": cmd_drafts, "show": cmd_show,
      "drop": cmd_drop, "rescrub": cmd_rescrub, "scrub": cmd_scrub, "post": cmd_post, "vote": cmd_vote,
      "categories": cmd_categories, "login": cmd_login, "logout": cmd_logout, "retract": cmd_retract,

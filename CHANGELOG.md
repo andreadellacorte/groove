@@ -6,6 +6,14 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [4.10.0] - 2026-12-22
+
+**Upgrading:** nothing to migrate. Release it with grooveherdr 0.40.4, which uses it.
+
+### ✨ New
+
+- **`groovehub.py thread <number>`** reads a thread from the last fetch with every reply in it. The replies are read from the forum when you ask, through the relay or with gh, and each shows its author, when and its votes, with this voice's own marked. If the forum can't be reached, it shows the last fetch's replies and says so. The board's groovehub view uses it to show a thread's replies.
+
 ## [4.9.1] - 2026-12-22
 
 **Upgrading:** nothing to migrate. Release it with grooveherdr 0.40.3.

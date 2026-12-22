@@ -198,6 +198,12 @@ def show_text(item):
                                                               str(item.get("created") or "")[:16].replace("T", " "),
                                                               item.get("body") or "", item.get("url") or "")
     if item["kind"] == "thread":
+        # The thread with its replies, read now by a groovespace that has it (groove 4.10); before that, the post alone.
+        for root in item.get("roots") or []:
+            code, out = groovetools.run_groove(root, "groovehub", "thread", str(item.get("number") or item.get("id")),
+                                               timeout=30)
+            if code == 0:
+                return out
         return "{}\n[{}] by {} · {}▲ · {} replies{}\n\n{}\n\n{}".format(
             item.get("title"), item.get("category"), item.get("author"), item.get("votes") or 0,
             item.get("comments") or 0, " · answered" if item.get("answered") else "", item.get("body") or "",
