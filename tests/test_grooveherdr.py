@@ -611,6 +611,24 @@ elif arg == "stderr":
             os.environ["PATH"] = saved
 
 
+class ConsoleEncoding(unittest.TestCase):
+    """#244: newspace.py and others crashed printing → or ✓ through a pipe on Windows, whose code page can't encode
+    them. PYTHONIOENCODING=cp1252 is that code page on any OS."""
+
+    def test_scripts_that_import_common_print_any_character(self):
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+        env["PYTHONIOENCODING"] = "cp1252"
+        line = "→ ✓ ✗"
+        bare = subprocess.run([sys.executable, "-c", "print({!r})".format(line)], capture_output=True, env=env)
+        self.assertNotEqual(bare.returncode, 0, "cp1252 can't print them: the test stands for Windows")
+        p = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, {!r}); import common; print({!r})"
+                            .format(str(SCRIPTS), line)], capture_output=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.decode("utf-8").strip(), line)
+        for name in ("newspace.py", "groovetools.py", "upgrade.py"):  # the ones printing arrows and ticks
+            self.assertRegex((SCRIPTS / name).read_text(encoding="utf-8"), r"(?m)^(from common |import common)", name)
+
+
 class Procs(unittest.TestCase):
     """#66: scripts/procs.py, what differs between POSIX and Windows for processes and command lines."""
 
@@ -644,7 +662,8 @@ class Procs(unittest.TestCase):
 
     def test_resolve_finds_cmd_shims_on_windows(self):
         """#91: subprocess finds only .exe files on PATH, so npm's backlog.cmd or claude.cmd raised FileNotFoundError.
-        Its full path goes in argv[0], unless an argument holds something cmd.exe would read."""
+        Its full path goes in argv[0], unless an argument holds something cmd.exe would read: a .cmd that isn't an npm
+        shim then can't be run with it, and says why (#244)."""
         t = Path(tempfile.mkdtemp())
         (t / "shim.cmd").write_text("@echo %*\r\n")
         saved = os.environ["PATH"]
@@ -656,11 +675,68 @@ class Procs(unittest.TestCase):
                 self.assertEqual(argv[1:], ["task", "list"])
                 self.assertEqual(subprocess.run(argv, capture_output=True, text=True).stdout.strip(), "task list")
                 for risky in ("a & del x", "100%", "say \"hi\"", "x | y", "line\nbreak"):
-                    self.assertEqual(self.p.resolve(["shim", risky]), ["shim", risky], risky)
+                    with self.assertRaisesRegex(FileNotFoundError, "cmd.exe", msg=risky):
+                        self.p.resolve(["shim", risky])
                 self.assertEqual(self.p.resolve(["git", "--version"])[0], "git", ".exe files are left as they are")
             else:
                 self.assertEqual(self.p.resolve(["shim", "task"]), ["shim", "task"])
             self.assertEqual(self.p.resolve([]), [])
+        finally:
+            os.environ["PATH"] = saved
+
+    def test_npm_shims_run_without_cmd_exe_when_the_text_has_its_characters(self):
+        """#244: a Final Summary with ( or % made task.py's backlog fail with WinError 2 on Windows: what npm's
+        backlog.cmd runs now runs without cmd.exe, and gets the text exactly. Each npm and pnpm shim layout."""
+        t = Path(tempfile.mkdtemp())
+        (t / "node_modules" / "pkg").mkdir(parents=True)
+        (t / "node_modules" / "pkg" / "cli.js").write_text("process.stdout.write(JSON.stringify(process.argv.slice(2)))")
+        (t / "pnpm" / "node_modules" / ".bin").mkdir(parents=True)
+        (t / "tool").mkdir()
+        (t / "tool" / "node_modules" / "bin").mkdir(parents=True)
+        (t / "tool" / "node_modules" / "bin" / "tool.exe").write_bytes(b"")
+        shims = {  # npm 7+ (cmd-shim 4+), npm before 7, pnpm (one folder down), a program, not a shim
+            t / "npm.cmd": '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\n'
+                           'CALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE '
+                           '(\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto '
+                           '#_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\pkg\\cli.js" %*\r\n',
+            t / "old.cmd": '@IF EXIST "%~dp0\\node.exe" (\r\n  "%~dp0\\node.exe"  "%~dp0\\node_modules\\pkg\\cli.js" %*\r\n'
+                           ') ELSE (\r\n  @SETLOCAL\r\n  @SET PATHEXT=%PATHEXT:;.JS;=;%\r\n  node  '
+                           '"%~dp0\\node_modules\\pkg\\cli.js" %*\r\n)\r\n',
+            t / "pnpm" / "node_modules" / ".bin" / "pkg.cmd":
+                '@SETLOCAL\r\n@IF EXIST "%~dp0\\node.exe" (\r\n  "%~dp0\\node.exe"  "%~dp0\\..\\..\\..\\node_modules\\pkg\\cli.js" '
+                '%*\r\n) ELSE (\r\n  @SET PATHEXT=%PATHEXT:;.JS;=;%\r\n  node  "%~dp0\\..\\..\\..\\node_modules\\pkg\\cli.js" %*\r\n)\r\n',
+            t / "tool" / "tool.cmd": '@ECHO off\r\n"%dp0%\\node_modules\\bin\\tool.exe"   %*\r\n',
+            t / "echo.cmd": "@echo %*\r\n",
+        }
+        for path, text in shims.items():
+            path.write_bytes(text.encode())
+        script = str(t / "node_modules" / "pkg" / "cli.js")
+        node = shutil.which("node")
+        for name in ("npm.cmd", "old.cmd", "pnpm/node_modules/.bin/pkg.cmd"):
+            with self.subTest(shim=name):
+                self.assertEqual(self.p.shim_target(str(t / name)), [node, script] if node else [])
+        (t / "node.exe").write_bytes(b"")
+        self.assertEqual(self.p.shim_target(str(t / "npm.cmd")), [str(t / "node.exe"), script], "npm's own node.exe")
+        self.assertEqual(self.p.shim_target(str(t / "tool" / "tool.cmd")),
+                         [str(t / "tool" / "node_modules" / "bin" / "tool.exe")])
+        self.assertEqual(self.p.shim_target(str(t / "echo.cmd")), [])
+        self.assertEqual(self.p.shim_target(str(t / "missing.cmd")), [])
+        (t / "node.exe").unlink()
+        if sys.platform != "win32" or not node:
+            return
+        sys.path.insert(0, str(ROOT / "lib"))
+        import groove
+        saved = os.environ["PATH"]
+        os.environ["PATH"] = "{}{}{}".format(t, os.pathsep, saved)
+        try:
+            text = ["done", "x (y)", "100%!", "a & b", 'say "hi"', "x | y", "^up", "<in> >out", "two\nlines", "end\\",
+                    "%PATH%"]
+            for twin in (self.p, groove):
+                with self.subTest(twin=twin.__name__):
+                    argv = twin.resolve(["npm"] + text)
+                    self.assertEqual(argv[:2], [node, script])
+                    p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8")
+                    self.assertEqual(json.loads(p.stdout), text, "each argument arrives as it was")
         finally:
             os.environ["PATH"] = saved
 

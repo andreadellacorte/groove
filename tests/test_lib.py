@@ -255,7 +255,9 @@ class Syntax(unittest.TestCase):
         import procs
         body = lambda f: inspect.getsource(f).split('"""')[-1]  # noqa: E731  past the docstring
         self.assertEqual(body(groove.resolve), body(procs.resolve))
+        self.assertEqual(inspect.getsource(groove.shim_target), inspect.getsource(procs.shim_target))
         self.assertEqual(groove.CMD_SPECIAL.pattern, procs.CMD_SPECIAL.pattern)
+        self.assertEqual(groove.SHIM_TARGET.pattern, procs.SHIM_TARGET.pattern)
 
     def test_utf8_not_the_locale(self):
         """#91: command output and text files are UTF-8, not the Windows code page."""

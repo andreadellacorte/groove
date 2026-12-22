@@ -25,6 +25,7 @@ library only.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -34,6 +35,18 @@ from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from procs import NO_WINDOW, resolve  # noqa: E402
+
+# A Windows console's legacy code page can't print → or ✓: a script printing them to a pipe crashed (#244). Piped,
+# UTF-8; on a terminal, its own encoding with anything it can't show replaced. groove's lib/groove.py does the same (#66).
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        if isinstance(_stream, io.TextIOWrapper) and (_stream.encoding or "").lower().replace("-", "") != "utf8":
+            if _stream.isatty():
+                _stream.reconfigure(errors="replace")
+            else:
+                _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 
 def read(path: str, default: str = "") -> str:

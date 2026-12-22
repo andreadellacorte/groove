@@ -2,7 +2,8 @@
 
   NO_WINDOW                 creationflags for a console program run in the background: no console window of its own
                             on Windows (CREATE_NO_WINDOW), 0 elsewhere. Every subprocess call passes it (#91).
-  resolve(argv)             argv with a Windows .cmd or .bat shim (npm's claude.cmd, backlog.cmd) as a full path.
+  resolve(argv)             argv with a Windows .cmd or .bat shim (npm's claude.cmd, backlog.cmd) as a full path, or,
+                            for text cmd.exe would read, what the shim runs (shim_target).
   pid_alive(pid)            whether a process runs. Not os.kill(pid, 0): on Windows that terminates the process.
   detached()                Popen keyword arguments for a process that outlives its caller's session or console.
   start_detached(argv, ...) Popen with detached(), out of the caller's Windows job when it may leave one.
@@ -34,19 +35,53 @@ NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
 # What cmd.exe, which runs a .cmd or .bat file, reads in its arguments however they're quoted
 CMD_SPECIAL = re.compile(r'["&|<>^%!()\r\n]')
+# The program an npm or pnpm .cmd shim runs: the quoted path before its %*, "%dp0%\\node_modules\\pkg\\cli.js" %* (npm),
+# "%~dp0\\..\\pkg\\cli.js" %* (pnpm, older npm)
+SHIM_TARGET = re.compile(r'"%(?:dp0%|~dp0)\\([^"\r\n]+)"[ \t]+%\*')
 
 
 def resolve(argv: Sequence[str]) -> List[str]:
-    """argv, with its program as the full path of a .cmd or .bat file when that's what it is on Windows: subprocess
-    finds only .exe files on PATH, so ["backlog", ...] raised FileNotFoundError for npm's backlog.cmd (#91). Only when
-    no argument has a character cmd.exe would read: otherwise argv as it is."""
+    """argv, runnable on Windows when its program is a .cmd or .bat file: subprocess finds only .exe files on PATH, so
+    ["backlog", ...] raised FileNotFoundError for npm's backlog.cmd (#91). Its program becomes the file's full path;
+    when an argument has a character cmd.exe would read, which it does however it's quoted, what the shim runs takes
+    its place, so no cmd.exe reads the text (#244). FileNotFoundError, saying why, when that can't be done."""
     cmd = list(argv)
     if sys.platform != "win32" or not cmd:
         return cmd
     found = shutil.which(cmd[0])
-    if found and found.lower().endswith((".cmd", ".bat")) and not any(CMD_SPECIAL.search(a) for a in cmd[1:]):
-        cmd[0] = found
-    return cmd
+    if not found or not found.lower().endswith((".cmd", ".bat")):
+        return cmd
+    if not any(CMD_SPECIAL.search(a) for a in cmd[1:]):
+        return [found] + cmd[1:]
+    target = shim_target(found)
+    if not target:
+        raise FileNotFoundError("{} can't be given this text: cmd.exe, which runs it, would read its ( ) % & \" ! "
+                                "characters, and it isn't an npm shim that runs without cmd.exe".format(found))
+    return target + cmd[1:]
+
+
+def shim_target(shim: str) -> List[str]:
+    """What an npm or pnpm .cmd shim runs, as argv with no cmd.exe in between: [node, script] for a JavaScript file
+    (the node.exe next to the shim, else node on PATH), [program] for an .exe; [] for anything else, or when it isn't
+    there."""
+    try:
+        with open(shim, encoding="utf-8", errors="replace") as f:
+            m = SHIM_TARGET.search(f.read())
+    except OSError:
+        return []
+    if not m:
+        return []
+    folder = os.path.dirname(shim)
+    target = os.path.normpath(os.path.join(folder, m.group(1).replace("\\", os.sep)))
+    if not os.path.isfile(target):
+        return []
+    if target.lower().endswith(".exe"):
+        return [target]
+    if not target.lower().endswith((".js", ".cjs", ".mjs")):
+        return []
+    node = os.path.join(folder, "node.exe")
+    prog = node if os.path.isfile(node) else shutil.which("node")
+    return [prog, target] if prog else []
 
 
 def pid_alive(pid: int | str) -> bool:
