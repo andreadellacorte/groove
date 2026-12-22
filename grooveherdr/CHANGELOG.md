@@ -4,6 +4,15 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.40.3] - 2026-12-22
+
+**Upgrading:** nothing to migrate. Release it with groove 4.9.1.
+
+### 🐞 Fixes
+
+- **Windows: commands given text with brackets or `%` run** (#244). A `.cmd` shim such as npm's `claude.cmd` or `backlog.cmd` runs through cmd.exe, so grooveherdr used it only for text with none of the characters cmd.exe reads (`( ) % & " ! < > | ^`), and otherwise failed with "WinError 2". It now runs what an npm or pnpm shim points at directly (node and its script, or a program), and says why when it can't.
+- **Windows: scripts no longer crash printing `→` or `✓` through a pipe** (#244). Windows' legacy code page can't encode them, so `newspace.py` and others failed unless `PYTHONIOENCODING=utf-8` was set. grooveherdr's shared helpers now switch piped output to UTF-8, as groove's own have since #66.
+
 ## [0.40.2] - 2026-12-22
 
 **Upgrading:** nothing to migrate.

@@ -38,19 +38,53 @@ PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.di
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 # What cmd.exe, which runs a .cmd or .bat file, reads in its arguments however they're quoted
 CMD_SPECIAL = re.compile(r'["&|<>^%!()\r\n]')
+# The program an npm or pnpm .cmd shim runs: the quoted path before its %*, "%dp0%\\node_modules\\pkg\\cli.js" %* (npm),
+# "%~dp0\\..\\pkg\\cli.js" %* (pnpm, older npm)
+SHIM_TARGET = re.compile(r'"%(?:dp0%|~dp0)\\([^"\r\n]+)"[ \t]+%\*')
 
 
 def resolve(argv: List[str]) -> List[str]:
-    """argv, with its program as the full path of a .cmd or .bat file when that's what it is on Windows (npm's
-    backlog.cmd, claude.cmd): subprocess finds only .exe files on PATH (#91). Only when no argument has a character
-    cmd.exe would read: otherwise argv as it is. grooveherdr's twin is procs.resolve."""
+    """argv, runnable on Windows when its program is a .cmd or .bat file (npm's backlog.cmd, claude.cmd): subprocess
+    finds only .exe files on PATH (#91). Its program becomes the file's full path; when an argument has a character
+    cmd.exe would read, which it does however it's quoted, what the shim runs takes its place, so no cmd.exe reads the
+    text (#244). FileNotFoundError, saying why, when that can't be done. grooveherdr's twin is procs.resolve."""
     cmd = list(argv)
     if sys.platform != "win32" or not cmd:
         return cmd
     found = shutil.which(cmd[0])
-    if found and found.lower().endswith((".cmd", ".bat")) and not any(CMD_SPECIAL.search(a) for a in cmd[1:]):
-        cmd[0] = found
-    return cmd
+    if not found or not found.lower().endswith((".cmd", ".bat")):
+        return cmd
+    if not any(CMD_SPECIAL.search(a) for a in cmd[1:]):
+        return [found] + cmd[1:]
+    target = shim_target(found)
+    if not target:
+        raise FileNotFoundError("{} can't be given this text: cmd.exe, which runs it, would read its ( ) % & \" ! "
+                                "characters, and it isn't an npm shim that runs without cmd.exe".format(found))
+    return target + cmd[1:]
+
+
+def shim_target(shim: str) -> List[str]:
+    """What an npm or pnpm .cmd shim runs, as argv with no cmd.exe in between: [node, script] for a JavaScript file
+    (the node.exe next to the shim, else node on PATH), [program] for an .exe; [] for anything else, or when it isn't
+    there."""
+    try:
+        with open(shim, encoding="utf-8", errors="replace") as f:
+            m = SHIM_TARGET.search(f.read())
+    except OSError:
+        return []
+    if not m:
+        return []
+    folder = os.path.dirname(shim)
+    target = os.path.normpath(os.path.join(folder, m.group(1).replace("\\", os.sep)))
+    if not os.path.isfile(target):
+        return []
+    if target.lower().endswith(".exe"):
+        return [target]
+    if not target.lower().endswith((".js", ".cjs", ".mjs")):
+        return []
+    node = os.path.join(folder, "node.exe")
+    prog = node if os.path.isfile(node) else shutil.which("node")
+    return [prog, target] if prog else []
 
 
 def read(path: str, default: str = "") -> str:

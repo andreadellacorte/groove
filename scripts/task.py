@@ -50,8 +50,11 @@ def cli() -> bool:
 
 
 def run_cli(root: str, args: List[str]) -> str:
-    p = subprocess.run(resolve(["backlog"] + args + ["--plain"]), cwd=root, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=60)
+    try:
+        p = subprocess.run(resolve(["backlog"] + args + ["--plain"]), cwd=root, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=60)
+    except OSError as e:
+        sys.exit("task: couldn't run backlog: {}".format(e))
     if p.returncode != 0:
         sys.exit("task: backlog {} failed: {}".format(args[1] if len(args) > 1 else "", (p.stderr or p.stdout).strip()))
     return p.stdout

@@ -6,6 +6,14 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [4.9.1] - 2026-12-22
+
+**Upgrading:** nothing to migrate. Release it with grooveherdr 0.40.3.
+
+### 🐞 Fixes
+
+- **Windows: tasks with brackets or `%` in their text work again** (#244). On Windows, npm installs backlog as `backlog.cmd`, which runs through cmd.exe. groove used it only when no argument held a character cmd.exe reads (`( ) % & " ! < > | ^`), and otherwise left a bare `backlog` that Windows can't find: `task.py done` and `task.py update` failed with "WinError 2" for nearly any Final Summary or note. groove now runs the script `backlog.cmd` points at with node directly, so the text reaches backlog exactly and cmd.exe never reads it. It reads npm's and pnpm's shim layouts. When a `.cmd` isn't one of them, the error says why, instead of WinError 2.
+
 ## [4.9.0] - 2026-12-22
 
 **Upgrading:** nothing to migrate. Deploy groovehub's relay first, so replies carry their vote counts. Release it with grooveherdr 0.40.2.
