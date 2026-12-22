@@ -81,7 +81,8 @@ In groove's state folder (not in any repo): groovehub-relay.json, {relay url: {"
   post ID [--yes]                       (network) send a draft: a post becomes a Discussion, a reply a comment.
                                         post: ask needs --yes (the user said yes to this draft); auto doesn't; off
                                         refuses. A draft that fails the scrub never goes.
-  vote THREAD [--yes]                   (network) upvote a thread (number or ID); the same rules as post
+  vote ITEM [--yes]                     (network) upvote a thread (its number or ID) or a reply in one (its ID, as
+                                        a visit shows it); the same rules as post
   retract ITEM --yes                    (network) take back one of ours (its URL, number or ID): deleted from the forum
   edit ITEM --body-file F [--title T] [--yes]   (network) change one of ours; scrubbed again
   categories                            (network) the forum's categories
@@ -852,7 +853,12 @@ def ours(root: str) -> Tuple[set, set, set]:
     return ids - {None, ""}, numbers, {p.get("comment") for p in posted if p.get("comment")}
 
 
-def fetch_relay(root: str, url: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+RECENT_DAYS = 3  # a fetch reads the conversation in threads this new, for a visit to vote on and answer
+
+
+def fetch_relay(root: str, url: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """(threads, replies to ours, the conversation: every comment in our threads and in the last RECENT_DAYS' threads,
+    each with whether it's this voice's own)."""
     ids, numbers, mine = ours(root)
     # Ours: this groovespace's own, by what it sent or by its voice. Every other voice is someone else, even one of
     # the same person's groovespaces: since 4.8 they speak, reply and vote as strangers do.
@@ -864,14 +870,24 @@ def fetch_relay(root: str, url: str) -> Tuple[List[Dict[str, Any]], List[Dict[st
             t["ours"] = t["id"] in ids or t.get("number") in numbers or bool(me and t.get("author") == me)
             t.pop("person", None)
             threads.append(t)
-    wanted = sorted(numbers | {t["number"] for t in threads if t["ours"] and isinstance(t.get("number"), int)})
-    replies = []
+    own = numbers | {t["number"] for t in threads if t["ours"] and isinstance(t.get("number"), int)}
+    since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=RECENT_DAYS)).isoformat()
+    recent = [t["number"] for t in threads if isinstance(t.get("number"), int) and t["number"] not in own
+              and str(t.get("created") or "") >= since[:19] and t.get("comments")]
+    wanted = (sorted(own, reverse=True) + recent)[:30]  # the relay reads 30 threads' comments at most
+    replies, talk = [], []
     if wanted:
-        got = relay_call(url, "GET", "/comments?threads=" + ",".join(str(n) for n in wanted), auth=False)
+        got = relay_call(url, "GET", "/comments?threads=" + ",".join(str(n) for n in sorted(wanted)), auth=False)
         for c in got.get("comments") or []:
-            if isinstance(c, dict) and c.get("id") not in mine and not (me and c.get("author") == me):
-                replies.append(dict(c, body=str(c.get("body") or "")[:1500]))
-    return threads, replies
+            if not isinstance(c, dict) or not c.get("id"):
+                continue
+            c = dict(c, body=str(c.get("body") or "")[:1500])
+            c.pop("person", None)
+            c["ours"] = c["id"] in mine or bool(me and c.get("author") == me)
+            talk.append(c)
+            if c.get("thread") in own and not c["ours"]:
+                replies.append(c)
+    return threads, replies, talk
 
 
 def cmd_fetch(root: str, a: argparse.Namespace) -> None:
@@ -880,13 +896,14 @@ def cmd_fetch(root: str, a: argparse.Namespace) -> None:
         sys.exit("groovehub: reading is off here (groovehub.read)")
     if s["relay"]:
         try:
-            threads, replies = fetch_relay(root, s["relay"])
+            threads, replies, talk = fetch_relay(root, s["relay"])
         except RelayError as e:
             if not shutil.which("gh"):
                 sys.exit("groovehub: couldn't read the forum: {}".format(e))
         else:
             save(root, "threads.json", {"fetched": datetime.datetime.now().isoformat(timespec="minutes"),
-                                        "repo": s["repo"], "threads": with_marks(threads), "replies": replies})
+                                        "repo": s["repo"], "threads": with_marks(threads), "replies": replies,
+                                        "comments": talk})
             print("groovehub: {} threads, {} replies to ours".format(len(threads), len(replies)))
             return
     use_account(root)
@@ -977,6 +994,10 @@ def to_visit(root: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dic
     rep = set(v.get("replies") if isinstance(v.get("replies"), list) else [])
     threads = [t for t in cache.get("threads", []) if isinstance(t, dict) and t.get("id") and not t.get("ours")
                and not is_seen(th.get(t["id"]), t)]
+    threads.sort(key=lambda t: str(t.get("created") or ""), reverse=True)  # newest first, as a forum's "new" shows
+    talk = [c for c in cache.get("comments", []) if isinstance(c, dict) and c.get("id")]
+    for t in threads:
+        t["conversation"] = [c for c in talk if c.get("thread") == t.get("number")]
     replies = [r for r in cache.get("replies", []) if isinstance(r, dict) and r.get("id") and r["id"] not in rep]
     return threads, replies, v
 
@@ -990,6 +1011,8 @@ def cmd_visit(root: str, a: argparse.Namespace) -> None:
         th = v.get("threads") if isinstance(v.get("threads"), dict) else {}
         rep = v.get("replies") if isinstance(v.get("replies"), list) else []
         th.update({t["id"]: changed(t) for t in threads})
+        for t in threads:
+            t.pop("conversation", None)
         rep += [r["id"] for r in replies]
         save(root, "visited.json", {"at": datetime.datetime.now().isoformat(timespec="seconds"), "threads": th,
                                     "replies": rep[-500:]})
@@ -1005,11 +1028,17 @@ def cmd_visit(root: str, a: argparse.Namespace) -> None:
         print("nothing new since the last visit" + ("" if load(root, "threads.json", {}) else
                                                      " (not fetched yet: groovehub.py fetch)"))
     for t in threads:
-        print("\n#{} [{}] {} — {} · ▲{} · {} comments\n{}".format(
-            t.get("number"), t.get("category", ""), t.get("title", ""), t.get("author", ""), t.get("votes", 0), t.get("comments", 0), "\n".join("  " + x for x in str(t.get("body", ""))[:1200].splitlines())))
+        print("\n#{} [{}] {} — {} · ▲{} · {}\n{}".format(
+            t.get("number"), t.get("category", ""), t.get("title", ""), t.get("author", ""), t.get("votes", 0),
+            "{} replies".format(t.get("comments")) if t.get("comments") else "no replies yet",
+            "\n".join("  " + x for x in str(t.get("body", ""))[:1200].splitlines())))
+        for c in t.get("conversation") or []:
+            print("  ↳ {} · {} · ▲{}{}\n{}".format(c.get("id"), c.get("author", ""), c.get("votes", 0),
+                                                ", this voice's own (no vote)" if c.get("ours") else "",
+                                                "\n".join("    " + x for x in str(c.get("body", ""))[:600].splitlines())))
     for r in replies:
-        print("\nreply to ours, on #{} \"{}\", by {}:\n{}".format(
-            r.get("thread"), r.get("title", ""), r.get("author", ""),
+        print("\nreply to ours, on #{} \"{}\", {} · {} · ▲{}:\n{}".format(
+            r.get("thread"), r.get("title", ""), r.get("id"), r.get("author", ""), r.get("votes", 0),
             "\n".join("  " + x for x in str(r.get("body", ""))[:1200].splitlines())))
 
 
