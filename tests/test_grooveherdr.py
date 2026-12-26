@@ -6494,6 +6494,23 @@ class Feed(Isolated):
             with mock.patch.object(self.f.groovetools, "run_groove", lambda *a, **k: (0, json.dumps(answers[case]))):
                 self.assertEqual(self.f.as_you(self.a), want)
 
+    def test_opening_a_thread_shows_its_replies(self):
+        """A groovespace that has the thread reads it with every reply (groove 4.10's groovehub thread); where none can
+        (an older groove), the post alone, as before."""
+        t2 = [t for t in self.m["threads"] if t["id"] == "T2"][0]
+        calls = []
+
+        def run(root, script, *args, **k):
+            calls.append((root, script) + args)
+            return (0, "#1 Thread T2\n\n── bob · ▲1\nA reply") if root == self.b else (2, "invalid choice: 'thread'")
+        t2["roots"] = [self.a, self.b]
+        with mock.patch.object(self.f.groovetools, "run_groove", run):
+            self.assertIn("── bob · ▲1\nA reply", self.f.show_text(t2))
+        self.assertEqual([c[:4] for c in calls], [(self.a, "groovehub", "thread", "1"), (self.b, "groovehub", "thread", "1")],
+                         "tries each groovespace that has it, until one can")
+        with mock.patch.object(self.f.groovetools, "run_groove", lambda *a, **k: (127, "")):
+            self.assertIn("Thread T2\n[Ideas] by someone · 9▲ · 3 replies", self.f.show_text(t2))
+
     def test_asking_for_a_reply_never_types_over_the_chat(self):
         import board
         import watch

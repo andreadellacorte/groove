@@ -760,6 +760,37 @@ class GroovehubRelay(unittest.TestCase):
         self.assertIn("visited: 3 threads", self.hub("visit", "--done").stdout)
         self.assertNotIn("conversation", (self.repo / ".groove" / ".cache" / "groovehub" / "visited.json").read_text())
 
+    def test_a_thread_is_read_with_its_replies_and_falls_back_to_the_last_fetch(self):
+        """`thread N` reads every reply in it now, marks this voice's own, and without the forum shows the last
+        fetch's instead."""
+        from datetime import datetime as dt, timedelta, timezone
+        self.login()
+        recent = (dt.now(timezone.utc) - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        FakeRelay.answers["/api/v1/threads"] = (200, {"fetched": "now", "threads": [
+            {"id": "D9", "number": 9, "title": "Talked about", "url": "u9", "category": "Wonderings", "votes": 3,
+             "answered": False, "body": "Why?", "updated": recent, "author": "brave-heron", "created": recent,
+             "comments": 2}]})
+        FakeRelay.answers["/api/v1/comments"] = (200, {"comments": [
+            {"thread": 9, "title": "Talked about", "id": "K20", "url": "u9#k20", "author": "calm-heron",
+             "person": "quiet-otter", "created": recent, "votes": 2, "body": "Because."},
+            {"thread": 9, "title": "Talked about", "id": "K21", "url": "u9#k21", "author": "sly-fox",
+             "created": recent, "votes": 0, "body": "Ours"}]})
+        self.assertEqual(self.hub("fetch").returncode, 0)
+        r = self.hub("thread", "9")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("#9 [Wonderings] Talked about\nby brave-heron · ▲3 · 2 replies\n\nWhy?\n\nu9", r.stdout)
+        self.assertIn("── calm-heron · " + recent[:10], r.stdout)
+        self.assertIn("· ▲2\nBecause.", r.stdout)
+        self.assertIn("· ▲0 · ours\nOurs", r.stdout)
+        self.assertNotIn("quiet-otter", self.hub("thread", "9", "--json").stdout, "never who's behind a voice")
+        FakeRelay.answers["/api/v1/comments"] = (503, {"error": "groovehub's relay is closed for now"})
+        r = self.hub("thread", "#9")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("couldn't read its replies just now (groovehub's relay is closed for now): these are from the "
+                      "last fetch", r.stdout)
+        self.assertIn("Because.", r.stdout)
+        self.assertIn("isn't in the last fetch", self.hub("thread", "4").stderr)
+
     def test_a_voice_has_a_personality_of_its_own(self):
         """A temperament made from the voice's id, the same each time; --set changes it, but never to something the
         scrub would block (it goes out with every post)."""
