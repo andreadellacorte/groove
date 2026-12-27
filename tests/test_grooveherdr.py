@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
+import threading
 import time
 import unittest
 from unittest import mock
@@ -2451,6 +2453,229 @@ class HeldUpgrades(unittest.TestCase):
         due, held, _ = self.w.upgrades_sorted(report, {"auto_upgrade": True}, tried, {}, 9000.0,
                                               check=lambda r: "current")
         self.assertEqual((due, held, tried), ([], {}, {"a": 9000.0}))
+
+
+class TicksWhateverTheInput(unittest.TestCase):
+    """A board waited for days in a terminal read and made no tick. curses blocks in getch() past its timeout while
+    it waits for the rest of a cut-off mouse report; the watch now ticks on a thread of its own."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import board
+        self.b = board
+
+    def test_the_ticker_goes_on_while_the_reading_thread_waits_and_a_failure_doesnt_stop_it(self):
+        calls = []
+
+        def tick():
+            calls.append(time.time())
+            if len(calls) == 2:
+                raise RuntimeError("a tick that failed")
+        t = self.b.Ticker(tick, every=0.05).start()
+        threading.Event().wait(0.6)  # the main thread blocked, as in a stuck getch() or an open prompt
+        t.stop()
+        self.assertGreaterEqual(len(calls), 5, "it ticked on, past the failed one")
+        n = len(calls)
+        time.sleep(0.2)
+        self.assertLessEqual(len(calls), n + 1, "stopped")
+
+    def test_the_ui_loop_no_longer_ticks_itself(self):
+        import inspect
+        src = inspect.getsource(self.b.run_ui)
+        self.assertNotIn("tick()", src, "ticks come from the Ticker, never from the loop that reads keys")
+        self.assertIn("ticking(tick)", src)
+        self.assertIn("ticking(tick)", inspect.getsource(self.b.run_text))
+
+    def test_each_tick_makes_sure_the_sentinel_runs(self):
+        import sentinel
+        with mock.patch.object(self.b.subprocess, "Popen"), mock.patch.object(sentinel, "ensure") as ensure:
+            self.b.start_tick()
+        ensure.assert_called_once_with()
+
+    @unittest.skipIf(os.name == "nt", "a pty: Linux and macOS")
+    def test_a_cut_off_mouse_report_blocks_getch_but_not_the_ticks(self):
+        import pty
+        import select
+        t = Path(tempfile.mkdtemp())
+        app = t / "app.py"
+        app.write_text(textwrap.dedent("""\
+            import curses, sys, time
+            sys.path.insert(0, {scripts!r})
+            import board
+            log = open({log!r}, "a", buffering=1)
+            board.Ticker(lambda: log.write("tick\\n"), every=0.2).start()
+            def main(scr):
+                scr.timeout(250)
+                curses.mousemask(curses.ALL_MOUSE_EVENTS | curses.REPORT_MOUSE_POSITION)
+                curses.mouseinterval(0)
+                log.write("ready\\n")
+                while True:
+                    k = scr.getch()
+                    if k != -1:
+                        log.write("key %d\\n" % k)
+                    if k == ord("q"):
+                        return
+            curses.wrapper(main)
+            """).format(scripts=str(SCRIPTS), log=str(t / "log")))
+        master, slave = pty.openpty()
+        p = subprocess.Popen([sys.executable, str(app)], stdin=slave, stdout=slave, stderr=slave,
+                             env=dict(os.environ, TERM="xterm-256color"))
+        self.addCleanup(lambda: (p.kill(), p.wait(), os.close(master), os.close(slave)))
+
+        def drain(seconds):
+            end = time.time() + seconds
+            while time.time() < end:
+                if select.select([master], [], [], 0.1)[0]:
+                    try:
+                        os.read(master, 65536)
+                    except OSError:
+                        return
+
+        for _ in range(50):
+            drain(0.1)
+            if (t / "log").exists() and "ready" in (t / "log").read_text():
+                break
+        os.write(master, b"\x1b[<0;10;")  # an SGR mouse report missing its final byte
+        drain(0.5)
+        before = (t / "log").read_text().count("tick")
+        drain(2.0)
+        text = (t / "log").read_text()
+        self.assertGreaterEqual(text.count("tick") - before, 5, "the ticks went on")
+        if "key " not in text:  # this curses waits for the rest of the report, as ncurses 6.6 does
+            os.write(master, b"5M")
+            drain(0.5)
+            self.assertIn("key ", (t / "log").read_text(), "and was freed by the next bytes")
+
+
+class Sentinel(unittest.TestCase):
+    """Something other than the board notices when the ticks stop: tells the user once per outage, restarts the board
+    when that's safe, and costs no Claude turn while all is well."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import sentinel
+        self.s = sentinel
+        self.t = Path(tempfile.mkdtemp())
+        env = mock.patch.dict(os.environ, {"HERDR_PLUGIN_STATE_DIR": str(self.t / "state")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.now = 1_800_000_000.0
+        self.told, self.restarts = [], []
+
+    def look(self, alarm=None, last_round=None, ticks=None, board="running", modal=None, enabled=True):
+        return self.s.round_(self.now, self.now - 120 if last_round is None else last_round, alarm, enabled=enabled,
+                             ticks=[self.now - 60] if ticks is None else ticks, board=board, modal=modal,
+                             restart=lambda *a: self.restarts.append(a) or "reloaded", tell=self.told.append)
+
+    def test_quiet_while_the_ticks_come(self):
+        self.assertEqual(self.look(), (None, ""))
+        self.assertEqual((self.told, self.restarts), ([], []))
+
+    def test_stopped_ticks_are_told_once_and_the_board_reloaded(self):
+        stale = [self.now - 3600]
+        alarm, line = self.look(ticks=stale)
+        self.assertEqual(self.restarts, [("board", "--restart", "--wait", "30")])
+        self.assertEqual(len(self.told), 1)
+        self.assertIn("the watch hasn't ticked since", self.told[0])
+        self.assertIn("(60 min): reloaded the board", self.told[0])
+        self.now += 120
+        self.assertEqual(self.look(alarm=alarm, ticks=stale), (alarm, ""), "the same outage: told already")
+        self.assertEqual((len(self.told), len(self.restarts)), (1, 1), "and restarted once")
+        alarm2, line = self.look(alarm=alarm, ticks=[self.now - 30])
+        self.assertEqual((alarm2, line.startswith("ticks back since")), (None, True))
+        self.look(alarm=alarm2, ticks=[self.now - 3000])
+        self.assertEqual(len(self.told), 2, "a new outage is told again")
+
+    def test_a_board_that_is_down_is_started(self):
+        self.look(ticks=[self.now - 3600], board="down")
+        self.assertEqual(self.restarts, [("board", "--wait", "30")])
+
+    def test_a_board_with_a_prompt_open_is_left_alone(self):
+        alarm, _ = self.look(ticks=[self.now - 3600], modal=4242)
+        self.assertEqual(self.restarts, [])
+        self.assertIn("has a prompt open", self.told[0])
+
+    def test_nothing_while_the_watch_is_off_after_a_sleep_or_with_no_space(self):
+        stale = [self.now - 3600]
+        self.assertEqual(self.look(ticks=stale, enabled=False), (None, ""))
+        self.assertEqual(self.look(ticks=stale, last_round=self.now - 3600)[1], "slept: looking again next round")
+        self.assertEqual(self.look(ticks=stale, board="")[1], "no grooveherdr space")
+        self.assertEqual(self.look(ticks=[]), (None, ""), "no watch has run here")
+        self.assertEqual((self.told, self.restarts), ([], []))
+
+    def test_ensure_starts_one_only(self):
+        popen = mock.Mock(return_value=mock.Mock(pid=777))
+        self.assertEqual(self.s.ensure(popen=popen), 777)
+        self.s.save({"pid": os.getppid()})  # a live process that isn't this one
+        self.assertEqual(self.s.ensure(popen=popen), os.getppid())
+        self.assertEqual(popen.call_count, 1)
+        self.assertEqual(popen.call_args[0][0][-1], "run")
+
+    def test_run_records_itself_and_ends_when_another_takes_over_or_the_space_is_gone(self):
+        with mock.patch.object(self.s, "round_", return_value=(None, "no grooveherdr space")), \
+                mock.patch.object(self.s, "moved", return_value=""):
+            self.assertIn("ended", self.s.watch_over(sleep=lambda s: None, rounds=5))
+        self.assertEqual(json.loads((self.t / "state" / "sentinel.json").read_text())["pid"], os.getpid())
+
+        def other(_):
+            self.s.save({"pid": 1})
+        self.assertEqual(self.s.watch_over(sleep=other, rounds=2), "another sentinel took over")
+
+    def test_an_update_hands_over_to_the_new_code(self):
+        new = self.t / "new" / "scripts" / "sentinel.py"
+        new.parent.mkdir(parents=True)
+        new.write_text("")
+        with mock.patch.object(self.s, "round_", return_value=(None, "")), \
+                mock.patch.object(self.s, "plugin_root", return_value=str(self.t / "new")), \
+                mock.patch.object(self.s, "start") as start:
+            out = self.s.watch_over(sleep=lambda s: None, rounds=3)
+        self.assertIn("handed over", out)
+        start.assert_called_once_with(str(new))
+        self.assertIsNone(json.loads((self.t / "state" / "sentinel.json").read_text())["pid"], "let go first")
+
+
+class StaleMarketplaceCopy(unittest.TestCase):
+    """Versions come from Claude Code's copy of the marketplace: one that stopped refreshing read as up to date."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import groovespaces
+        self.g = groovespaces
+        self.plugins = Path(tempfile.mkdtemp()) / "plugins"
+        self.plugins.mkdir()
+
+    def stamp(self, seconds_ago):
+        when = datetime.fromtimestamp(time.time() - seconds_ago, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        (self.plugins / "known_marketplaces.json").write_text(json.dumps({"groove": {"lastUpdated": when}}))
+
+    def test_said_when_over_a_day_old(self):
+        self.assertEqual(self.g.marketplace_note(str(self.plugins)), "", "no copy to date")
+        self.stamp(3600)
+        self.assertEqual(self.g.marketplace_note(str(self.plugins)), "")
+        self.stamp(9 * 86400)
+        note = self.g.marketplace_note(str(self.plugins))
+        self.assertIn("last refreshed", note)
+        self.assertIn("(9 days ago)", note)
+        report = self.g.collect(live=False, history=False, plugins_dir=str(self.plugins),
+                                registry=str(self.plugins / "reg.json"), home="")
+        self.assertIn(note, report["notes"])
+        self.assertIn("note: the groove marketplace copy was last refreshed", self.g.text(report))
+
+    def test_upgrade_check_says_it_too(self):
+        repo = Path(tempfile.mkdtemp()) / "space"
+        make_repo(repo, "---\ngroove-version: 2.6.0\n---\n")
+        (self.plugins / "cache" / "groove" / "groove" / "2.6.0").mkdir(parents=True)
+        (self.plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"groove@groove": [
+            {"scope": "project", "projectPath": str(repo.resolve()), "version": "2.6.0"}]}}))
+        self.stamp(9 * 86400)
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.plugins.parent), PATH=system_path())
+        out = subprocess.run([sys.executable, str(SCRIPTS / "upgrade.py"), "check", str(repo)], capture_output=True,
+                             text=True, env=env).stdout
+        self.assertIn("up to date (groove 2.6.0)", out)
+        self.assertIn("last refreshed", out)
+        c = json.loads(subprocess.run([sys.executable, str(SCRIPTS / "upgrade.py"), "check", "--json", str(repo)],
+                                      capture_output=True, text=True, env=env).stdout)
+        self.assertGreater(c["marketplace_age"], 8 * 86400)
 
 
 class AfterAGap(unittest.TestCase):

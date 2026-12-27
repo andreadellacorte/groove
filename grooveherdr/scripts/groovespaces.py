@@ -357,6 +357,22 @@ def marketplace_age(plugins_dir, name=MARKETPLACE, now=None):
     return (now or time.time()) - when
 
 
+STALE_COPY = 24 * 3600  # seconds: past this, versions read from the marketplace copy come with its age 
+
+
+def marketplace_note(plugins_dir, now=None):
+    """A line saying how old Claude Code's copy of the groove marketplace is, when that's over a day: every
+    `behind` and `up to date` is measured against it, and a copy that stopped refreshing read as up to date for
+    days. "" when it's fresh, or when there's no copy to date."""
+    age = marketplace_age(plugins_dir, now=now)
+    if age is None or age < STALE_COPY:
+        return ""
+    import time
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime((now or time.time()) - age))
+    return ("the groove marketplace copy was last refreshed {} ({:.0f} days ago): versions may be newer than shown; "
+            "`claude plugin marketplace update groove` refreshes it").format(when, age / 86400)
+
+
 def latest_release(repo):
     """The newest vX.Y.Z tag of a GitHub repository, from one `git ls-remote` (no auth, a few hundred bytes), or ""."""
     if os.environ.get("GROOVEHERDR_NO_REMOTE") == "1" or not repo:
@@ -626,7 +642,8 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
         "grooveherdr": own_versions(plugins_dir, herdr_plugins),
         "registry": registry,
         "forgotten": sorted(gone),
-        "notes": notes,
+        "marketplace_age": marketplace_age(plugins_dir),
+        "notes": notes + [n for n in [marketplace_note(plugins_dir)] if n],
     }
 
 

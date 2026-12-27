@@ -105,10 +105,17 @@ def check(root):
     return {"root": root, "groove_version": have, "plugin_installed": installed, "plugin_available": available,
             "target": newest, "behind": behind, "ahead": ahead, "clean": code == 0 and not out,
             "status_ok": code == 0, "dirty": out.splitlines()[:8], "dirty_count": len(out.splitlines()),
-            "migrations": [{"to": to, "file": f} for to, f in pending], "scope": scope_of(root)}
+            "migrations": [{"to": to, "file": f} for to, f in pending], "scope": scope_of(root),
+            "marketplace_age": groovespaces.marketplace_age(plugins_dir()),
+            "marketplace_note": groovespaces.marketplace_note(plugins_dir())}
 
 
 def describe(c):
+    text = describe_versions(c)
+    return text + "\n" + c["marketplace_note"] if c.get("marketplace_note") else text
+
+
+def describe_versions(c):
     if c.get("ahead"):
         return ("{}: groove-version {} is newer than any groove on this machine ({}): nothing to upgrade from here "
                 "until `claude plugin marketplace update groove` brings a newer one").format(

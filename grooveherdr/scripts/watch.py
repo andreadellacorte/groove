@@ -26,7 +26,8 @@
                next sleep, then sent again at the next dark wake. The next tick, if the computer is still awake,
                acts as usual (#99).
   status       whether the watch loop is running (a check in the last few minutes), whether this pane is
-               the grooveherdr session's, and the upgrades snoozed or held, and why.
+               the grooveherdr session's, whether the sentinel runs (sentinel.py: it notices when the ticks stop),
+               and the upgrades snoozed or held, and why.
   ensure-loop  make sure the watch runs: the board runs `tick`, so this makes sure the board runs (`space.py board`),
                with no Claude turn. restart_herdr.py and `space.py open` run it. --wait, --since and --later are kept
                for older callers.
@@ -1083,11 +1084,16 @@ def cmd_status(a):
     state = load(snapshot_path(), {})
     snoozed = {t: s for t, s in (state.get("snoozed") or {}).items() if is_snoozed({t: s}, t, now)}
     held = state.get("held") or {}
+    try:
+        import sentinel
+        guard = {"running": bool(sentinel.running()), "alarm": (load(sentinel.state_path(), {}) or {}).get("alarm")}
+    except Exception:
+        guard = {"running": False, "alarm": None}
     out = {"loop": groovespaces.watch_state(), "last_check": ticks[-1] if ticks else None,
            "enabled": settings()["enabled"], "coordinator_pane": pane,
            "here": bool(pane) and os.environ.get("HERDR_PANE_ID") == pane,
            "state": groovespaces.state_dir(), "settings": settings_path(), "snoozed": snoozed,
-           "held": held, "keep_awake": settings()["keep_awake"]}
+           "held": held, "sentinel": guard, "keep_awake": settings()["keep_awake"]}
     if a.json:
         print(json.dumps(out, indent=2))
     else:
@@ -1100,6 +1106,10 @@ def cmd_status(a):
             print("snoozed: {} {}{}".format(t, "until " + time.strftime("%Y-%m-%d %H:%M", time.localtime(s["until"]))
                                            if s.get("until") else "until unsnoozed",
                                            " ({})".format(s["note"]) if s.get("note") else ""))
+        print("sentinel: {}{}".format("running" if guard["running"] else "not running (the board's next tick starts it)",
+                                      "; last alarm {}: {}".format(time.strftime("%Y-%m-%d %H:%M", time.localtime(
+                                          guard["alarm"]["at"])), guard["alarm"].get("action", ""))
+                                      if guard.get("alarm") else ""))
         for t, h in sorted(held.items()):
             print("upgrade held since {}: {}".format(time.strftime("%Y-%m-%d %H:%M", time.localtime(h.get("since") or now)),
                                                      describe_hold(t, h)))

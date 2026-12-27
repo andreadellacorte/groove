@@ -4,6 +4,19 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-27
+
+**Upgrading:** nothing to migrate. The sentinel starts with the board's first tick after the update; press `R` on the board (or `space.py board --restart`) to load the new board.
+
+### 🐞 Fixes
+
+- **A board stuck on its input no longer stops the watch.** A board waited for days in a terminal read and made no tick: curses blocks in `getch()` past its timeout while it waits for the rest of a cut-off mouse report (reproduced with ncurses 6.6 and an SGR report missing its final byte), and an open prompt or a peek waits for a key. The watch now ticks on a thread of its own, whatever the input does.
+
+### ✨ New
+
+- **A sentinel notices when the ticks stop.** `scripts/sentinel.py` is a small process the board keeps running, and it keeps an eye on the board in turn. When the watch hasn't ticked for 6 minutes, it notifies the user once per outage and reloads the board (`space.py board --restart`, whose `R` also frees a stuck read), or starts it if it's down. It leaves a board with a prompt open alone, and says so. It does nothing while the watch is off or just after the computer slept, and it hands over to the new code after an update. It's the same standard-library Python on Linux, macOS and Windows: no system service to install, and no Claude turn. `watch.py status` shows it.
+- **Versions say how old the marketplace copy is.** `groovespaces.py` (a note) and `upgrade.py check` (a line, and `marketplace_age` in `--json`) say when Claude Code's copy of the groove marketplace was last refreshed, once that's over a day ago. A copy that had stopped refreshing read as "up to date".
+
 ## [0.41.0] - 2026-12-27
 
 **Upgrading:** nothing to migrate. The watch's state gains a `held` key on its first check.

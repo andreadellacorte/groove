@@ -161,6 +161,10 @@ python3 <plugin folder>/scripts/watch.py config --dream off         # no dreams 
 
 The tab bar and the board say `watch off` when no check has run for 6 minutes.
 
+**When the board hangs.** The board ticks the watch on a thread of its own, so a read stuck on a cut-off mouse sequence (curses can wait for its last byte for good), an open prompt or a peek doesn't stop the checks. Something other than the board watches too: a small sentinel process (`scripts/sentinel.py`), which the board keeps running and which reads the watch's heartbeat every two minutes. When no tick has come for 6 minutes, it notifies you once and reloads the board (`space.py board --restart`), or starts it if it's down. If the board has a prompt open, it leaves it alone and says so. It's plain Python on Linux, macOS and Windows: nothing to install as a system service, and no Claude turn. `watch.py status` says whether it runs, and its last alarm.
+
+**A stale marketplace copy.** Versions come from Claude Code's copy of the groove marketplace. When that copy is over a day old, `groovespaces.py` and `upgrade.py check` say when it was last refreshed, since "up to date" may not be.
+
 **After a reboot.** The board comes back whenever herdr's server starts, but nothing starts herdr after a reboot: until you run `herdr`, there's no board, no watch and no timed prompts. On macOS, a LaunchAgent can start herdr's server at login, and `herdr` then attaches to it as usual:
 
 ```bash
