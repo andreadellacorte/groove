@@ -5,7 +5,9 @@ started with until they restart or resume, so it doesn't wait for them to be idl
 changes repo state, so it stays with /grooveherdr:upgrade, its idle gate and the user's say-so.
 
   check <groovespace> [--json]   what an upgrade would do: the versions, whether the tree is clean, and the
-                                 migrations between the repo's groove-version and the newest groove
+                                 migrations between the repo's groove-version and the newest groove. A repo whose
+                                 groove-version is newer than any groove here (upgraded on another machine) is
+                                 `ahead`, not behind: an upgrade from here would lower it
   apply <groovespace> [--dry-run]
                                  the no-migration upgrade. Refuses (exit 3) when a migration is pending, and
                                  (exit 2) when the tree isn't clean, so the commit holds nothing but the upgrade
@@ -94,14 +96,23 @@ def check(root):
     code, out = run(["git", "-C", root, "status", "--porcelain"], timeout=30)
     newest = max([v for v in (installed, available) if v] or [""], key=groovespaces.version_tuple)
     pending = migrations(path, have, newest) if newest else []
-    behind = bool(newest) and (groovespaces.version_tuple(have or "0.0.0") < groovespaces.version_tuple(newest)
-                               or groovespaces.version_tuple(installed or "0.0.0") < groovespaces.version_tuple(newest))
+    # a repo upgraded on another machine can be newer than any groove this machine has: no upgrade from here, which
+    # would lower its groove-version, until this machine's marketplace has caught up
+    ahead = bool(newest and have) and groovespaces.version_tuple(have) > groovespaces.version_tuple(newest)
+    behind = bool(newest) and not ahead and (
+        groovespaces.version_tuple(have or "0.0.0") < groovespaces.version_tuple(newest)
+        or groovespaces.version_tuple(installed or "0.0.0") < groovespaces.version_tuple(newest))
     return {"root": root, "groove_version": have, "plugin_installed": installed, "plugin_available": available,
-            "target": newest, "behind": behind, "clean": code == 0 and not out, "dirty": out.splitlines()[:8],
+            "target": newest, "behind": behind, "ahead": ahead, "clean": code == 0 and not out,
+            "status_ok": code == 0, "dirty": out.splitlines()[:8], "dirty_count": len(out.splitlines()),
             "migrations": [{"to": to, "file": f} for to, f in pending], "scope": scope_of(root)}
 
 
 def describe(c):
+    if c.get("ahead"):
+        return ("{}: groove-version {} is newer than any groove on this machine ({}): nothing to upgrade from here "
+                "until `claude plugin marketplace update groove` brings a newer one").format(
+                    c["root"], c["groove_version"], c["target"])
     if not c["behind"]:
         return "{}: up to date (groove {})".format(c["root"], c["groove_version"] or "?")
     lines = ["{}: groove {} → {} (plugin installed {})".format(c["root"], c["groove_version"] or "?", c["target"],
@@ -128,6 +139,9 @@ def apply(root, dry_run=False):
         print(describe(c))
         return 2
     old, new = c["groove_version"], c["target"]
+    if old and groovespaces.version_tuple(old) > groovespaces.version_tuple(new):
+        print("✗ groove-version is {}, newer than groove {}: not lowering it".format(old, new))
+        return 1
     if dry_run:
         print("would: claude plugin update groove@groove --scope {} (in {}); groove-version {} → {}; commit "
               ".groove/index.md".format(c["scope"], root, old or "?", new))

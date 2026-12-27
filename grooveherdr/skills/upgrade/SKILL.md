@@ -69,6 +69,7 @@ After an upgrade with no migration, sessions running in that groovespace keep th
 The watch's `upgrade due` lines ask for this, with auto-upgrade on: the default, unless the user turned it off (`watch.py config --auto-upgrade off`, or "stop upgrading on your own"). It's the same steps with no questions, and stricter about when to stop:
 
 - **No migration due, a clean tree:** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade.py" apply <groovespace>` straight away, even while its agents work: a session that runs all the time would otherwise never pass. Log it in today's daily log, and notify once that it's done, naming the sessions still on the old groove (below) and offering to reload the idle ones.
+- **The watch checks first.** It wakes you for a groovespace only when `upgrade.py check` finds a clean tree and no migration; a held one starts no turn, and the watch notifies the user once per hold. The checks below still apply: the tree can change between the tick and your turn, and the user can run `--auto` by hand.
 - **Stop and notify instead of upgrading a groovespace** (`herdr notification show "grooveherdr" --body "<what needs deciding> · <groovespace>" --sound request`):
   - when its tree isn't clean;
   - when `upgrade.py check` lists a migration. A migration changes repo state, which the user decides, so it waits for them and for idle agents.

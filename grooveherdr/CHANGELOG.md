@@ -4,6 +4,22 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-27
+
+**Upgrading:** nothing to migrate. The watch's state gains a `held` key on its first check.
+
+### 🔧 Changes
+
+- **A held upgrade no longer wakes the grooveherdr every hour.** The tick sent `upgrade-due <target>` for every target behind, once an hour, even when the upgrade couldn't go ahead: the session woke, found the same hold and stopped, and each wake read the whole conversation again. Now the tick asks `upgrade.py check` first, with no Claude turn, and wakes the session for a groovespace only when its tree is clean and no migration is pending.
+  - A held upgrade starts no turn. The user gets one herdr notification per hold, saying what's in the way and where. A dirty tree whose files change is the same hold; a new reason or a new target version is a new one.
+  - Once the hold clears, the next tick has the upgrade due straight away, without waiting out the hour.
+  - `watch.py status` lists what's held, since when and why; `watch.py check` prints a new hold as `upgrade held: …`.
+  - If the check itself fails, the upgrade is due as before. Snoozes, `--auto-upgrade off` and grooveherdr's own upgrades work as they did.
+
+### 🐞 Fixes
+
+- **A repo upgraded on another machine is no longer behind, and never lowered.** A groovespace whose `groove-version` is newer than any groove this machine has (4.9.0 against 3.1.0) was listed as needing `plugin 3.0.0 → 3.1.0`, and `upgrade.py apply` would have written `groove-version: 3.1.0` over 4.9.0. It's now `ahead`: `groovespaces.py` says so instead of listing it as behind, `upgrade.py check` doesn't count it as behind, and `apply` refuses to lower a `groove-version`.
+
 ## [0.40.4] - 2026-12-22
 
 **Upgrading:** nothing to migrate.

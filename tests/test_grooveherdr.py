@@ -2304,6 +2304,155 @@ class AutoUpgrade(unittest.TestCase):
         self.assertEqual(again.strip().splitlines()[0], "no change", "tried a moment ago: not due again yet")
 
 
+class HeldUpgrades(unittest.TestCase):
+    """A due upgrade that can't go ahead (the tree not clean, a migration pending) starts no turn: the script finds out,
+    the user is told once per hold, `status` lists it, and the upgrade is due as soon as the hold clears. One untracked
+    file used to wake the grooveherdr every hour for nothing."""
+
+    MIGRATIONS = "| From | To | File | Description |\n|---|---|---|---|\n| 0.1.0 | 1.0.0 | a.md | x |\n{extra}"
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import watch
+        self.w = watch
+        self.t = Path(tempfile.mkdtemp())
+        self.repo = self.t / "space"
+        make_repo(self.repo, "---\ngroove-version: 2.5.0\n---\n")
+        plugins = self.t / "claude" / "plugins"
+        self.cache = plugins / "cache" / "groove" / "groove" / "2.6.0"
+        (self.cache / "migrations").mkdir(parents=True)
+        self.migrations("")
+        (plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"groove@groove": [
+            {"scope": "project", "projectPath": str(self.repo.resolve()), "version": "2.5.0"}]}}))
+        (self.t / "cfg").mkdir()
+        env = mock.patch.dict(os.environ, {"HERDR_PLUGIN_STATE_DIR": str(self.t / "state"),
+                                           "HERDR_PLUGIN_CONFIG_DIR": str(self.t / "cfg"),
+                                           "CLAUDE_CONFIG_DIR": str(self.t / "claude")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.report_file = self.t / "report.json"
+        self.report_file.write_text(json.dumps({
+            "groovespaces": [{"name": "space", "path": str(self.repo.resolve()), "agents_detail": [],
+                              "needs_upgrade": ["plugin 2.5.0 → 2.6.0"]}], "other_agents": []}))
+
+    def migrations(self, extra):
+        (self.cache / "migrations" / "index.md").write_text(self.MIGRATIONS.format(extra=extra))
+
+    def check(self):
+        """One check as the tick runs it (with --notify), returning it and the notifications it sent."""
+        with mock.patch.object(self.w, "herdr", return_value=(0, {})) as herdr:
+            r = self.w.run_check(str(self.report_file), notify=True)
+        return r, [c[0][4] for c in herdr.call_args_list if c[0][:2] == ("notification", "show")]
+
+    def state(self):
+        return json.loads((self.t / "state" / "watch.json").read_text())
+
+    def test_the_script_says_whether_it_can_go_ahead(self):
+        root = str(self.repo.resolve())
+        self.assertIsNone(self.w.hold_of(root), "clean, no migration: it goes ahead")
+        (self.repo / "notes.txt").write_text("x")
+        h = self.w.hold_of(root)
+        self.assertEqual((h["reasons"], h["target"], h["dirty"], h["key"]), (["dirty"], "2.6.0", ["?? notes.txt"],
+                                                                             "dirty@2.6.0"))
+        self.migrations("| 2.5.0 | 2.6.0 | b.md | y |\n")
+        h = self.w.hold_of(root)
+        self.assertEqual((h["reasons"], h["migrations"]), (["migration", "dirty"], ["2.6.0"]))
+        self.assertIn("a migration is pending (2.6.0)", self.w.describe_hold("space", h))
+        self.assertIn("the tree isn't clean (?? notes.txt)", self.w.describe_hold("space", h))
+        with self.assertRaises(ValueError):
+            self.w.hold_of(str(self.t / "nowhere"))
+
+    def test_a_held_upgrade_wakes_nothing_and_is_told_once(self):
+        (self.repo / "notes.txt").write_text("x")
+        r, told = self.check()
+        self.assertEqual(r["due"], [], "held: no turn")
+        self.assertEqual(len(told), 1, told)
+        self.assertIn("upgrade held: space → groove 2.6.0: the tree isn't clean (?? notes.txt)", told[0])
+        self.assertIn(str(self.repo.resolve()), told[0], "and where")
+        (self.repo / "more.txt").write_text("y")
+        r, told = self.check()
+        self.assertEqual((r["due"], told), ([], []), "its files changed: the same hold, told already")
+        self.migrations("| 2.5.0 | 2.6.0 | b.md | y |\n")
+        r, told = self.check()
+        self.assertEqual(r["due"], [])
+        self.assertEqual(len(told), 1, "a new reason is a new hold")
+        self.assertIn("a migration is pending", told[0])
+        self.assertEqual(self.state()["held"]["space"]["key"], "migration+dirty@2.6.0")
+
+    def test_a_cleared_hold_is_due_straight_away(self):
+        (self.repo / "notes.txt").write_text("x")
+        self.check()
+        state = self.state()
+        state["upgrades"]["space"] = time.time() - 60  # tried a minute ago: the hour would say not yet
+        (self.t / "state" / "watch.json").write_text(json.dumps(state))
+        (self.repo / "notes.txt").unlink()
+        r, told = self.check()
+        self.assertEqual((r["due"], told), (["space"], []))
+        self.assertNotIn("space", self.state()["held"])
+        r, _ = self.check()
+        self.assertEqual(r["due"], [], "woken for once: then hourly, as before")
+
+    def test_status_shows_what_is_held_and_why(self):
+        (self.repo / "notes.txt").write_text("x")
+        self.check()
+        out = subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "status"], capture_output=True, text=True,
+                             env=os.environ).stdout
+        self.assertRegex(out, r"upgrade held since \d{4}-\d\d-\d\d \d\d:\d\d: space → groove 2.6.0: the tree isn't clean")
+        data = json.loads(subprocess.run([sys.executable, str(SCRIPTS / "watch.py"), "status", "--json"],
+                                         capture_output=True, text=True, env=os.environ).stdout)
+        self.assertEqual(data["held"]["space"]["reasons"], ["dirty"])
+
+    def test_a_failed_check_wakes_as_before(self):
+        report = {"groovespaces": [{"name": "a", "path": "/x", "needs_upgrade": ["x"]}]}
+        boom = mock.Mock(side_effect=RuntimeError("git status failed"))
+        due, held, fresh = self.w.upgrades_sorted(report, {"auto_upgrade": True}, {}, {}, 10000.0, check=boom)
+        self.assertEqual((due, held, fresh), (["a"], {}, []))
+        due, _, _ = self.w.upgrades_sorted(report, {"auto_upgrade": True}, {}, {"a": {"key": "dirty@2"}}, 10000.0,
+                                           check=boom)
+        self.assertEqual(due, ["a"], "a held one too")
+
+    def test_snoozes_auto_upgrade_off_and_grooveherdr_still_work(self):
+        report = {"groovespaces": [{"name": "a", "path": "/a", "needs_upgrade": ["x"]},
+                                   {"name": "b", "path": "/b", "needs_upgrade": ["x"]}],
+                  "grooveherdr": {"behind": ["herdr side 0.4.0 → 0.4.1"]}}
+        hold = {"reasons": ["dirty"], "target": "2", "key": "dirty@2"}
+        asked = []
+        check = lambda root: asked.append(root) or dict(hold)  # noqa: E731
+        now = 100000.0
+        due, held, fresh = self.w.upgrades_sorted(report, {"auto_upgrade": True}, {}, {}, now,
+                                                  {"a": {"until": None}}, check=check)
+        self.assertEqual((due, sorted(held), fresh, asked), (["grooveherdr"], ["b"], ["b"], ["/b"]),
+                         "a snoozed target isn't checked; grooveherdr goes ahead unchecked")
+        held["a"] = dict(hold, notified="dirty@2")
+        asked.clear()
+        due, held2, fresh = self.w.upgrades_sorted(report, {"auto_upgrade": True}, {}, held, now,
+                                                   {"a": {"until": None}}, check=check)
+        self.assertEqual((fresh, held2["a"]["notified"], asked), ([], "dirty@2", ["/b"]),
+                         "snoozed, its hold is kept and not told again")
+        self.assertEqual(self.w.upgrades_sorted(report, {"auto_upgrade": False}, {}, held, now, check=check),
+                         ([], {}, []), "auto-upgrade off: nothing due, nothing held")
+        gone = {"groovespaces": [{"name": "b", "path": "/b", "needs_upgrade": []}]}
+        self.assertEqual(self.w.upgrades_sorted(gone, {"auto_upgrade": True}, {}, held, now, check=check)[1], {},
+                         "no longer behind: no longer held")
+
+    def test_a_new_target_version_is_a_new_hold(self):
+        report = {"groovespaces": [{"name": "a", "path": "/a", "needs_upgrade": ["x"]}]}
+        before = {"a": {"reasons": ["dirty"], "target": "2", "key": "dirty@2", "since": 5.0, "notified": "dirty@2"}}
+        h3 = {"reasons": ["dirty"], "target": "3", "key": "dirty@3"}
+        _, held, fresh = self.w.upgrades_sorted(report, {"auto_upgrade": True}, {}, before, 900.0, check=lambda r: h3)
+        self.assertEqual((fresh, held["a"]["since"], held["a"]["notified"]), (["a"], 900.0, None))
+        _, held, fresh = self.w.upgrades_sorted(report, {"auto_upgrade": True}, {}, before, 900.0,
+                                                check=lambda r: dict(before["a"], dirty=["?? other"]))
+        self.assertEqual((fresh, held["a"]["since"]), ([], 5.0), "same reason and version: the same hold")
+
+    def test_nothing_to_upgrade_from_here_is_asked_hourly(self):
+        report = {"groovespaces": [{"name": "a", "path": "/a", "needs_upgrade": ["x"]}]}
+        tried = {}
+        due, held, _ = self.w.upgrades_sorted(report, {"auto_upgrade": True}, tried, {}, 9000.0,
+                                              check=lambda r: "current")
+        self.assertEqual((due, held, tried), ([], {}, {"a": 9000.0}))
+
+
 class AfterAGap(unittest.TestCase):
     """#162: herdr wasn't started for two days after a reboot. The board was down, and the timed prompts, a weekly
     one too, the briefs and closes and keep-alive went undone, with nobody told. The first tick that acts after a
@@ -4864,6 +5013,40 @@ class Upgrade(unittest.TestCase):
         self.assertIn("tree not clean", r.stdout)
         self.assertFalse((self.t / "claude.log").exists(), "nothing was updated")
         self.assertIn("groove-version: 2.5.0", (self.repo / ".groove" / "index.md").read_text())
+
+
+class AheadOfThisMachine(unittest.TestCase):
+    """A repo upgraded on another machine (groove-version 4.9.0) where this machine's groove is older (3.1.0): not
+    behind, and an upgrade from here must not lower its groove-version."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        self.t = Path(tempfile.mkdtemp())
+        self.repo = self.t / "space"
+        make_repo(self.repo, "---\ngroove-version: 4.9.0\n---\n")
+        self.plugins = self.t / "claude" / "plugins"
+        (self.plugins / "cache" / "groove" / "groove" / "3.1.0" / "migrations").mkdir(parents=True)
+        (self.plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"groove@groove": [
+            {"scope": "project", "projectPath": str(self.repo.resolve()), "version": "3.0.0"}]}}))
+        self.env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.t / "claude"), PATH=system_path())
+
+    def up(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPTS / "upgrade.py")] + list(args) + [str(self.repo)],
+                              capture_output=True, text=True, env=self.env)
+
+    def test_not_behind_and_never_lowered(self):
+        c = json.loads(self.up("check", "--json").stdout)
+        self.assertEqual((c["behind"], c["ahead"]), (False, True))
+        self.assertIn("newer than any groove on this machine", self.up("check").stdout)
+        r = self.up("apply")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("groove-version: 4.9.0", (self.repo / ".groove" / "index.md").read_text())
+
+    def test_groovespaces_doesnt_list_it_as_behind(self):
+        import groovespaces
+        st = groovespaces.status(str(self.repo.resolve()), str(self.plugins), [], {})
+        self.assertEqual(st["needs_upgrade"], [], "no plugin 3.0.0 → 3.1.0 for a repo at 4.9.0")
+        self.assertIn("4.9.0 is newer than groove here (3.1.0)", st["ahead"])
 
 
 class Snooze(unittest.TestCase):

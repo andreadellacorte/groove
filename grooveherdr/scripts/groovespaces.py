@@ -456,7 +456,9 @@ def status(root, plugins_dir, panes, labels, home=""):
             agents[s] += 1
     spaces = sorted({labels.get(p.get("workspace_id"), p.get("workspace_id", "?")) for p in mine})
     behind = []
-    if available and installed and version_tuple(installed) < version_tuple(available):
+    # upgraded on another machine past any groove this machine has: not behind, only this machine's marketplace is
+    ahead = bool(repo_version and available) and version_tuple(repo_version) > version_tuple(available)
+    if not ahead and available and installed and version_tuple(installed) < version_tuple(available):
         behind.append("plugin {} → {}".format(installed, available))
     if repo_version and installed and version_tuple(repo_version) < version_tuple(installed):
         behind.append("repo state {} → {} (/groove:admin-update)".format(repo_version, installed))
@@ -473,6 +475,8 @@ def status(root, plugins_dir, panes, labels, home=""):
         "plugin_available": available,
         "plugin_available_path": available_path,
         "needs_upgrade": behind,
+        "ahead": "groove-version {} is newer than groove here ({}): refresh the marketplace".format(
+            repo_version, available) if ahead else "",
         "task_store": store,
         "tasks": counts,
         "daily_log_today": os.path.isfile(log),
@@ -522,6 +526,8 @@ def text(report):
         lines.append("  " + ", ".join(extras))
         for b in g["needs_upgrade"]:
             lines.append("  ⚠ " + b)
+        if g.get("ahead"):
+            lines.append("  ⚠ " + g["ahead"])
     for b in (report.get("grooveherdr") or {}).get("behind", []):
         lines.append("")
         lines.append("grooveherdr ⚠ " + b + " (/grooveherdr:upgrade grooveherdr)")
