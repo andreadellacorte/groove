@@ -15,7 +15,7 @@ from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from helpers import ROOT, frontmatter, locale_encoded
+from helpers import ROOT, SYSTEM_PATH, frontmatter, locale_encoded
 
 # Never the real herdr. These tests fake it with stand-ins named `herdr` put first on PATH (make_stub). Before they
 # were Python with an .exe launcher on Windows, the sh ones couldn't run there, the real herdr ran instead, and in a
@@ -62,7 +62,7 @@ def system_path():
     """A PATH with the system's own commands but no herdr or claude: /usr/bin:/bin, or on Windows the folders git and
     this Python are in."""
     if os.name != "nt":
-        return "/usr/bin:/bin"
+        return SYSTEM_PATH  # /usr/bin:/bin, without herdr, claude and the like where they're installed there
     return os.pathsep.join(sorted({os.path.dirname(shutil.which("git") or "git"), os.path.dirname(sys.executable)}))
 
 
@@ -2304,6 +2304,19 @@ class AutoUpgrade(unittest.TestCase):
         self.assertNotIn("change", out, "nothing else changed")
         again = subprocess.run(check, capture_output=True, text=True, env=env).stdout
         self.assertEqual(again.strip().splitlines()[0], "no change", "tried a moment ago: not due again yet")
+
+
+class NoRealHerdr(unittest.TestCase):
+    """A test's "system" PATH holds none of the user's CLIs, even where herdr is installed in /usr/bin: one test found
+    the real herdr there and opened a real space, and doctor's tests checked the machine's herdr."""
+
+    def test_the_system_path_has_no_herdr_or_claude(self):
+        for name in ("herdr", "claude", "backlog"):
+            self.assertIsNone(shutil.which(name, path=system_path()), name)
+        self.assertIsNotNone(shutil.which("git", path=system_path()))
+
+    def test_no_test_reaches_a_herdr_server(self):
+        self.assertFalse(os.path.exists(os.environ["HERDR_SOCKET_PATH"]), "the module's socket has no server")
 
 
 class HeldUpgrades(unittest.TestCase):
@@ -6098,8 +6111,10 @@ class NewSpace(unittest.TestCase):
                         GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", EMAIL="", GIT_CONFIG_COUNT="1",
                         GIT_CONFIG_KEY_0="user.useConfigOnly", GIT_CONFIG_VALUE_0="true")
         for k in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
-                  "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJECT_DIR", "HERDR_SOCKET_PATH"):
+                  "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJECT_DIR"):
             self.env.pop(k, None)
+        # the module's socket with no server behind it: a herdr found anyway can't reach the real one
+        self.env["HERDR_SOCKET_PATH"] = os.environ["HERDR_SOCKET_PATH"]
 
     def world(self, w):
         (self.bin / "world.json").write_text(json.dumps(w))

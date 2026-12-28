@@ -20,8 +20,32 @@ SESSION_START = HOOKS / "session-start.py"
 
 # A PATH with the system's tools and none of the user's CLIs (backlog, herdr, npm): on Windows, the folders git, sh and
 # this Python live in.
-SYSTEM_PATH = "/usr/bin:/bin" if os.name != "nt" else os.pathsep.join(
-    dict.fromkeys(os.path.dirname(p) for p in (shutil.which("git"), shutil.which("sh"), sys.executable) if p))
+USER_CLIS = ("herdr", "backlog", "npm", "claude", "gh")
+
+
+def system_path():
+    """/usr/bin:/bin, unless one of the user's CLIs is installed there (herdr is, from some packages): then a folder of
+    links to everything in them but those, so no test reaches the machine's own herdr or claude."""
+    if os.name == "nt":
+        return os.pathsep.join(
+            dict.fromkeys(os.path.dirname(p) for p in (shutil.which("git"), shutil.which("sh"), sys.executable) if p))
+    dirs = ["/usr/bin", "/bin"]
+    if not any(os.path.exists(os.path.join(d, c)) for d in dirs for c in USER_CLIS):
+        return ":".join(dirs)
+    folder = tempfile.mkdtemp(prefix="groove-system-path-")
+    for d in dirs:
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for name in names:
+            link = os.path.join(folder, name)
+            if name not in USER_CLIS and not os.path.lexists(link):
+                os.symlink(os.path.join(d, name), link)
+    return folder
+
+
+SYSTEM_PATH = system_path()
 
 def locale_encoded(text):
     """The subprocess calls with text=True and the open() calls of text files in Python source that leave the encoding
