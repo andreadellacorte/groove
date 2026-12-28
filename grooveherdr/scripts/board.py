@@ -35,6 +35,10 @@ shows it), closes only after you type `close`. The grooveherdr's own space, chat
 from closing and `m`, the board never types into anything.
 While a prompt or a confirmation is open, the board keeps its pid in <state dir>/board-modal, so `space.py board
 --restart` doesn't send its reload key into what you're typing.
+The watch ticks on a thread of its own (Ticker), never in the loop that reads keys: curses can block in getch() past
+its timeout, for good, while it waits for the rest of a cut-off mouse report (ncurses 6.6 does with an SGR report
+missing its final byte), and a prompt or a peek waits for a key. A board stuck like that made no tick for days.
+Each tick also makes sure the sentinel runs (sentinel.py), which notices when the ticks stop all the same.
 
 Usage: board.py [--once] [--json] [--report FILE] [--interval SECONDS]
   --once      print the board as plain text and exit (also used when there is no terminal)
@@ -50,6 +54,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -626,6 +631,41 @@ def start_tick():
                               "tick"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, **procs.detached())
     except Exception:
         pass
+    try:  # the sentinel notices when these ticks stop (a hung or gone board): the board keeps it running
+        import sentinel
+        sentinel.ensure()
+    except Exception:
+        pass
+
+
+class Ticker(object):
+    """`tick` every `every` seconds on a daemon thread, the first at once, whatever the thread reading keys does: a
+    blocked getch(), an open prompt, a peek. A tick that fails is the next tick's business. stop() ends it."""
+
+    def __init__(self, tick, every=None):
+        self.tick, self.every = tick, groovespaces.WATCH_EVERY if every is None else every
+        self.stopped = threading.Event()
+        self.thread = threading.Thread(target=self.run, name="grooveherdr-tick", daemon=True)
+
+    def start(self):
+        self.thread.start()
+        return self
+
+    def run(self):
+        while not self.stopped.is_set():
+            try:
+                self.tick()
+            except Exception:
+                pass
+            self.stopped.wait(self.every)
+
+    def stop(self):
+        self.stopped.set()
+
+
+def ticking(tick):
+    """A started Ticker for `tick`, or None without one (a board read from --report)."""
+    return Ticker(tick).start() if tick else None
 
 
 NO_CURSES = ("Plain board, no keys: this Python has no curses. For the full board: {} -m pip install windows-curses, "
@@ -635,7 +675,8 @@ NO_CURSES = ("Plain board, no keys: this Python has no curses. For the full boar
 def run_text(load, interval, tick=None, rounds=None):
     """The board without curses: the plain-text board, redrawn every `interval` seconds, the watch ticking as in the
     full board. Runs until the pane closes (`rounds` stops it sooner, for tests)."""
-    ticked, full_at, n = 0.0, 0.0, 0
+    full_at, n = 0.0, 0
+    ticker = ticking(tick)
     while rounds is None or n < rounds:
         full = time.time() - full_at > 60  # history and recaps once a minute, as the full board does
         if full:
@@ -646,12 +687,11 @@ def run_text(load, interval, tick=None, rounds=None):
             text = "board: couldn't read herdr ({})".format(e)
         sys.stdout.write("\x1b[2J\x1b[H" + text + "\n\n" + NO_CURSES.format(sys.executable) + "\n")
         sys.stdout.flush()
-        if tick and time.time() - ticked > groovespaces.WATCH_EVERY:
-            tick()
-            ticked = time.time()
         n += 1
         if rounds is None or n < rounds:
             time.sleep(interval)
+    if ticker:
+        ticker.stop()
 
 
 PDCURSES_WHEEL = 0x02000000  # PDCurses' MOUSE_WHEEL_SCROLL, which windows-curses doesn't name
@@ -795,11 +835,8 @@ def run_ui(load, interval, tick=None):
                 if pick:
                     sel = pick[0]
 
-        ticked, quit_at, wheel_last = 0.0, 0.0, None
+        quit_at, wheel_last = 0.0, None
         while True:
-            if tick and time.time() - ticked > groovespaces.WATCH_EVERY:
-                tick()
-                ticked = time.time()
             if time.time() - loaded > interval:
                 full = time.time() - full_at > 60
                 reload(full)
@@ -933,7 +970,12 @@ def run_ui(load, interval, tick=None):
                 else:
                     message = "nothing closed"
 
-    return curses.wrapper(main)
+    ticker = ticking(tick)
+    try:
+        return curses.wrapper(main)
+    finally:
+        if ticker:
+            ticker.stop()
 
 
 def reload_in_place():

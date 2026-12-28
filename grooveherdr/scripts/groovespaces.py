@@ -357,6 +357,22 @@ def marketplace_age(plugins_dir, name=MARKETPLACE, now=None):
     return (now or time.time()) - when
 
 
+STALE_COPY = 24 * 3600  # seconds: past this, versions read from the marketplace copy come with its age 
+
+
+def marketplace_note(plugins_dir, now=None):
+    """A line saying how old Claude Code's copy of the groove marketplace is, when that's over a day: every
+    `behind` and `up to date` is measured against it, and a copy that stopped refreshing read as up to date for
+    days. "" when it's fresh, or when there's no copy to date."""
+    age = marketplace_age(plugins_dir, now=now)
+    if age is None or age < STALE_COPY:
+        return ""
+    import time
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime((now or time.time()) - age))
+    return ("the groove marketplace copy was last refreshed {} ({:.0f} days ago): versions may be newer than shown; "
+            "`claude plugin marketplace update groove` refreshes it").format(when, age / 86400)
+
+
 def latest_release(repo):
     """The newest vX.Y.Z tag of a GitHub repository, from one `git ls-remote` (no auth, a few hundred bytes), or ""."""
     if os.environ.get("GROOVEHERDR_NO_REMOTE") == "1" or not repo:
@@ -456,7 +472,9 @@ def status(root, plugins_dir, panes, labels, home=""):
             agents[s] += 1
     spaces = sorted({labels.get(p.get("workspace_id"), p.get("workspace_id", "?")) for p in mine})
     behind = []
-    if available and installed and version_tuple(installed) < version_tuple(available):
+    # upgraded on another machine past any groove this machine has: not behind, only this machine's marketplace is
+    ahead = bool(repo_version and available) and version_tuple(repo_version) > version_tuple(available)
+    if not ahead and available and installed and version_tuple(installed) < version_tuple(available):
         behind.append("plugin {} → {}".format(installed, available))
     if repo_version and installed and version_tuple(repo_version) < version_tuple(installed):
         behind.append("repo state {} → {} (/groove:admin-update)".format(repo_version, installed))
@@ -473,6 +491,8 @@ def status(root, plugins_dir, panes, labels, home=""):
         "plugin_available": available,
         "plugin_available_path": available_path,
         "needs_upgrade": behind,
+        "ahead": "groove-version {} is newer than groove here ({}): refresh the marketplace".format(
+            repo_version, available) if ahead else "",
         "task_store": store,
         "tasks": counts,
         "daily_log_today": os.path.isfile(log),
@@ -522,6 +542,8 @@ def text(report):
         lines.append("  " + ", ".join(extras))
         for b in g["needs_upgrade"]:
             lines.append("  ⚠ " + b)
+        if g.get("ahead"):
+            lines.append("  ⚠ " + g["ahead"])
     for b in (report.get("grooveherdr") or {}).get("behind", []):
         lines.append("")
         lines.append("grooveherdr ⚠ " + b + " (/grooveherdr:upgrade grooveherdr)")
@@ -620,7 +642,8 @@ def collect(live=True, history=True, panes_file=None, workspaces_file=None, sess
         "grooveherdr": own_versions(plugins_dir, herdr_plugins),
         "registry": registry,
         "forgotten": sorted(gone),
-        "notes": notes,
+        "marketplace_age": marketplace_age(plugins_dir),
+        "notes": notes + [n for n in [marketplace_note(plugins_dir)] if n],
     }
 
 

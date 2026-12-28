@@ -38,7 +38,9 @@ An entry's ID is <date>#<n> (2026-12-19#1).
                                kept: too close to the record to post, open) and commit the dream alone
   adopt ID --text TEXT         put TEXT in AGENTS.md's adopted lessons (the groove:learned block), mark the entry
                                adopted, and commit both alone. The user confirms TEXT first.
-  due [--json]                 exit 0 when a dream is due here (new records since the last dream, none today)
+  due [--json]                 exit 0 when a dream is due here (new records since the last dream, none today).
+                               New means after the dream itself (its first commit, plus five minutes for its own
+                               turn), not after its day; open tasks that didn't change since don't count
 
 Every command takes --root PATH, the groovespace (default: this repo), so the grooveherdr can dream for each one.
 --no-commit leaves the changes uncommitted. Python 3.9, standard library only, no network.
@@ -100,6 +102,45 @@ def day_of(path: str) -> str:
     return datetime.date.fromtimestamp(os.path.getmtime(path)).isoformat()
 
 
+GRACE = 5 * 60  # seconds after the dream that are still its own turn: its log entry, its commit
+
+
+class Since(object):
+    """Where "new" starts: a day (YYYY-MM-DD, from --since or before the first dream), or the moment of the last
+    dream ("YYYY-MM-DD HH:MM:SS"). With a moment, a record from the dream's own day is new only if it came after
+    the dream: once the date changed, the day's records read before it came back as new ."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.day = text[:10]
+        self.ts: Optional[float] = None
+        if len(text) > 10:
+            try:
+                self.ts = datetime.datetime.strptime(text[:19].replace("T", " "), "%Y-%m-%d %H:%M:%S").timestamp()
+            except ValueError:
+                try:
+                    self.ts = datetime.datetime.strptime(text[:16].replace("T", " "), "%Y-%m-%d %H:%M").timestamp()
+                except ValueError:
+                    self.ts = None
+
+    def day_new(self, day: str) -> bool:
+        """A record dated by day only: new from the next day on; on the dream's day it was read already."""
+        return day > self.day or (day == self.day and self.ts is None)
+
+    def stamp_new(self, stamp: str) -> bool:
+        """A record with a date and maybe a time ("2026-12-27 20:30")."""
+        stamp = str(stamp or "")
+        if self.ts is None:
+            return stamp[:10] >= self.day
+        at = Since(stamp).ts if len(stamp) > 10 else None
+        return self.day_new(stamp[:10]) if at is None else at > self.ts
+
+    def file_new(self, path: str) -> bool:
+        if self.ts is None:
+            return day_of(path) >= self.day
+        return os.path.getmtime(path) > self.ts
+
+
 def git(root: str, *args: str, timeout: float = 30) -> Tuple[int, str]:
     try:
         p = subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True, encoding="utf-8",
@@ -126,15 +167,20 @@ def off_record(root: str, session_id: str) -> bool:
     return os.path.isfile(groove.off_record_path(root, session_id))
 
 
-def gather_items(root: str, since: str) -> Dict[str, List[str]]:
-    """Each source's items since `since` (YYYY-MM-DD), newest first, as markdown."""
+def gather_items(root: str, since_text: str) -> Dict[str, List[str]]:
+    """Each source's items since `since_text` (a day, or the last dream's moment), newest first, as markdown.
+    `standing` lists the open needs-you, promises and mistakes shown that didn't change since: context for the
+    dream, not news, so they don't make a dream due."""
     mem = os.path.join(root, ".groove", "memory")
     cfg = config(root)
     out: Dict[str, List[str]] = {k: [] for k, _ in SHARES}
+    out["standing"] = []
+    s = Since(since_text)
+    since = s.day
 
     for f in sorted(glob.glob(os.path.join(mem, "daily", "*.md")), reverse=True):
         d = os.path.basename(f)[:-3]
-        if not DATE.fullmatch(d) or d < since:
+        if not DATE.fullmatch(d) or d < since or (d == since and s.ts is not None and not s.file_new(f)):
             continue
         text = read(f)
         parts = [("Work log", section(text, "Work log")), ("Learnings", section(text, "Learnings")),
@@ -146,20 +192,20 @@ def gather_items(root: str, since: str) -> Dict[str, List[str]]:
 
     for sub in ("weekly", "monthly"):
         for f in sorted(glob.glob(os.path.join(mem, sub, "*.md")), reverse=True):
-            if day_of(f) >= since:
+            if s.file_new(f):
                 out["rollups"].append("### {} {}\n{}".format(sub, os.path.basename(f)[:-3], clip(read(f), 3000)))
 
     for dec in reversed(decisions(root)):
-        devs = [v for v in dec["deviations"] if v["date"] >= since]
-        if dec["date"][:10] >= since or devs:
+        devs = [v for v in dec["deviations"] if s.stamp_new(v["date"])]
+        if s.stamp_new(dec["date"]) or devs:
             lines = ["### {} — {} ({}, {})".format(dec["id"], dec["title"], dec["date"][:10], dec["status"])]
-            if dec["date"][:10] >= since:
+            if s.stamp_new(dec["date"]):
                 lines.append("> " + clip(dec["said"], 1200).replace("\n", "\n> "))
             lines += ["- deviation {}: {} (review {}, {})".format(v["date"], v["what"], v["review"], v["state"]) for v in devs]
             out["decisions"].append("\n".join(lines))
 
     handoffs = os.path.join(root, ".groove", "handoffs")
-    reports = [f for f in glob.glob(os.path.join(handoffs, "*.md")) if not f.endswith(".brief.md") and day_of(f) >= since]
+    reports = [f for f in glob.glob(os.path.join(handoffs, "*.md")) if not f.endswith(".brief.md") and s.file_new(f)]
     for f in sorted(reports, key=os.path.getmtime, reverse=True):
         text = read(f)
         parts = [(h, section(text, h)) for h in ("Outcome", "Lessons", "Open questions")]
@@ -173,13 +219,14 @@ def gather_items(root: str, since: str) -> Dict[str, List[str]]:
     for t in sorted(all_tasks, key=lambda t: str(t.get("updated_date") or t.get("created_date") or ""), reverse=True):
         tid, title = str(t["id"]), t.get("title", "")
         labels = [str(l) for l in t.get("labels", [])]
-        updated = str(t.get("updated_date") or t.get("created_date") or "")[:10]
+        stamp = str(t.get("updated_date") or t.get("created_date") or "")
+        updated = stamp[:10]
         created = str(t.get("created_date") or "")[:10]
         low = tid.lower()
         if low in tree["containers"]:
             continue
         kind = "mistake" if low in tree["mistakes"] else "promise" if low in tree["promises"] else ""
-        if is_done(t) and updated >= since:
+        if is_done(t) and s.stamp_new(stamp):
             what = "scrapped" if "scrapped" in labels else "done"
             out["tasks"].append("- {} {} {}{}: {}".format(tid, what, updated, " (" + kind + ")" if kind else "",
                                                             clip(title, 160)) +
@@ -187,6 +234,8 @@ def gather_items(root: str, since: str) -> Dict[str, List[str]]:
                                  if t.get("final_summary") else ""))
         elif not is_done(t) and ("needs-you" in labels or kind):
             tag = kind or "needs-you"
+            if not s.stamp_new(stamp):
+                out["standing"].append(tid)
             out["tasks"].append("- {} open {} since {}: {}".format(tid, tag, created or "?", clip(title, 160)) +
                                 ("\n  " + clip(t.get("description", "").replace("\n", " "), 300)
                                  if kind == "mistake" and t.get("description") else ""))
@@ -196,12 +245,13 @@ def gather_items(root: str, since: str) -> Dict[str, List[str]]:
             continue
         topic = os.path.basename(f)[:-3]
         for m in re.finditer(r"^## (\d{4}-\d{2}-\d{2})\n(.*?)(?=^## |\Z)", read(f), re.S | re.M):
-            if m.group(1) >= since:
+            if s.stamp_new(m.group(1)):
                 out["learned"].append("### learned/{} {}\n{}".format(topic, m.group(1), clip(m.group(2), 1500)))
 
-    code, log = git(root, "log", "--since=" + since + " 00:00", "--format=%ad %s", "--date=short")
-    if code == 0:
-        out["git"] = ["- " + l for l in log.splitlines()[:120]]
+    after = "@{:.0f}".format(s.ts) if s.ts is not None else since + " 00:00"
+    code, log = git(root, "log", "--since=" + after, "--format=%ad %s", "--date=short")
+    if code == 0:  # a dream's own commit is no news to the next one
+        out["git"] = ["- " + l for l in log.splitlines() if not l[11:].startswith("groove: dream ")][:120]
 
     for f in dream_files(root)[:6]:
         d = os.path.basename(f)[:-3]
@@ -213,7 +263,7 @@ def gather_items(root: str, since: str) -> Dict[str, List[str]]:
         folder = groove.compacted_dir(root)
         for f in sorted(glob.glob(os.path.join(folder, "*.md")), key=os.path.getmtime, reverse=True):
             sid = os.path.basename(f)[:-3]
-            if day_of(f) >= since and not off_record(root, sid):
+            if s.file_new(f) and not off_record(root, sid):
                 out["prompts"].append("### session {} ({})\n{}".format(sid[:8], day_of(f), clip(read(f), 6000)))
 
     if str(get(cfg, "groovehub.read", "off")).lower() in ("on", "true"):
@@ -278,13 +328,29 @@ def read_line(counts: Dict[str, int], since: str) -> str:
 
 
 def new_records(counts: Dict[str, int]) -> int:
-    return sum(counts.get(k, 0) for k in ("daily", "handoffs", "decisions", "tasks", "learned", "rollups", "prompts"))
+    return sum(counts.get(k, 0) for k in ("daily", "handoffs", "decisions", "tasks", "learned", "rollups", "prompts")) \
+        - counts.get("standing", 0)
+
+
+def dreamt_at(root: str, day: str) -> Optional[float]:
+    """When the dream of `day` was written: its first commit (`mark` and `--replace` rewrite the file later), else
+    the file's own time. None when there's no such file."""
+    path = os.path.join(dreams_dir(root), day + ".md")
+    if not os.path.isfile(path):
+        return None
+    code, out = git(root, "log", "--diff-filter=A", "--format=%ct", "--", os.path.relpath(path, root))
+    stamps = [int(x) for x in out.split() if x.isdigit()] if code == 0 else []
+    return float(stamps[-1]) if stamps else os.path.getmtime(path)
 
 
 def since_default(root: str) -> str:
+    """The moment of the last dream, plus its own turn (GRACE); a day before the first."""
     last = last_dream(root)
     if last:
-        return last
+        at = dreamt_at(root, last)
+        if at is None:
+            return last
+        return datetime.datetime.fromtimestamp(at + GRACE).strftime("%Y-%m-%d %H:%M:%S")
     return (datetime.date.today() - datetime.timedelta(days=FIRST_DAYS)).isoformat()
 
 

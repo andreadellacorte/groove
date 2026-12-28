@@ -180,6 +180,71 @@ class Dreams(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", "the gh stand-in is a script")
+class AfterMidnight(unittest.TestCase):
+    """A dream written late in the day read the same day's records as new once the date changed: just after midnight
+    six groovespaces that had dreamt the evening before were due again, with nothing new. New means after the dream,
+    by the time, and the dream's own commit (and its own turn) isn't new."""
+
+    def setUp(self):
+        import datetime as dt
+        self.repo = groovespace()
+        self.yesterday = (date.today() - dt.timedelta(days=1)).isoformat()
+        evening = dt.datetime.combine(date.today() - dt.timedelta(days=1), dt.time(21, 0)).timestamp()
+        g = self.repo / ".groove"
+        today_log = g / "memory" / "daily" / (TODAY + ".md")
+        log = g / "memory" / "daily" / (self.yesterday + ".md")
+        today_log.rename(log)  # the record is yesterday's: a day's work, then its dream late that evening
+        log.write_text("# {}\n\n## Work log\n\n### Workers report early\n- Park refused it.\n".format(self.yesterday))
+        os.utime(log, (evening, evening))
+        for f in (g / "handoffs").glob("*.md"):
+            os.utime(f, (evening, evening))
+        (g / "tasks" / "tasks" / "grv-3.md").write_text(
+            "---\nid: GRV-3\ntitle: 'Shipped'\nstatus: Done\ncreated_date: '{d} 09:00'\nupdated_date: '{d} 20:30'\n---\n"
+            .format(d=self.yesterday))
+        dreams = g / "memory" / "dreams"
+        dreams.mkdir(parents=True)
+        self.dream_file = dreams / (self.yesterday + ".md")
+        self.dream_file.write_text(A_DREAM)
+        self.dreamt_at = evening + 3600  # 22:00
+        os.utime(self.dream_file, (self.dreamt_at, self.dreamt_at))
+        git(self.repo, "add", "-A")
+        env = dict(os.environ, GIT_COMMITTER_DATE="@{:.0f}".format(self.dreamt_at), GIT_AUTHOR_DATE="@{:.0f}".format(
+            self.dreamt_at), **GIT_ID)
+        subprocess.run(["git", "-C", str(self.repo), "commit", "-qm", "groove: dream " + self.yesterday], env=env,
+                       check=True, capture_output=True)
+
+    def test_yesterdays_records_from_before_the_dream_arent_new(self):
+        r = run(DREAM, self.repo, "due")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("nothing new", r.stdout)
+        g = run(DREAM, self.repo, "gather", "--json")
+        self.assertEqual(g.returncode, 3, g.stdout)
+        self.assertNotIn("groove: dream", json.loads(g.stdout)["digest"], "the dream's own commit isn't news")
+
+    def test_the_dreams_own_turn_isnt_new_either(self):
+        log = self.repo / ".groove" / "memory" / "daily" / (self.yesterday + ".md")
+        os.utime(log, (self.dreamt_at + 30, self.dreamt_at + 30))  # written in the same turn as the dream
+        self.assertEqual(run(DREAM, self.repo, "due").returncode, 1)
+
+    def test_what_came_after_the_dream_is_new(self):
+        log = self.repo / ".groove" / "memory" / "daily" / (self.yesterday + ".md")
+        os.utime(log, (self.dreamt_at + 1800, self.dreamt_at + 1800))  # worked on at 22:30
+        r = run(DREAM, self.repo, "due")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        os.utime(log, (self.dreamt_at - 3600, self.dreamt_at - 3600))
+        (self.repo / ".groove" / "memory" / "daily" / (TODAY + ".md")).write_text(
+            "# {}\n\n## Work log\n\n### New\n- today's work.\n".format(TODAY))
+        self.assertEqual(run(DREAM, self.repo, "due").returncode, 0, "today's log is new")
+
+    def test_a_task_done_after_the_dream_is_new(self):
+        (self.repo / ".groove" / "tasks" / "tasks" / "grv-4.md").write_text(
+            "---\nid: GRV-4\ntitle: 'Late'\nstatus: Done\ncreated_date: '{d} 09:00'\nupdated_date: '{d} 23:10'\n---\n"
+            .format(d=self.yesterday))
+        r = run(DREAM, self.repo, "gather")
+        self.assertIn("GRV-4 done", r.stdout)
+        self.assertNotIn("GRV-3 done", r.stdout, "done before the dream")
+
+
 class Groovehub(unittest.TestCase):
     def setUp(self):
         self.repo = groovespace(with_section(INDEX, "graph:\n  path: .groove/memory/graph"))

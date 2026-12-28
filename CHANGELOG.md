@@ -6,6 +6,15 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [4.10.1] - 2026-12-28
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **A dream is no longer due again just after midnight.** `dream.py due` and `gather` read "since the last dream" as since its day, so once the date changed, everything from the dream's own day came back as new, and a groovespace that dreamt in the evening was due again a few minutes after midnight with nothing new. "New" now means after the dream itself: after its first commit (or the file's time), plus five minutes for the dream's own turn. The dream's own commit isn't news either. `--since DATE` still reads from a day.
+- **Standing tasks no longer make a dream due.** Open needs-you tasks, promises and mistakes are still shown to the dream, but they count as new only when they changed since the last one. Before, a groovespace with any of them was due a dream every day.
+
 ## [4.10.0] - 2026-12-22
 
 **Upgrading:** nothing to migrate. Release it with grooveherdr 0.40.4, which uses it.

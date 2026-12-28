@@ -4,6 +4,43 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.42.1] - 2026-12-28
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **The first repo upgraded after a release no longer skips its migrations.** `upgrade.py check` read the new version's `migrations/index.md` from Claude Code's plugin cache, which has no copy of that version until `claude plugin update` runs. So the first upgrade after a release found no migrations and went ahead without them. It now reads the marketplace copy when that's the new version. When neither copy is there, `check` says `migrations unknown`, `apply` refuses (exit 3), and the watch holds the upgrade instead of waking the grooveherdr.
+
+## [0.42.0] - 2026-12-27
+
+**Upgrading:** nothing to migrate. The sentinel starts with the board's first tick after the update; press `R` on the board (or `space.py board --restart`) to load the new board.
+
+### 🐞 Fixes
+
+- **A board stuck on its input no longer stops the watch.** A board waited for days in a terminal read and made no tick: curses blocks in `getch()` past its timeout while it waits for the rest of a cut-off mouse report (reproduced with ncurses 6.6 and an SGR report missing its final byte), and an open prompt or a peek waits for a key. The watch now ticks on a thread of its own, whatever the input does.
+
+### ✨ New
+
+- **A sentinel notices when the ticks stop.** `scripts/sentinel.py` is a small process the board keeps running, and it keeps an eye on the board in turn. When the watch hasn't ticked for 6 minutes, it notifies the user once per outage and reloads the board (`space.py board --restart`, whose `R` also frees a stuck read), or starts it if it's down. It leaves a board with a prompt open alone, and says so. It does nothing while the watch is off or just after the computer slept, and it hands over to the new code after an update. It's the same standard-library Python on Linux, macOS and Windows: no system service to install, and no Claude turn. `watch.py status` shows it.
+- **Versions say how old the marketplace copy is.** `groovespaces.py` (a note) and `upgrade.py check` (a line, and `marketplace_age` in `--json`) say when Claude Code's copy of the groove marketplace was last refreshed, once that's over a day ago. A copy that had stopped refreshing read as "up to date".
+
+## [0.41.0] - 2026-12-27
+
+**Upgrading:** nothing to migrate. The watch's state gains a `held` key on its first check.
+
+### 🔧 Changes
+
+- **A held upgrade no longer wakes the grooveherdr every hour.** The tick sent `upgrade-due <target>` for every target behind, once an hour, even when the upgrade couldn't go ahead: the session woke, found the same hold and stopped, and each wake read the whole conversation again. Now the tick asks `upgrade.py check` first, with no Claude turn, and wakes the session for a groovespace only when its tree is clean and no migration is pending.
+  - A held upgrade starts no turn. The user gets one herdr notification per hold, saying what's in the way and where. A dirty tree whose files change is the same hold; a new reason or a new target version is a new one.
+  - Once the hold clears, the next tick has the upgrade due straight away, without waiting out the hour.
+  - `watch.py status` lists what's held, since when and why; `watch.py check` prints a new hold as `upgrade held: …`.
+  - If the check itself fails, the upgrade is due as before. Snoozes, `--auto-upgrade off` and grooveherdr's own upgrades work as they did.
+
+### 🐞 Fixes
+
+- **A repo upgraded on another machine is no longer behind, and never lowered.** A groovespace whose `groove-version` is newer than any groove this machine has (4.9.0 against 3.1.0) was listed as needing `plugin 3.0.0 → 3.1.0`, and `upgrade.py apply` would have written `groove-version: 3.1.0` over 4.9.0. It's now `ahead`: `groovespaces.py` says so instead of listing it as behind, `upgrade.py check` doesn't count it as behind, and `apply` refuses to lower a `groove-version`.
+
 ## [0.40.4] - 2026-12-22
 
 **Upgrading:** nothing to migrate.

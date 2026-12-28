@@ -5,7 +5,9 @@ started with until they restart or resume, so it doesn't wait for them to be idl
 changes repo state, so it stays with /grooveherdr:upgrade, its idle gate and the user's say-so.
 
   check <groovespace> [--json]   what an upgrade would do: the versions, whether the tree is clean, and the
-                                 migrations between the repo's groove-version and the newest groove
+                                 migrations between the repo's groove-version and the newest groove. A repo whose
+                                 groove-version is newer than any groove here (upgraded on another machine) is
+                                 `ahead`, not behind: an upgrade from here would lower it
   apply <groovespace> [--dry-run]
                                  the no-migration upgrade. Refuses (exit 3) when a migration is pending, and
                                  (exit 2) when the tree isn't clean, so the commit holds nothing but the upgrade
@@ -21,7 +23,8 @@ changes repo state, so it stays with /grooveherdr:upgrade, its idle gate and the
                                  fallback when `pane` can't put one there
 
 <groovespace> is a path, or the name of a groovespace in the registry. Exit 0 done or up to date; 1 a step failed;
-2 not a clean tree, or no such groovespace; 3 a migration is pending (use /grooveherdr:upgrade).
+2 not a clean tree, or no such groovespace; 3 a migration is pending, or which are due can't be told because no copy
+of the new version's migrations/index.md is here yet (use /grooveherdr:upgrade).
 Python 3.9, standard library only.
 """
 import argparse
@@ -64,11 +67,28 @@ def repo_version(root):
     return m.group(3) if m else ""
 
 
+def migrations_source(plugins, newest):
+    """The folder whose migrations/index.md lists the migrations up to `newest`: that version's copy in Claude Code's
+    plugin cache, or, before `claude plugin update` has made it (the first repo upgraded after a release), the
+    marketplace copy when it's that version. "" when neither has it: which migrations are due can't be told."""
+    known = groovespaces.load_json(groovespaces.read(os.path.join(plugins, "known_marketplaces.json"))) or {}
+    entry = known.get(groovespaces.MARKETPLACE) if isinstance(known, dict) else None
+    market = (entry.get("installLocation") if isinstance(entry, dict) else None) or \
+        os.path.join(plugins, "marketplaces", groovespaces.MARKETPLACE)
+    market_version = (groovespaces.load_json(groovespaces.read(os.path.join(market, ".claude-plugin", "plugin.json")))
+                      or {}).get("version", "")
+    folders = [os.path.join(plugins, "cache", "groove", "groove", newest)] + ([market] if market_version == newest else [])
+    return next((f for f in folders if os.path.isfile(os.path.join(f, "migrations", "index.md"))), "")
+
+
 def migrations(plugin_path, have, newest):
     """The rows of the newest groove's migrations/index.md that admin-update would run: To above `have`, up to
-    `newest`. [(to, file)]."""
+    `newest`. [(to, file)], or None when there's no index to read (`plugin_path` empty or without one)."""
     rows = []
-    text = groovespaces.read(os.path.join(plugin_path, "migrations", "index.md")) if plugin_path else ""
+    index = os.path.join(plugin_path, "migrations", "index.md") if plugin_path else ""
+    if not index or not os.path.isfile(index):
+        return None
+    text = groovespaces.read(index)
     for line in text.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) >= 3 and re.match(r"^\d+\.\d+\.\d+$", cells[1]):
@@ -89,19 +109,39 @@ def scope_of(root):
 
 
 def check(root):
-    installed, available, path = groovespaces.plugin_versions(plugins_dir(), root)
+    installed, available, _ = groovespaces.plugin_versions(plugins_dir(), root)
     have = repo_version(root)
     code, out = run(["git", "-C", root, "status", "--porcelain"], timeout=30)
     newest = max([v for v in (installed, available) if v] or [""], key=groovespaces.version_tuple)
-    pending = migrations(path, have, newest) if newest else []
-    behind = bool(newest) and (groovespaces.version_tuple(have or "0.0.0") < groovespaces.version_tuple(newest)
-                               or groovespaces.version_tuple(installed or "0.0.0") < groovespaces.version_tuple(newest))
+    source = migrations_source(plugins_dir(), newest) if newest else ""
+    pending = migrations(source, have, newest) if newest else []
+    known = pending is not None  # None: no copy of the new version's migrations here, so "none" can't be said
+    pending = pending or []
+    # a repo upgraded on another machine can be newer than any groove this machine has: no upgrade from here, which
+    # would lower its groove-version, until this machine's marketplace has caught up
+    ahead = bool(newest and have) and groovespaces.version_tuple(have) > groovespaces.version_tuple(newest)
+    behind = bool(newest) and not ahead and (
+        groovespaces.version_tuple(have or "0.0.0") < groovespaces.version_tuple(newest)
+        or groovespaces.version_tuple(installed or "0.0.0") < groovespaces.version_tuple(newest))
     return {"root": root, "groove_version": have, "plugin_installed": installed, "plugin_available": available,
-            "target": newest, "behind": behind, "clean": code == 0 and not out, "dirty": out.splitlines()[:8],
-            "migrations": [{"to": to, "file": f} for to, f in pending], "scope": scope_of(root)}
+            "target": newest, "behind": behind, "ahead": ahead, "clean": code == 0 and not out,
+            "status_ok": code == 0, "dirty": out.splitlines()[:8], "dirty_count": len(out.splitlines()),
+            "migrations": [{"to": to, "file": f} for to, f in pending], "migrations_known": known,
+            "migrations_from": source, "scope": scope_of(root),
+            "marketplace_age": groovespaces.marketplace_age(plugins_dir()),
+            "marketplace_note": groovespaces.marketplace_note(plugins_dir())}
 
 
 def describe(c):
+    text = describe_versions(c)
+    return text + "\n" + c["marketplace_note"] if c.get("marketplace_note") else text
+
+
+def describe_versions(c):
+    if c.get("ahead"):
+        return ("{}: groove-version {} is newer than any groove on this machine ({}): nothing to upgrade from here "
+                "until `claude plugin marketplace update groove` brings a newer one").format(
+                    c["root"], c["groove_version"], c["target"])
     if not c["behind"]:
         return "{}: up to date (groove {})".format(c["root"], c["groove_version"] or "?")
     lines = ["{}: groove {} → {} (plugin installed {})".format(c["root"], c["groove_version"] or "?", c["target"],
@@ -109,9 +149,13 @@ def describe(c):
     if c["migrations"]:
         lines.append("migration pending: " + ", ".join("{} ({})".format(m["to"], m["file"]) for m in c["migrations"])
                      + " — that's /grooveherdr:upgrade, with its idle gate and the user's say-so")
+    if not c.get("migrations_known", True):
+        lines.append("migrations unknown: no copy of groove {}'s migrations/index.md here (plugin cache or marketplace "
+                     "copy), so whether any is due can't be told — `claude plugin marketplace update groove`, then "
+                     "check again, or /grooveherdr:upgrade".format(c["target"]))
     if not c["clean"]:
         lines.append("tree not clean: " + ", ".join(c["dirty"]))
-    if not c["migrations"] and c["clean"]:
+    if not c["migrations"] and c.get("migrations_known", True) and c["clean"]:
         lines.append("ready: no migration, so `upgrade.py apply` can do it while sessions work")
     return "\n".join(lines)
 
@@ -121,13 +165,16 @@ def apply(root, dry_run=False):
     if not c["behind"]:
         print(describe(c))
         return 0
-    if c["migrations"]:
+    if c["migrations"] or not c.get("migrations_known", True):
         print(describe(c))
         return 3
     if not c["clean"]:
         print(describe(c))
         return 2
     old, new = c["groove_version"], c["target"]
+    if old and groovespaces.version_tuple(old) > groovespaces.version_tuple(new):
+        print("✗ groove-version is {}, newer than groove {}: not lowering it".format(old, new))
+        return 1
     if dry_run:
         print("would: claude plugin update groove@groove --scope {} (in {}); groove-version {} → {}; commit "
               ".groove/index.md".format(c["scope"], root, old or "?", new))

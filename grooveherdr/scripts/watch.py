@@ -25,15 +25,20 @@
                second or two every quarter of an hour (a dark wake), and a turn started then is cut off by the
                next sleep, then sent again at the next dark wake. The next tick, if the computer is still awake,
                acts as usual (#99).
-  status       whether the watch loop is running (a check in the last few minutes), and whether this pane is
-               the grooveherdr session's.
+  status       whether the watch loop is running (a check in the last few minutes), whether this pane is
+               the grooveherdr session's, whether the sentinel runs (sentinel.py: it notices when the ticks stop),
+               and the upgrades snoozed or held, and why.
   ensure-loop  make sure the watch runs: the board runs `tick`, so this makes sure the board runs (`space.py board`),
                with no Claude turn. restart_herdr.py and `space.py open` run it. --wait, --since and --later are kept
                for older callers.
   Each check first refreshes Claude Code's copy of the groove marketplace when it's over an hour old, so new
   releases of groove and grooveherdr show up as `behind` without anyone refreshing by hand. With auto-upgrade on
   (the default; config --auto-upgrade off turns it off), whatever is behind is also printed as `upgrade due`, at most once an hour each,
-  for the grooveherdr to run `/grooveherdr:upgrade <target> --auto`.
+  for the grooveherdr to run `/grooveherdr:upgrade <target> --auto`. Before it wakes the grooveherdr for a
+  groovespace, it asks `upgrade.py check` (no Claude turn) whether the upgrade can go ahead: a clean tree and no
+  migration. A held one (the tree not clean, a migration pending) starts no turn: the user gets one herdr
+  notification per hold (a new reason or a new target version is a new hold; a dirty tree whose files change isn't),
+  `status` lists it, and once it clears the next check has it due straight away. A check that fails counts as due.
   snooze TARGET [--until WHEN] [--note TEXT] / unsnooze TARGET: no `upgrade due` for a target until then (HH:MM,
                YYYY-MM-DD HH:MM, or +90m / +2h), or, without --until, until unsnoozed: for a groovespace whose
                session works all the time and agreed a window, so the watch doesn't ask every hour meanwhile.
@@ -357,6 +362,85 @@ def upgrades_due(report, cfg, tried, now, snoozed=None):
     return [t for t in targets if now - tried.get(t, 0) >= UPGRADE_EVERY and not is_snoozed(snoozed, t, now)]
 
 
+def hold_of(root):
+    """Whether a due upgrade of a groovespace can go ahead, asked of `upgrade.py check` (a `git status` and a few
+    files: no Claude turn). None: it can (behind, a clean tree, no migration). "current": nothing to upgrade after
+    all (up to date, or ahead of this machine's groove). Else the hold: {"reasons": ["migration", "dirty"],
+    "target", "key", "migrations", "dirty", "dirty_count", "path"}. Raises when the check itself fails."""
+    import upgrade
+    if not root or not os.path.isfile(os.path.join(root, ".groove", "index.md")):
+        raise ValueError("no groovespace at {}".format(root))
+    c = upgrade.check(os.path.realpath(root))
+    if not c["behind"]:
+        return "current"
+    if not c.get("status_ok", True):
+        raise RuntimeError("git status failed in {}".format(root))
+    reasons = (["migration"] if c["migrations"] else []) + \
+        ([] if c.get("migrations_known", True) else ["migrations-unknown"]) + ([] if c["clean"] else ["dirty"])
+    if not reasons:
+        return None
+    # the key is what the user is told about once: the files of a dirty tree can change and it's the same hold
+    return {"reasons": reasons, "target": c["target"], "key": "{}@{}".format("+".join(reasons), c["target"]),
+            "migrations": [m["to"] for m in c["migrations"]], "dirty": c["dirty"][:3],
+            "dirty_count": c.get("dirty_count", len(c["dirty"])), "path": root}
+
+
+def describe_hold(target, h):
+    why = []
+    if "migration" in h.get("reasons", []):
+        why.append("a migration is pending ({}): that's /grooveherdr:upgrade {}, with the user's say-so".format(
+            ", ".join(h.get("migrations") or []) or "?", target))
+    if "migrations-unknown" in h.get("reasons", []):
+        why.append("which migrations are due can't be told yet (no copy of the new version's migrations here)")
+    if "dirty" in h.get("reasons", []):
+        files = ", ".join(h.get("dirty") or [])
+        more = h.get("dirty_count", 0) - len(h.get("dirty") or [])
+        why.append("the tree isn't clean ({}{})".format(files or "?", ", +{} more".format(more) if more > 0 else ""))
+    return "{} → groove {}: {}, in {}".format(target, h.get("target") or "?", "; ".join(why), h.get("path") or "?")
+
+
+def upgrades_sorted(report, cfg, tried, held, now, snoozed=None, check=None):
+    """The due upgrades split by script, so a held one starts no turn: (due, held, new_holds).
+    `due`: the targets to wake the grooveherdr for: upgrades_due's, plus every held target whose hold has cleared,
+    straight away, whatever the hour says. A groovespace's is woken for only when its tree is clean and no migration
+    is pending; if the check fails, it's due as before. grooveherdr itself isn't checked.
+    `held`: {target: hold} for targets still behind (a snoozed one keeps its hold, so it isn't announced again).
+    `new_holds`: the targets whose hold is new (a new target, reason or version), to tell the user about once.
+    A target that turns out to have nothing to upgrade from here is marked in `tried`, so it's asked hourly."""
+    check = check or hold_of
+    if not cfg.get("auto_upgrade"):
+        return [], {}, []
+    behind = {g["name"] for g in report.get("groovespaces", []) if g.get("needs_upgrade")}
+    roots = {g["name"]: g.get("path") for g in report.get("groovespaces", [])}
+    held = {t: h for t, h in (held or {}).items() if t in behind}
+    candidates = upgrades_due(report, cfg, tried, now, snoozed)
+    candidates += [t for t in sorted(held) if t not in candidates and not is_snoozed(snoozed, t, now)]
+    due, fresh = [], []
+    for t in candidates:
+        if t == "grooveherdr" and t not in behind:
+            due.append(t)
+            continue
+        try:
+            h = check(roots.get(t))
+        except Exception:
+            h = None  # the check failed: behave as before rather than go quiet
+            held.pop(t, None)
+        if h is None:
+            held.pop(t, None)
+            due.append(t)
+        elif h == "current":
+            held.pop(t, None)
+            tried[t] = now  # nothing to upgrade from here: asked again in an hour, like a target tried
+        else:
+            before = held.get(t) or {}
+            same = before.get("key") == h["key"]
+            held[t] = dict(h, since=before.get("since", now) if same else now,
+                           notified=before.get("notified") if same else None)
+            if not same:
+                fresh.append(t)
+    return due, held, fresh
+
+
 def is_snoozed(snoozed, target, now):
     s = (snoozed or {}).get(target)
     return bool(s) and (s.get("until") is None or now < float(s["until"]))
@@ -447,6 +531,11 @@ def cmd_snooze(a):
 def notify_user(e):
     body = describe(e).split(None, 1)[-1]
     herdr("notification", "show", "grooveherdr", "--body", "{}: {}".format(e["kind"], body), "--sound", "request")
+
+
+def notify_hold(target, h):
+    herdr("notification", "show", "grooveherdr", "--body", "upgrade held: " + describe_hold(target, h),
+          "--sound", "request")
 
 
 def loop_note(now):
@@ -557,16 +646,23 @@ def run_check(report_file=None, notify=False):
     tried = (stored.get("upgrades") if isinstance(stored, dict) else None) or {}
     snoozed = {t: s for t, s in ((stored.get("snoozed") if isinstance(stored, dict) else None) or {}).items()
                if s.get("until") is None or now < float(s["until"])}  # a snooze whose time came goes away
-    due = upgrades_due(report, cfg, tried, now, snoozed)
+    held_before = (stored.get("held") if isinstance(stored, dict) else None) or {}
+    due, held, fresh = upgrades_sorted(report, cfg, tried, held_before, now, snoozed)
     tried.update({t: now for t in due})
+    if notify:
+        for t, h in held.items():  # once per hold: a notification that didn't go out is tried at the next check
+            if h.get("notified") != h["key"]:
+                notify_hold(t, h)
+                h["notified"] = h["key"]
     # keep every other key (daily_woken among them): saving only these four used to drop daily_woken on every
     # other check, and the morning brief was asked for again and again
     state = dict(stored) if isinstance(stored, dict) else {}
-    state.update({"at": now, "snapshot": new, "upgrades": tried, "snoozed": snoozed,
+    state.update({"at": now, "snapshot": new, "upgrades": tried, "snoozed": snoozed, "held": held,
                   "pending_wake": (state.get("pending_wake") or [])})
     save(snapshot_path(), state)
     return {"now": now, "report": report, "new": new, "old": old, "stored": stored, "events": events,
-            "notified": notified, "due": due, "refreshed": refreshed, "prs_unknown": unknown}
+            "notified": notified, "due": due, "held": held, "new_holds": fresh, "refreshed": refreshed,
+            "prs_unknown": unknown}
 
 
 def daily_lines(stored, now=None):
@@ -925,14 +1021,15 @@ def cmd_check(a):
             repo, why)
     if a.json:
         print(json.dumps({"baseline": old is None, "events": events, "notified": notified, "warning": warning,
-                          "agents": len(new["agents"]), "upgrade_due": due, "refresh": refreshed,
+                          "agents": len(new["agents"]), "upgrade_due": due, "upgrade_held": r["held"],
+                          "refresh": refreshed,
                           "prs_unknown": r["prs_unknown"]}, indent=2))
         return
     if old is None:
         asking = [x for x in new["agents"].values() if x["state"] == "blocked"]
         print("baseline: {} agents watched, {} groovespaces{}".format(
             len(new["agents"]), len(report.get("groovespaces", [])), ", {} asking".format(len(asking)) if asking else ""))
-    elif not events and not due:
+    elif not events and not due and not r["new_holds"]:
         print("no change")
     elif events:
         print("{} change{} since {}:".format(len(events), "" if len(events) == 1 else "s",
@@ -941,6 +1038,8 @@ def cmd_check(a):
             print("  " + describe(e))
     for t in due:
         print("upgrade due: {} (run /grooveherdr:upgrade {} --auto)".format(t, t))
+    for t in r["new_holds"]:
+        print("upgrade held: " + describe_hold(t, r["held"][t]))
     if warning:
         print("⚠ " + warning)
 
@@ -985,12 +1084,19 @@ def cmd_status(a):
     ticks = groovespaces.watch_ticks()
     pane = coordinator_pane()
     now = time.time()
-    snoozed = {t: s for t, s in (load(snapshot_path(), {}).get("snoozed") or {}).items() if is_snoozed({t: s}, t, now)}
+    state = load(snapshot_path(), {})
+    snoozed = {t: s for t, s in (state.get("snoozed") or {}).items() if is_snoozed({t: s}, t, now)}
+    held = state.get("held") or {}
+    try:
+        import sentinel
+        guard = {"running": bool(sentinel.running()), "alarm": (load(sentinel.state_path(), {}) or {}).get("alarm")}
+    except Exception:
+        guard = {"running": False, "alarm": None}
     out = {"loop": groovespaces.watch_state(), "last_check": ticks[-1] if ticks else None,
            "enabled": settings()["enabled"], "coordinator_pane": pane,
            "here": bool(pane) and os.environ.get("HERDR_PANE_ID") == pane,
            "state": groovespaces.state_dir(), "settings": settings_path(), "snoozed": snoozed,
-           "keep_awake": settings()["keep_awake"]}
+           "held": held, "sentinel": guard, "keep_awake": settings()["keep_awake"]}
     if a.json:
         print(json.dumps(out, indent=2))
     else:
@@ -1003,6 +1109,13 @@ def cmd_status(a):
             print("snoozed: {} {}{}".format(t, "until " + time.strftime("%Y-%m-%d %H:%M", time.localtime(s["until"]))
                                            if s.get("until") else "until unsnoozed",
                                            " ({})".format(s["note"]) if s.get("note") else ""))
+        print("sentinel: {}{}".format("running" if guard["running"] else "not running (the board's next tick starts it)",
+                                      "; last alarm {}: {}".format(time.strftime("%Y-%m-%d %H:%M", time.localtime(
+                                          guard["alarm"]["at"])), guard["alarm"].get("action", ""))
+                                      if guard.get("alarm") else ""))
+        for t, h in sorted(held.items()):
+            print("upgrade held since {}: {}".format(time.strftime("%Y-%m-%d %H:%M", time.localtime(h.get("since") or now)),
+                                                     describe_hold(t, h)))
 
 
 BUSY = "the grooveherdr session is "
