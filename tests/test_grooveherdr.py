@@ -5253,6 +5253,69 @@ class Upgrade(unittest.TestCase):
         self.assertIn("groove-version: 2.5.0", (self.repo / ".groove" / "index.md").read_text())
 
 
+class MigrationsBeforeTheCache(unittest.TestCase):
+    """The first repo upgraded after a release: the new version is known from the marketplace copy, but Claude Code's
+    plugin cache has no copy of it yet, so its migrations/index.md read as empty and the upgrade skipped a migration.
+    It reads the marketplace copy's, and when there's none to read, that's a hold, not "no migration"."""
+
+    def setUp(self):
+        sys.path.insert(0, str(SCRIPTS))
+        self.t = Path(tempfile.mkdtemp())
+        self.repo = self.t / "space"
+        make_repo(self.repo, "---\ngroove-version: 3.9.0\n---\n")
+        self.plugins = self.t / "claude" / "plugins"
+        (self.plugins / "cache" / "groove" / "groove" / "3.9.0" / "migrations").mkdir(parents=True)
+        (self.plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"groove@groove": [
+            {"scope": "project", "projectPath": str(self.repo.resolve()), "version": "3.9.0"}]}}))
+        self.market = self.plugins / "marketplaces" / "groove"
+        (self.market / ".claude-plugin").mkdir(parents=True)
+        (self.market / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": "4.0.0"}))
+        (self.plugins / "known_marketplaces.json").write_text(json.dumps({"groove": {
+            "installLocation": str(self.market), "lastUpdated": datetime.now(timezone.utc).isoformat()}}))
+        (self.t / "bin").mkdir()
+        make_stub(self.t / "bin" / "claude", "#!{}\nimport sys\nopen({!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                  .format(sys.executable, str(self.t / "claude.log")))
+        self.env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.t / "claude"), PATH=bin_path(self.t / "bin"))
+
+    def up(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPTS / "upgrade.py")] + list(args) + [str(self.repo)],
+                              capture_output=True, text=True, env=self.env)
+
+    def index(self, folder):
+        (folder / "migrations").mkdir(parents=True, exist_ok=True)
+        (folder / "migrations" / "index.md").write_text(
+            "| From | To | File | Description |\n|---|---|---|---|\n| 3.9.0 | 4.0.0 | 3.9.0-to-4.0.0.md | x |\n")
+
+    def test_the_marketplace_copy_has_them(self):
+        self.index(self.market)
+        c = json.loads(self.up("check", "--json").stdout)
+        self.assertEqual((c["target"], c["migrations"], c["migrations_known"]),
+                         ("4.0.0", [{"to": "4.0.0", "file": "3.9.0-to-4.0.0.md"}], True))
+        r = self.up("apply")
+        self.assertEqual(r.returncode, 3, r.stdout)
+        self.assertFalse((self.t / "claude.log").exists(), "nothing updated")
+        self.assertIn("groove-version: 3.9.0", (self.repo / ".groove" / "index.md").read_text())
+
+    def test_none_to_read_is_a_hold_not_none(self):
+        c = json.loads(self.up("check", "--json").stdout)
+        self.assertEqual((c["migrations"], c["migrations_known"]), ([], False))
+        self.assertIn("migrations unknown", self.up("check").stdout)
+        self.assertNotIn("ready", self.up("check").stdout)
+        self.assertEqual(self.up("apply").returncode, 3)
+        self.assertIn("groove-version: 3.9.0", (self.repo / ".groove" / "index.md").read_text())
+        import watch
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.t / "claude")}):
+            h = watch.hold_of(str(self.repo.resolve()))
+        self.assertEqual(h["reasons"], ["migrations-unknown"])
+        self.assertIn("can't be told yet", watch.describe_hold("space", h))
+
+    def test_the_cache_copy_still_counts_first(self):
+        self.index(self.plugins / "cache" / "groove" / "groove" / "4.0.0")
+        c = json.loads(self.up("check", "--json").stdout)
+        self.assertTrue(c["migrations_from"].endswith(os.path.join("cache", "groove", "groove", "4.0.0")))
+        self.assertEqual(len(c["migrations"]), 1)
+
+
 class AheadOfThisMachine(unittest.TestCase):
     """A repo upgraded on another machine (groove-version 4.9.0) where this machine's groove is older (3.1.0): not
     behind, and an upgrade from here must not lower its groove-version."""

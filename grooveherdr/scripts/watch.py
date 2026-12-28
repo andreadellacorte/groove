@@ -375,7 +375,8 @@ def hold_of(root):
         return "current"
     if not c.get("status_ok", True):
         raise RuntimeError("git status failed in {}".format(root))
-    reasons = (["migration"] if c["migrations"] else []) + ([] if c["clean"] else ["dirty"])
+    reasons = (["migration"] if c["migrations"] else []) + \
+        ([] if c.get("migrations_known", True) else ["migrations-unknown"]) + ([] if c["clean"] else ["dirty"])
     if not reasons:
         return None
     # the key is what the user is told about once: the files of a dirty tree can change and it's the same hold
@@ -389,6 +390,8 @@ def describe_hold(target, h):
     if "migration" in h.get("reasons", []):
         why.append("a migration is pending ({}): that's /grooveherdr:upgrade {}, with the user's say-so".format(
             ", ".join(h.get("migrations") or []) or "?", target))
+    if "migrations-unknown" in h.get("reasons", []):
+        why.append("which migrations are due can't be told yet (no copy of the new version's migrations here)")
     if "dirty" in h.get("reasons", []):
         files = ", ".join(h.get("dirty") or [])
         more = h.get("dirty_count", 0) - len(h.get("dirty") or [])

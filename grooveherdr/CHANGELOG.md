@@ -4,6 +4,14 @@ grooveherdr is the optional second plugin in the groove repo (`grooveherdr/`). I
 
 ## [Unreleased]
 
+## [0.42.1] - 2026-12-28
+
+**Upgrading:** nothing to migrate.
+
+### 🐞 Fixes
+
+- **The first repo upgraded after a release no longer skips its migrations.** `upgrade.py check` read the new version's `migrations/index.md` from Claude Code's plugin cache, which has no copy of that version until `claude plugin update` runs. So the first upgrade after a release found no migrations and went ahead without them. It now reads the marketplace copy when that's the new version. When neither copy is there, `check` says `migrations unknown`, `apply` refuses (exit 3), and the watch holds the upgrade instead of waking the grooveherdr.
+
 ## [0.42.0] - 2026-12-27
 
 **Upgrading:** nothing to migrate. The sentinel starts with the board's first tick after the update; press `R` on the board (or `space.py board --restart`) to load the new board.

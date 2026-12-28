@@ -73,6 +73,7 @@ The watch's `upgrade due` lines ask for this, with auto-upgrade on: the default,
 - **Stop and notify instead of upgrading a groovespace** (`herdr notification show "grooveherdr" --body "<what needs deciding> · <groovespace>" --sound request`):
   - when its tree isn't clean;
   - when `upgrade.py check` lists a migration. A migration changes repo state, which the user decides, so it waits for them and for idle agents.
+  - when it says `migrations unknown`: no copy of the new version's migrations is on this machine yet, so "no migration" can't be said. Run `claude plugin marketplace update groove` and check again; if it's still unknown, it's the interactive upgrade's.
 - **A window agreed with a session** (a groovespace whose session works all the time, and says it can stop at, say, 22:00): snooze the target so the watch stops asking every hour: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/watch.py" snooze <groovespace> --until 22:00 --note "<what was agreed>"`. Without `--until`, it stays snoozed until that session says it's ready; then run `watch.py unsnooze <groovespace>` and upgrade. `watch.py status` lists what's snoozed.
 - **Never restart herdr** (step 8). Instead:
   - log the upgrade in today's daily log as step 8 says, with the open item "loaded at the next herdr restart (or /clear in each session)";
