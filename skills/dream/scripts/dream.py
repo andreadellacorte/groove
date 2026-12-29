@@ -26,7 +26,8 @@ An entry's ID is <date>#<n> (2026-12-19#1).
         newest first, capped at --max characters (60000). Only groove's own record: a folder in .groove/memory/
         that groove doesn't own (ideas/, docs/, specs/, graph/) is never read. The prompts the PreCompact hook
         saves (.groove/.cache/compacted/) only with `dream.prompts: on`, and never a session that went off the
-        record. groovehub threads from groovehub.py's cache, when `groovehub.read` is on. Exit 3: nothing new.
+        record. groovehub threads from groovehub.py's cache, when `groovehub.read` is on. Not the grooveherdr's
+        day summary in a Work log (daily.py fill): it repeats the day's commits and Done tasks. Exit 3: nothing new.
   write --file PATH [--replace]
         check a dream (every entry has a kind and a next step; status defaults to open), save it as today's and
         commit it alone. A second dream the same day needs --replace.
@@ -150,6 +151,11 @@ def git(root: str, *args: str, timeout: float = 30) -> Tuple[int, str]:
         return 1, str(e)
 
 
+# The grooveherdr's close writes this entry into a day's Work log when no session logged the day (daily.py fill): a
+# summary of the day's commits and Done tasks, which the dream reads from their own sources. Bookkeeping, not news.
+FILL = re.compile(r"^### Day summary — from the grooveherdr\n.*?(?=^#{1,3} |\Z)", re.S | re.M)
+
+
 def section(text: str, heading: str) -> str:
     """The body of a `## heading` section, up to the next `## `."""
     m = re.search(r"^## " + re.escape(heading) + r"[^\n]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
@@ -183,7 +189,7 @@ def gather_items(root: str, since_text: str) -> Dict[str, List[str]]:
         if not DATE.fullmatch(d) or d < since or (d == since and s.ts is not None and not s.file_new(f)):
             continue
         text = read(f)
-        parts = [("Work log", section(text, "Work log")), ("Learnings", section(text, "Learnings")),
+        parts = [("Work log", FILL.sub("", section(text, "Work log")).strip()), ("Learnings", section(text, "Learnings")),
                  ("Open / Next", section(text, "Open / Next")), ("Done today", section(text, "Done today"))]
         body = "\n\n".join("**{}**\n{}".format(h, re.sub(r"^#{3,} ", "#### ", clip(b, 5000), flags=re.M))
                              for h, b in parts if b and "[" not in b[:3])

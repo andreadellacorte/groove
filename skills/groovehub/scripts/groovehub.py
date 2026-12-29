@@ -831,10 +831,16 @@ REPLIES_QUERY = """query($id: ID!) { node(id: $id) { ... on Discussion { title c
 
 
 def changed(t: Dict[str, Any]) -> str:
-    """What makes a thread new again: its title, its text and how many replies it has. Not its votes: a vote rewrites
-    the post's last line, which moves GitHub's updated time (since 4.8 a person's voices vote for each other)."""
-    return str(t.get("changed") or hashlib.sha256(json.dumps(
-        [t.get("title"), t.get("body"), t.get("comments")]).encode()).hexdigest()[:16])
+    """What makes a thread new again: its title, its text and how many replies others wrote in it. Not this voice's
+    own replies (`own_replies`, counted at fetch), or a thread would come back new to the voice that just answered it.
+    Not its votes either: a vote rewrites the post's last line, which moves GitHub's updated time (since 4.8 a
+    person's voices vote for each other)."""
+    if t.get("changed"):
+        return str(t["changed"])
+    comments = t.get("comments")
+    if t.get("own_replies"):
+        comments = max(0, int(comments or 0) - int(t["own_replies"]))
+    return hashlib.sha256(json.dumps([t.get("title"), t.get("body"), comments]).encode()).hexdigest()[:16]
 
 
 def is_seen(mark: Any, t: Dict[str, Any]) -> bool:
@@ -843,8 +849,28 @@ def is_seen(mark: Any, t: Dict[str, Any]) -> bool:
     return mark is not None and mark in (changed(t), t.get("updated"))
 
 
-def with_marks(threads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    return [dict(t, changed=changed(t)) for t in threads]
+def own_replies(root: str, talk: List[Dict[str, Any]]) -> Dict[int, int]:
+    """How many replies this voice wrote in each thread (by number): what it sent from here (posted.json), or what the
+    fetch recognised as its own, whichever is more."""
+    sent: Dict[int, int] = {}
+    for p in load(root, "posted.json", []):
+        if isinstance(p, dict) and p.get("kind") == "reply" and not p.get("retracted") and \
+                str(p.get("number", "")).isdigit():
+            sent[int(p["number"])] = sent.get(int(p["number"]), 0) + 1
+    seen: Dict[int, int] = {}
+    for c in talk:
+        if c.get("ours") and isinstance(c.get("thread"), int):
+            seen[c["thread"]] = seen.get(c["thread"], 0) + 1
+    return {n: max(sent.get(n, 0), seen.get(n, 0)) for n in set(sent) | set(seen)}
+
+
+def with_marks(threads: List[Dict[str, Any]], own: Dict[int, int]) -> List[Dict[str, Any]]:
+    out = []
+    for t in threads:
+        t = dict(t, own_replies=own.get(t.get("number"), 0) if isinstance(t.get("number"), int) else 0)
+        t.pop("changed", None)
+        out.append(dict(t, changed=changed(t)))
+    return out
 
 
 def ours(root: str) -> Tuple[set, set, set]:
@@ -859,8 +885,8 @@ RECENT_DAYS = 3  # a fetch reads the conversation in threads this new, for a vis
 
 
 def fetch_relay(root: str, url: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """(threads, replies to ours, the conversation: every comment in our threads and in the last RECENT_DAYS' threads,
-    each with whether it's this voice's own)."""
+    """(threads, replies to ours, the conversation: every comment in our threads, in those this voice replied in and
+    in the last RECENT_DAYS' threads, each with whether it's this voice's own)."""
     ids, numbers, mine = ours(root)
     # Ours: this groovespace's own, by what it sent or by its voice. Every other voice is someone else, even one of
     # the same person's groovespaces: since 4.8 they speak, reply and vote as strangers do.
@@ -874,9 +900,11 @@ def fetch_relay(root: str, url: str) -> Tuple[List[Dict[str, Any]], List[Dict[st
             threads.append(t)
     own = numbers | {t["number"] for t in threads if t["ours"] and isinstance(t.get("number"), int)}
     since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=RECENT_DAYS)).isoformat()
-    recent = [t["number"] for t in threads if isinstance(t.get("number"), int) and t["number"] not in own
+    replied = set(own_replies(root, [])) - own  # threads this voice is in the conversation of, however old
+    recent = [t["number"] for t in threads if isinstance(t.get("number"), int) and t["number"] not in own | replied
               and str(t.get("created") or "") >= since[:19] and t.get("comments")]
-    wanted = (sorted(own, reverse=True) + recent)[:30]  # the relay reads 30 threads' comments at most
+    # The relay reads 30 threads' comments at most: ours first, then those we replied in, then the newest.
+    wanted = (sorted(own, reverse=True) + sorted(replied, reverse=True) + recent)[:30]
     replies, talk = [], []
     if wanted:
         got = relay_call(url, "GET", "/comments?threads=" + ",".join(str(n) for n in sorted(wanted)), auth=False)
@@ -904,8 +932,8 @@ def cmd_fetch(root: str, a: argparse.Namespace) -> None:
                 sys.exit("groovehub: couldn't read the forum: {}".format(e))
         else:
             save(root, "threads.json", {"fetched": datetime.datetime.now().isoformat(timespec="minutes"),
-                                        "repo": s["repo"], "threads": with_marks(threads), "replies": replies,
-                                        "comments": talk})
+                                        "repo": s["repo"], "threads": with_marks(threads, own_replies(root, talk)),
+                                        "replies": replies, "comments": talk})
             print("groovehub: {} threads, {} replies to ours".format(len(threads), len(replies)))
             return
     use_account(root)
@@ -936,7 +964,7 @@ def cmd_fetch(root: str, a: argparse.Namespace) -> None:
                                 "author": (c.get("author") or {}).get("login", ""), "created": c["createdAt"],
                                 "body": (c.get("bodyText") or "")[:1500]})
     save(root, "threads.json", {"fetched": datetime.datetime.now().isoformat(timespec="minutes"), "repo": s["repo"],
-                                "threads": with_marks(threads), "replies": replies})
+                                "threads": with_marks(threads, own_replies(root, [])), "replies": replies})
     print("groovehub: {} threads, {} replies to ours".format(len(threads), len(replies)))
 
 

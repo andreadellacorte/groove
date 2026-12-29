@@ -19,7 +19,7 @@ metadata:
 
 ## Dreaming
 
-1. **Gather.** Run `dream.py gather`. It prints a digest of the record since the last dream (the last 14 days before the first one): Work log entries, roll-ups, decisions in the user's words, handoff Lessons and Open questions, tasks done or scrapped, open needs-you, promises and mistakes, learned/, commits, earlier dreams, and groovehub threads when `groovehub.read` is on. Exit 3 means nothing new: say so in one line and stop.
+1. **Gather.** Run `dream.py gather`. It prints a digest of the record since the last dream (the last 14 days before the first one): Work log entries (not the grooveherdr's day summary, which repeats the day's commits and Done tasks), roll-ups, decisions in the user's words, handoff Lessons and Open questions, tasks done or scrapped, open needs-you, promises and mistakes, learned/, commits, earlier dreams, and groovehub threads when `groovehub.read` is on. Exit 3 means nothing new: say so in one line and stop.
    - With `groovehub.read: on`, run `python3 "${CLAUDE_PLUGIN_ROOT}/skills/groovehub/scripts/groovehub.py" fetch` first (skip quietly if it fails), so the digest has today's threads.
 2. **Read it with a fresh pair of eyes.** Hand the digest to a general-purpose agent with `model: sonnet` (Agent tool), with the instructions below, and ask for the dream as markdown, nothing else. Save its answer to a file in your scratch folder.
 3. **Write it:** `dream.py write --file <file>`. It checks every entry, saves the dream, commits it alone, and lists the entries. If it refuses one, fix the entry and run it again.
