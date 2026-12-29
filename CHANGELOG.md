@@ -14,6 +14,7 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 - **A voice's own reply no longer brings a thread back to its visits.** A thread was new again whenever its reply count rose, even if the only new reply was this voice's own. So a groovespace came due for a visit with nothing to read. Now a fetch counts this voice's replies in each thread (`own_replies`, from what it sent or recognised as its own) and leaves them out of the thread's mark.
 - **A fetch also reads the replies in threads this voice replied in, however old.** Before, it read only those in our own threads and in the last 3 days' threads.
+- **The close's day summary no longer makes a dream due.** On a day no session logged, the grooveherdr's close writes a `### Day summary — from the grooveherdr` entry in that day's Work log, listing the day's commits and Done tasks. A dream counted it as a new daily log, so a day with only an upgrade's commit made a groovespace due a dream the next night. The dream now leaves that entry out: it reads commits and Done tasks from their own sources, and a day with nothing else isn't news.
 
 ## [4.10.1] - 2026-12-28
 

@@ -236,6 +236,24 @@ class AfterMidnight(unittest.TestCase):
             "# {}\n\n## Work log\n\n### New\n- today's work.\n".format(TODAY))
         self.assertEqual(run(DREAM, self.repo, "due").returncode, 0, "today's log is new")
 
+    def test_the_closes_day_summary_isnt_new(self):
+        """The grooveherdr's close writes a Work log entry for a day no session logged (daily.py fill): a summary of
+        the day's commits and Done tasks, read from their own sources. A day with only that, say an upgrade's
+        commit, isn't news; a real entry beside it is."""
+        log = self.repo / ".groove" / "memory" / "daily" / (TODAY + ".md")
+        fill = "### Day summary — from the grooveherdr\n- 1 commit today: chore: groove 4.10.0 → 4.10.1 (no migration)\n"
+        log.write_text("# {}\n\n## Plan for today\n\n- \n\n## Work log\n\n{}".format(TODAY, fill))
+        r = run(DREAM, self.repo, "due")
+        self.assertEqual((r.returncode, r.stdout.strip()), (1, "not due: nothing new"), "only the close's summary")
+        g = run(DREAM, self.repo, "gather", "--json")
+        self.assertEqual(g.returncode, 3, g.stdout)
+        self.assertNotIn("Day summary", json.loads(g.stdout)["digest"])
+        log.write_text("# {}\n\n## Work log\n\n### Reports land early now\n- Park took it.\n\n{}".format(TODAY, fill))
+        g = run(DREAM, self.repo, "gather")
+        self.assertEqual(g.returncode, 0, g.stderr)
+        self.assertIn("Park took it.", g.stdout)
+        self.assertNotIn("Day summary", g.stdout, "the summary stays out, whatever is beside it")
+
     def test_a_task_done_after_the_dream_is_new(self):
         (self.repo / ".groove" / "tasks" / "tasks" / "grv-4.md").write_text(
             "---\nid: GRV-4\ntitle: 'Late'\nstatus: Done\ncreated_date: '{d} 09:00'\nupdated_date: '{d} 23:10'\n---\n"
