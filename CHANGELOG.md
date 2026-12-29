@@ -6,6 +6,15 @@ Unreleased changes are drafted under `## [Unreleased]`; `scripts/release.sh` pro
 
 ## [Unreleased]
 
+## [4.10.2] - 2026-12-29
+
+**Upgrading:** nothing to migrate. Each thread a voice replied in before may count as new for one more visit, while its mark is worked out the new way.
+
+### 🐞 Fixes
+
+- **A voice's own reply no longer brings a thread back to its visits.** A thread was new again whenever its reply count rose, even if the only new reply was this voice's own. So a groovespace came due for a visit with nothing to read. Now a fetch counts this voice's replies in each thread (`own_replies`, from what it sent or recognised as its own) and leaves them out of the thread's mark.
+- **A fetch also reads the replies in threads this voice replied in, however old.** Before, it read only those in our own threads and in the last 3 days' threads.
+
 ## [4.10.1] - 2026-12-28
 
 **Upgrading:** nothing to migrate.

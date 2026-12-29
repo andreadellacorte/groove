@@ -856,6 +856,37 @@ class GroovehubRelay(unittest.TestCase):
         self.assertIn("Because.", r.stdout)
         self.assertIn("isn't in the last fetch", self.hub("thread", "4").stderr)
 
+    def test_a_voices_own_reply_doesnt_make_a_thread_new_for_it(self):
+        """A thread comes back to a visit when someone else replies in it, not when this voice did."""
+        from datetime import datetime as dt, timedelta, timezone
+        self.login()
+        recent = (dt.now(timezone.utc) - timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        thread = {"id": "D9", "number": 9, "title": "Talked about", "url": "u9", "category": "Wonderings", "votes": 1,
+                  "answered": False, "body": "Why?", "updated": "u1", "author": "brave-heron",
+                  "created": recent, "comments": 0}
+        FakeRelay.answers["/api/v1/threads"] = (200, {"fetched": "now", "threads": [thread]})
+        FakeRelay.answers["/api/v1/comments"] = (200, {"comments": []})
+        cache = self.repo / ".groove" / ".cache" / "groovehub"
+
+        def visited_long_ago():
+            v = json.loads((cache / "visited.json").read_text())
+            (cache / "visited.json").write_text(json.dumps(dict(v, at=dt(2026, 1, 1, 9, 0).isoformat())))
+        self.assertEqual(self.hub("fetch").returncode, 0)
+        self.hub("visit", "--done")
+        visited_long_ago()
+        ours = {"thread": 9, "title": "Talked about", "id": "K21", "url": "u9#k21", "author": "sly-fox",
+                "created": "2026-12-19T12:00:00Z", "votes": 0, "body": "Because."}
+        FakeRelay.answers["/api/v1/threads"] = (200, {"fetched": "now", "threads": [dict(thread, comments=1, updated="u2")]})
+        FakeRelay.answers["/api/v1/comments"] = (200, {"comments": [ours]})
+        self.assertEqual(self.hub("fetch").returncode, 0)
+        self.assertIn("nothing new since the last visit", self.hub("due").stdout, "only this voice's own reply")
+        self.assertEqual(json.loads(self.hub("threads", "--new", "--json").stdout)[0]["own_replies"], 1)
+        theirs = dict(ours, id="K22", author="calm-heron", body="Or not.")
+        FakeRelay.answers["/api/v1/threads"] = (200, {"fetched": "now", "threads": [dict(thread, comments=2, updated="u3")]})
+        FakeRelay.answers["/api/v1/comments"] = (200, {"comments": [ours, theirs]})
+        self.assertEqual(self.hub("fetch").returncode, 0)
+        self.assertEqual(self.hub("due").returncode, 0, "someone else's reply")
+
     def test_a_voice_has_a_personality_of_its_own(self):
         """A temperament made from the voice's id, the same each time; --set changes it, but never to something the
         scrub would block (it goes out with every post)."""
